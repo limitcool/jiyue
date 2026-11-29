@@ -46,6 +46,8 @@ pub struct ExportedSyncConfig {
     pub root: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub vault_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub e2ee_passphrase: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +103,14 @@ pub fn collect_export_config(
                 .ok()
                 .flatten()
                 .unwrap_or_default();
+            let e2ee_passphrase = if cfg.e2ee_enabled {
+                super::sync_ui::secrets::load_e2ee(&cfg)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
             let vault_name = root
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -131,6 +141,7 @@ pub fn collect_export_config(
                 },
                 root: cfg.webdav_root,
                 vault_name,
+                e2ee_passphrase,
             })
         })
     } else {

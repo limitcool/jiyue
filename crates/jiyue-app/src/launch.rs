@@ -45,6 +45,138 @@ impl LaunchFs for RealFs {
     }
 }
 
+/// Parsed `jiyue://` custom URI action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JiyueUri {
+    Open {
+        vault: Option<String>,
+        file: Option<String>,
+    },
+    Daily {
+        vault: Option<String>,
+    },
+    New {
+        vault: Option<String>,
+        title: Option<String>,
+        content: Option<String>,
+        append: bool,
+    },
+    Search {
+        vault: Option<String>,
+        query: String,
+    },
+}
+
+impl JiyueUri {
+    pub fn vault(&self) -> Option<&str> {
+        match self {
+            JiyueUri::Open { vault, .. }
+            | JiyueUri::Daily { vault }
+            | JiyueUri::New { vault, .. }
+            | JiyueUri::Search { vault, .. } => vault.as_deref(),
+        }
+    }
+}
+
+/// Decodes URL query/path percent-escapes (`+` -> space, `%XX` -> UTF-8 bytes).
+pub fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                    out.push((h << 4) | l);
+                    i += 3;
+                } else {
+                    out.push(b'%');
+                    i += 1;
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Parses `jiyue://open|daily|new|search?...` URIs.
+pub fn parse_uri(raw: &str) -> Option<JiyueUri> {
+    let trimmed = raw.trim();
+    let rest = if trimmed
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("jiyue://"))
+    {
+        &trimmed[8..]
+    } else {
+        return None;
+    };
+    let (head, query_str) = match rest.split_once('?') {
+        Some((h, q)) => (h, q),
+        None => (rest, ""),
+    };
+    let action = head.trim_matches('/');
+    let mut vault: Option<String> = None;
+    let mut file: Option<String> = None;
+    let mut title: Option<String> = None;
+    let mut content: Option<String> = None;
+    let mut query: Option<String> = None;
+    let mut append = false;
+
+    for pair in query_str.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = match pair.split_once('=') {
+            Some((k, v)) => (percent_decode(k), percent_decode(v)),
+            None => (percent_decode(pair), String::new()),
+        };
+        match k.as_str() {
+            "vault" if !v.trim().is_empty() => vault = Some(v),
+            "file" | "path" | "note" if !v.trim().is_empty() => file = Some(v),
+            "title" | "name" if !v.trim().is_empty() => title = Some(v),
+            "content" | "body" | "text" => content = Some(v),
+            "query" | "q" => query = Some(v),
+            "append" => {
+                append = matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+            }
+            _ => {}
+        }
+    }
+
+    match action.to_ascii_lowercase().as_str() {
+        "" | "open" => Some(JiyueUri::Open { vault, file }),
+        "daily" => Some(JiyueUri::Daily { vault }),
+        "new" => Some(JiyueUri::New {
+            vault,
+            title,
+            content,
+            append,
+        }),
+        "search" => Some(JiyueUri::Search {
+            vault,
+            query: query.unwrap_or_default(),
+        }),
+        _ => None,
+    }
+}
+
 /// What the command line asks for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LaunchPlan {
@@ -57,6 +189,8 @@ pub struct LaunchPlan {
     pub theme: Option<String>,
     /// The `--open` value, unchecked.
     pub open: Option<String>,
+    /// Parsed `jiyue://` URI action when launched via URI scheme.
+    pub uri: Option<JiyueUri>,
 }
 
 /// Where the app starts.
@@ -110,7 +244,14 @@ pub fn resolve_launch(args: &[String], cwd: &str, fs: &dyn LaunchFs) -> LaunchPl
     let cwd = normalize(cwd);
     let mut folder: Option<String> = None;
     let mut files: Vec<String> = Vec::new();
+    let mut uri: Option<JiyueUri> = None;
     for raw in candidates {
+        if uri.is_none()
+            && let Some(parsed) = parse_uri(raw)
+        {
+            uri = Some(parsed);
+            continue;
+        }
         let path = absolute(raw, &cwd);
         match fs.kind(&path) {
             Some(Kind::File) if is_note_file(&path) => files.push(path),
@@ -118,7 +259,14 @@ pub fn resolve_launch(args: &[String], cwd: &str, fs: &dyn LaunchFs) -> LaunchPl
             _ => {}
         }
     }
-    let explicit = folder.or_else(|| vault_arg.as_deref().map(|v| absolute(v, &cwd)));
+    let uri_vault = uri
+        .as_ref()
+        .and_then(|u| u.vault())
+        .map(|v| absolute(v, &cwd))
+        .filter(|p| fs.kind(p) == Some(Kind::Dir));
+    let explicit = folder
+        .or(uri_vault)
+        .or_else(|| vault_arg.as_deref().map(|v| absolute(v, &cwd)));
 
     let vault = match (files.first(), explicit) {
         (None, vault) => vault,
@@ -140,6 +288,7 @@ pub fn resolve_launch(args: &[String], cwd: &str, fs: &dyn LaunchFs) -> LaunchPl
         notes,
         theme,
         open,
+        uri,
     }
 }
 
@@ -623,5 +772,71 @@ mod tests_unix {
     fn lexical_removes_dot_segments() {
         assert_eq!(lexical("/a/./b/../c.md"), "/a/c.md");
         assert_eq!(lexical("/"), "/");
+    }
+}
+
+#[cfg(test)]
+mod uri_tests {
+    use super::*;
+
+    struct Disk(Vec<(&'static str, Kind)>);
+
+    impl LaunchFs for Disk {
+        fn kind(&self, path: &str) -> Option<Kind> {
+            self.0.iter().find(|(p, _)| *p == path).map(|(_, k)| *k)
+        }
+    }
+
+    #[test]
+    fn parses_open_daily_new_and_search_uris() {
+        assert_eq!(
+            parse_uri("jiyue://open?file=%E6%97%A5%E8%AE%B0%2F2026.md"),
+            Some(JiyueUri::Open {
+                vault: None,
+                file: Some("日记/2026.md".into()),
+            })
+        );
+        assert_eq!(
+            parse_uri("JIYUE://daily"),
+            Some(JiyueUri::Daily { vault: None })
+        );
+        assert_eq!(
+            parse_uri("jiyue://new?title=%E7%81%B5%E6%84%9F&content=hello+world&append=true"),
+            Some(JiyueUri::New {
+                vault: None,
+                title: Some("灵感".into()),
+                content: Some("hello world".into()),
+                append: true,
+            })
+        );
+        assert_eq!(
+            parse_uri("jiyue://search?q=%E6%9E%B6%E6%9E%84"),
+            Some(JiyueUri::Search {
+                vault: None,
+                query: "架构".into(),
+            })
+        );
+        assert_eq!(parse_uri("https://example.com"), None);
+        assert_eq!(parse_uri("jiyue://unknown"), None);
+    }
+
+    #[test]
+    fn resolve_launch_picks_up_uri_and_existing_vault() {
+        let vault_path = if cfg!(windows) { r"D:\notes" } else { "/notes" };
+        let arg = if cfg!(windows) {
+            "jiyue://open?vault=D%3A%5Cnotes&file=a.md"
+        } else {
+            "jiyue://open?vault=%2Fnotes&file=a.md"
+        };
+        let disk = Disk(vec![(vault_path, Kind::Dir)]);
+        let plan = resolve_launch(&[arg.to_string()], vault_path, &disk);
+        assert_eq!(plan.vault.as_deref(), Some(vault_path));
+        assert_eq!(
+            plan.uri,
+            Some(JiyueUri::Open {
+                vault: Some(vault_path.to_string()),
+                file: Some("a.md".into()),
+            })
+        );
     }
 }

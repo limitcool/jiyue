@@ -52,6 +52,9 @@ pub struct S3Config {
     /// Use `endpoint/bucket/key` addressing. Needed by MinIO and most self-hosted servers.
     #[serde(default)]
     pub force_path_style: bool,
+    /// Optional client-side E2EE passphrase. When non-empty, object contents are encrypted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e2ee_passphrase: Option<String>,
 }
 
 impl fmt::Debug for S3Config {
@@ -68,6 +71,10 @@ impl fmt::Debug for S3Config {
             )
             .field("root_prefix", &self.root_prefix)
             .field("force_path_style", &self.force_path_style)
+            .field(
+                "e2ee_passphrase",
+                &self.e2ee_passphrase.as_ref().map(|_| REDACTED),
+            )
             .finish()
     }
 }
@@ -82,6 +89,9 @@ pub struct WebDavConfig {
     /// Folder on the server that holds the vault, e.g. `jiyue/my-notes/`.
     #[serde(default)]
     pub root: String,
+    /// Optional client-side E2EE passphrase. When non-empty, object contents are encrypted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e2ee_passphrase: Option<String>,
 }
 
 impl fmt::Debug for WebDavConfig {
@@ -91,6 +101,10 @@ impl fmt::Debug for WebDavConfig {
             .field("username", &self.username)
             .field("password", &REDACTED)
             .field("root", &self.root)
+            .field(
+                "e2ee_passphrase",
+                &self.e2ee_passphrase.as_ref().map(|_| REDACTED),
+            )
             .finish()
     }
 }
@@ -101,6 +115,17 @@ impl fmt::Debug for WebDavConfig {
 pub enum StoreConfig {
     S3(S3Config),
     WebDav(WebDavConfig),
+}
+
+impl StoreConfig {
+    /// Returns the non-empty E2EE passphrase configured for this backend, if any.
+    pub fn e2ee_passphrase(&self) -> Option<&str> {
+        let raw = match self {
+            StoreConfig::S3(cfg) => cfg.e2ee_passphrase.as_deref(),
+            StoreConfig::WebDav(cfg) => cfg.e2ee_passphrase.as_deref(),
+        };
+        raw.map(str::trim).filter(|s| !s.is_empty())
+    }
 }
 
 /// One version of a remote object, as returned by [`OpendalStore::list_version_details`].
@@ -123,6 +148,97 @@ pub struct ConnectionReport {
     pub supports_versions: bool,
     pub conditional_put_supported: bool,
     pub message: String,
+}
+
+/// A runtime store that may wrap [`OpendalStore`] with client-side E2EE.
+#[derive(Debug)]
+pub enum SyncStore {
+    Plain(OpendalStore),
+    Encrypted(crate::EncryptedStore<OpendalStore>),
+}
+
+impl SyncStore {
+    /// Builds a store from `config`, automatically wrapping it with [`crate::EncryptedStore`] when
+    /// a non-empty `e2ee_passphrase` is configured.
+    pub fn from_config(config: &StoreConfig) -> Result<Self, StoreError> {
+        let raw = OpendalStore::from_config(config)?;
+        match config.e2ee_passphrase() {
+            Some(passphrase) => Ok(Self::Encrypted(crate::EncryptedStore::new(
+                raw, passphrase,
+            )?)),
+            None => Ok(Self::Plain(raw)),
+        }
+    }
+
+    pub fn is_encrypted(&self) -> bool {
+        matches!(self, Self::Encrypted(_))
+    }
+
+    pub fn raw(&self) -> &OpendalStore {
+        match self {
+            Self::Plain(s) => s,
+            Self::Encrypted(s) => s.inner(),
+        }
+    }
+
+    pub fn list_version_details(&self, path: &str) -> Result<Vec<VersionEntry>, StoreError> {
+        self.raw().list_version_details(path)
+    }
+
+    pub fn check_connection(&self) -> ConnectionReport {
+        self.raw().check_connection()
+    }
+}
+
+impl RemoteStore for SyncStore {
+    fn list(&self, prefix: &str) -> Result<Vec<RemoteEntry>, StoreError> {
+        match self {
+            Self::Plain(s) => s.list(prefix),
+            Self::Encrypted(s) => s.list(prefix),
+        }
+    }
+
+    fn stat(&self, path: &str) -> Result<Option<RemoteEntry>, StoreError> {
+        match self {
+            Self::Plain(s) => s.stat(path),
+            Self::Encrypted(s) => s.stat(path),
+        }
+    }
+
+    fn get(&self, path: &str, version_id: Option<&str>) -> Result<Vec<u8>, StoreError> {
+        match self {
+            Self::Plain(s) => s.get(path, version_id),
+            Self::Encrypted(s) => s.get(path, version_id),
+        }
+    }
+
+    fn put(&self, path: &str, data: &[u8], opts: &PutOptions) -> Result<RemoteEntry, StoreError> {
+        match self {
+            Self::Plain(s) => s.put(path, data, opts),
+            Self::Encrypted(s) => s.put(path, data, opts),
+        }
+    }
+
+    fn delete(&self, path: &str) -> Result<(), StoreError> {
+        match self {
+            Self::Plain(s) => s.delete(path),
+            Self::Encrypted(s) => s.delete(path),
+        }
+    }
+
+    fn list_versions(&self, path: &str) -> Result<Vec<RemoteEntry>, StoreError> {
+        match self {
+            Self::Plain(s) => s.list_versions(path),
+            Self::Encrypted(s) => s.list_versions(path),
+        }
+    }
+
+    fn supports_versions(&self) -> bool {
+        match self {
+            Self::Plain(s) => s.supports_versions(),
+            Self::Encrypted(s) => s.supports_versions(),
+        }
+    }
 }
 
 /// A `RemoteStore` on top of an opendal blocking operator.
@@ -160,6 +276,7 @@ impl OpendalStore {
             Some(cfg.access_key_id.as_str()),
             Some(cfg.secret_access_key.as_str()),
             cfg.session_token.as_deref(),
+            cfg.e2ee_passphrase.as_deref(),
         ]);
         let root = clean_root(&cfg.root_prefix)?;
 
@@ -189,7 +306,7 @@ impl OpendalStore {
 
     /// Builds a WebDAV store. Does not contact the server.
     pub fn webdav(cfg: &WebDavConfig) -> Result<Self, StoreError> {
-        let secrets = secrets_of([Some(cfg.password.as_str())]);
+        let secrets = secrets_of([Some(cfg.password.as_str()), cfg.e2ee_passphrase.as_deref()]);
         let root = clean_root(&cfg.root)?;
 
         let mut builder = services::Webdav::default().endpoint(&cfg.endpoint);
@@ -403,6 +520,51 @@ impl OpendalStore {
         map_error(err, conditional, &self.secrets)
     }
 
+    /// Creates missing parent directories on WebDAV (`MKCOL`) before writing an object.
+    fn ensure_webdav_parent_dirs(&self, object: &str) -> Result<(), StoreError> {
+        let parts: Vec<&str> = object.split('/').collect();
+        if parts.len() <= 1 {
+            return Ok(());
+        }
+        let mut prefix = String::new();
+        for dir in &parts[..parts.len() - 1] {
+            if dir.is_empty() {
+                continue;
+            }
+            prefix.push_str(dir);
+            prefix.push('/');
+            if let Err(err) = self.op.create_dir(&prefix)
+                && err.kind() != ErrorKind::AlreadyExists
+            {
+                return Err(self.map(err, false));
+            }
+        }
+        Ok(())
+    }
+
+    /// Best-effort conditional write fallback for WebDAV servers that reject conditional headers.
+    fn webdav_conditional_put(
+        &self,
+        path: &str,
+        object: &str,
+        body: Buffer,
+        opts: &PutOptions,
+    ) -> Result<Metadata, StoreError> {
+        let existing = self.stat(path)?;
+        if opts.if_none_match_star && existing.is_some() {
+            return Err(StoreError::PreconditionFailed);
+        }
+        if let Some(expected) = opts.if_match.as_deref() {
+            match existing.as_ref().and_then(|e| e.etag.as_deref()) {
+                Some(cur) if cur == expected => {}
+                Some(_) | None => return Err(StoreError::PreconditionFailed),
+            }
+        }
+        self.op
+            .write_options(object, body, WriteOptions::default())
+            .map_err(|e| self.map(e, false))
+    }
+
     /// Plain delete that treats a missing object as success.
     fn delete_plain(&self, object: &str) -> Result<(), StoreError> {
         match with_retries(true, || self.op.delete(object)) {
@@ -471,8 +633,13 @@ impl RemoteStore for OpendalStore {
             recursive: true,
             ..Default::default()
         };
-        let entries = with_retries(true, || self.op.list_options(&dir, options.clone()))
-            .map_err(|e| self.map(e, false))?;
+        let entries = match with_retries(true, || self.op.list_options(&dir, options.clone())) {
+            Ok(entries) => entries,
+            Err(err) if self.label == "webdav" && err.kind() == ErrorKind::NotFound => {
+                return Ok(Vec::new());
+            }
+            Err(err) => return Err(self.map(err, false)),
+        };
 
         let own = dir.trim_end_matches('/');
         let mut out = Vec::with_capacity(entries.len());
@@ -525,11 +692,35 @@ impl RemoteStore for OpendalStore {
         // Unconditional writes are idempotent and may be retried. A conditional write that
         // reached the server but lost its response must not be replayed: the replay would fail
         // with a false PreconditionFailed.
-        let meta = with_retries(!conditional, || {
+        let write_result = with_retries(!conditional, || {
             self.op
                 .write_options(&object, body.clone(), options.clone())
-        })
-        .map_err(|e| self.map(e, conditional))?;
+        });
+        let meta = match write_result {
+            Ok(meta) => meta,
+            Err(err) if self.label == "webdav" && err.kind() == ErrorKind::NotFound => {
+                // Some WebDAV servers (e.g. Nutstore / Nextcloud / Synology) require MKCOL on parent
+                // directories before PUT. Create parents and retry once.
+                self.ensure_webdav_parent_dirs(&object)?;
+                if conditional {
+                    self.webdav_conditional_put(path, &object, body.clone(), opts)?
+                } else {
+                    with_retries(true, || {
+                        self.op
+                            .write_options(&object, body.clone(), options.clone())
+                    })
+                    .map_err(|e| self.map(e, false))?
+                }
+            }
+            Err(err)
+                if self.label == "webdav"
+                    && conditional
+                    && err.kind() == ErrorKind::Unsupported =>
+            {
+                self.webdav_conditional_put(path, &object, body.clone(), opts)?
+            }
+            Err(err) => return Err(self.map(err, conditional)),
+        };
 
         let mut entry = if meta.etag().is_some() {
             entry_from(&object, &meta)
@@ -966,11 +1157,13 @@ mod tests {
             session_token: Some("token-value-123".into()),
             root_prefix: "vaults/a/".into(),
             force_path_style: true,
+            e2ee_passphrase: Some("e2ee-secret".into()),
         };
         let text = format!("{s3:?}");
         assert!(!text.contains("very-secret-value"));
         assert!(!text.contains("token-value-123"));
         assert!(!text.contains("AKIAVISIBLEKEYID"));
+        assert!(!text.contains("e2ee-secret"));
         assert!(text.contains("127.0.0.1"));
 
         let dav = WebDavConfig {
@@ -978,6 +1171,7 @@ mod tests {
             username: "me".into(),
             password: "pw-very-secret".into(),
             root: String::new(),
+            e2ee_passphrase: None,
         };
         let text = format!("{:?}", StoreConfig::WebDav(dav));
         assert!(!text.contains("pw-very-secret"));
@@ -995,6 +1189,7 @@ mod tests {
             session_token: None,
             root_prefix: "vaults/x/".into(),
             force_path_style: true,
+            e2ee_passphrase: None,
         });
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains("\"backend\":\"s3\""));
@@ -1019,6 +1214,7 @@ mod tests {
             session_token: Some("tok".into()),
             root_prefix: "/vaults/x/".into(),
             force_path_style: false,
+            e2ee_passphrase: None,
         };
         if let Err(err) = OpendalStore::s3(&s3) {
             panic!("s3 constructor failed: {err}");
@@ -1028,6 +1224,7 @@ mod tests {
             username: "u".into(),
             password: "p".into(),
             root: "jiyue/中文 库/".into(),
+            e2ee_passphrase: None,
         };
         assert!(OpendalStore::from_config(&StoreConfig::WebDav(dav)).is_ok());
         let bad_root = WebDavConfig {
@@ -1035,6 +1232,7 @@ mod tests {
             username: String::new(),
             password: String::new(),
             root: "../escape".into(),
+            e2ee_passphrase: None,
         };
         assert_eq!(OpendalStore::webdav(&bad_root).unwrap_err(), invalid_path());
     }
@@ -1248,6 +1446,7 @@ mod tests {
             username: String::new(),
             password: String::new(),
             root: String::new(),
+            e2ee_passphrase: None,
         };
         let store = OpendalStore::webdav(&dav).unwrap();
         // Recursive listing used to come back as Ok([]) here (opendal RetryLayer). It must now fail
@@ -1294,6 +1493,7 @@ mod tests {
                 session_token: None,
                 root_prefix: format!("jiyue-it-{}/", random_token()),
                 force_path_style: true,
+                e2ee_passphrase: None,
             })
             .expect("store");
             Self { store }
@@ -1564,6 +1764,7 @@ mod tests {
             username: env("JIYUE_TEST_DAV_USER").unwrap_or_default(),
             password: env("JIYUE_TEST_DAV_PASSWORD").unwrap_or_default(),
             root: format!("jiyue-it-{}/", random_token()),
+            e2ee_passphrase: None,
         })
         .expect("store");
 

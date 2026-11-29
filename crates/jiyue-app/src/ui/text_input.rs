@@ -9,7 +9,7 @@
 //! IME input handler, editing, mouse and scroll, key bindings, render.
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::time::Duration;
 
@@ -46,6 +46,9 @@ mod diagram_widget;
 /// Images and note embeds of the live view (see `ui/live/embed.rs`).
 #[path = "live/embed.rs"]
 pub mod embed;
+/// Heading and indented-list folding ranges (see `ui/live/fold.rs`).
+#[path = "live/fold.rs"]
+pub mod fold;
 /// Footnotes of the live view: references, definitions, jumps and the insert command (see
 /// `ui/live/footnote.rs`).
 #[path = "live/footnote.rs"]
@@ -283,6 +286,9 @@ actions!(
         ToggleHighlight,
         ToggleInlineCode,
         ToggleWikilink,
+        ToggleFold,
+        FoldAll,
+        UnfoldAll,
     ]
 );
 
@@ -355,6 +361,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-up", MoveLineUp, Some(CONTEXT)),
         KeyBinding::new("alt-down", MoveLineDown, Some(CONTEXT)),
         KeyBinding::new("alt-shift-down", DuplicateLine, Some(CONTEXT)),
+        KeyBinding::new(&primary("ctrl-shift-["), ToggleFold, Some(CONTEXT)),
+        KeyBinding::new(&primary("ctrl-alt-["), FoldAll, Some(CONTEXT)),
+        KeyBinding::new(&primary("ctrl-alt-]"), UnfoldAll, Some(CONTEXT)),
         // InsertFootnote is bound from the keymap registry (`keymap::rebind`).
     ]);
 }
@@ -571,6 +580,8 @@ struct Layout {
     buttons: Vec<(f32, f32, f32, f32, Range<usize>)>,
     /// Title rows of the foldable callouts, in document space: `(x, y, w, h, key, open)`.
     fold_hits: Vec<(f32, f32, f32, f32, u64, bool)>,
+    /// Heading / list fold gutters and pills in document space: `(x, y, w, h, header_line)`.
+    section_fold_hits: Vec<(f32, f32, f32, f32, usize)>,
     /// Link rectangles of the widgets, in document space: `(x, y, w, h, link body)`.
     links: Vec<(f32, f32, f32, f32, String)>,
     /// Back arrows of the footnote definitions, in document space: `(x, y, w, h, ordinal)`.
@@ -640,6 +651,15 @@ impl Layout {
         })
     }
 
+    /// Heading or indented-list fold control under document-space `(x, y)`: returns its `header_line`.
+    fn section_fold_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.section_fold_hits
+            .iter()
+            .find_map(|&(fx, fy, fw, fh, line)| {
+                (x >= fx && x <= fx + fw && y >= fy && y <= fy + fh).then_some(line)
+            })
+    }
+
     /// Whether document-space `(x, y)` is on a widget a plain click acts on: a task box, a copy
     /// button, an embed title or widget link, a callout fold row or a footnote back arrow.
     fn widget_at(&self, x: f32, y: f32) -> bool {
@@ -647,6 +667,7 @@ impl Layout {
             || self.button_at(x, y).is_some()
             || self.link_at(x, y).is_some()
             || self.fold_at(x, y).is_some()
+            || self.section_fold_at(x, y).is_some()
             || self.back_at(x, y).is_some()
     }
 
@@ -1038,6 +1059,8 @@ struct FrameKey {
     notes: u64,
     vault_gen: Option<u64>,
     folds_hash: u64,
+    section_folds_hash: u64,
+    fold_regions: Vec<fold::FoldRegion>,
     search_hash: u64,
     has_inline_math: bool,
     revealed: Vec<bool>,
@@ -1599,12 +1622,13 @@ fn code_widget(window: &Window, ctx: &LineCtx, start: usize, block: &str) -> (f3
     let mut texts: Vec<WidgetText> = Vec::new();
     let mut y = CODE_HEADER_H + CODE_PAD_Y;
     if !body_text.is_empty() {
-        for line in body_text.split('\n') {
+        let body_lines: Vec<&str> = body_text.split('\n').collect();
+        let all_runs = highlight::block_runs_lang(&body_lines, &lang, ctx.theme);
+        for (line, runs) in body_lines.into_iter().zip(all_runs) {
             if line.is_empty() {
                 y += fonts::current_metrics().code_row;
                 continue;
             }
-            let runs = highlight::line_runs_lang(line, &lang, ctx.theme);
             match shape_one(
                 window,
                 line,
@@ -2485,6 +2509,10 @@ pub struct TextEditor {
     search_current: Option<usize>,
     /// Callout folds toggled by a click, by fold key: `true` open. In memory only (see `callout`).
     folds: HashMap<u64, bool>,
+    /// Folded heading / indented-list `header_line` indices (0-based, memory-only).
+    section_folds: BTreeSet<usize>,
+    /// Text snapshot used to shift `section_folds` line numbers across edits.
+    last_fold_text: Arc<str>,
     /// The vault data of the live view (images, note excerpts), set by the app (see `context`).
     vault: Option<context::LiveHandle>,
     /// Vault-relative path of the note shown (image paths resolve from its folder).
@@ -2526,6 +2554,7 @@ impl TextEditor {
         if let Some(at) = blocks::opening_caret(text) {
             state.set_selection(at, at);
         }
+        let last_fold_text = state.text_arc();
 
         Self {
             state,
@@ -2549,6 +2578,8 @@ impl TextEditor {
             search_matches: Vec::new(),
             search_current: None,
             folds: HashMap::new(),
+            section_folds: BTreeSet::new(),
+            last_fold_text,
             vault: None,
             note_path: String::new(),
             read_only: false,
@@ -2594,6 +2625,8 @@ impl TextEditor {
         self.composition = None;
         self.marked_range = None;
         self.state.set_text(text);
+        self.section_folds.clear();
+        self.last_fold_text = self.state.text_arc();
         self.scroll_y = 0.0;
         self.goal_x = None;
         self.after_edit(cx);
@@ -2840,10 +2873,103 @@ impl TextEditor {
     }
 
     fn after_edit(&mut self, cx: &mut Context<Self>) {
+        self.sync_section_folds_after_edit();
         self.caret_on = true;
         self.reveal = true;
         self.hover_wikilink = None;
         cx.notify();
+    }
+
+    fn sync_section_folds_after_edit(&mut self) {
+        let cur_arc = self.state.text_arc();
+        if !Arc::ptr_eq(&self.last_fold_text, &cur_arc) {
+            if !self.section_folds.is_empty() {
+                fold::adjust_folded_lines(&mut self.section_folds, &self.last_fold_text, &cur_arc);
+            }
+            self.last_fold_text = cur_arc;
+        }
+        if self.section_folds.is_empty() {
+            return;
+        }
+        let regions = fold::compute_fold_regions(self.state.text());
+        self.section_folds
+            .retain(|&h| fold::find_region(&regions, h).is_some());
+        if self.section_folds.is_empty() {
+            return;
+        }
+        let sel = self.state.selection();
+        let head_line = self.state.offset_to_row_col(sel.head).0;
+        let anchor_line = self.state.offset_to_row_col(sel.anchor).0;
+        fold::unfold_containing(&mut self.section_folds, &regions, head_line);
+        if anchor_line != head_line {
+            fold::unfold_containing(&mut self.section_folds, &regions, anchor_line);
+        }
+    }
+
+    /// Toggles the fold state of a heading or indented list starting at 0-based `header_line`.
+    pub fn toggle_fold_line(&mut self, header_line: usize, cx: &mut Context<Self>) {
+        let regions = fold::compute_fold_regions(self.state.text());
+        let Some(region) = fold::find_region(&regions, header_line) else {
+            return;
+        };
+        if !self.section_folds.remove(&header_line) {
+            self.section_folds.insert(header_line);
+            let caret_line = self.state.offset_to_row_col(self.state.cursor()).0;
+            if header_line < caret_line && caret_line <= region.end_line {
+                let start = self.state.line_range(header_line).start;
+                self.state.set_selection(start, start);
+            }
+        }
+        self.goal_x = None;
+        self.reveal = true;
+        cx.notify();
+    }
+
+    /// Toggles the fold of the heading/list at or enclosing the current caret line.
+    pub fn toggle_fold_at_cursor(&mut self, cx: &mut Context<Self>) -> bool {
+        let regions = fold::compute_fold_regions(self.state.text());
+        let caret_line = self.state.offset_to_row_col(self.state.cursor()).0;
+        let Some(header_line) = fold::foldable_header_for_line(&regions, caret_line) else {
+            return false;
+        };
+        self.toggle_fold_line(header_line, cx);
+        true
+    }
+
+    /// Folds all headings and indented lists in the document.
+    pub fn fold_all(&mut self, cx: &mut Context<Self>) -> bool {
+        let regions = fold::compute_fold_regions(self.state.text());
+        if regions.is_empty() {
+            return false;
+        }
+        self.section_folds = regions.iter().map(|r| r.header_line).collect();
+        let caret_line = self.state.offset_to_row_col(self.state.cursor()).0;
+        let hidden = fold::hidden_lines(&regions, &self.section_folds, self.state.line_count());
+        if hidden.get(caret_line).copied().unwrap_or(false)
+            && let Some(top_header) = regions
+                .iter()
+                .find(|r| r.header_line < caret_line && caret_line <= r.end_line)
+                .map(|r| r.header_line)
+        {
+            let start = self.state.line_range(top_header).start;
+            self.state.set_selection(start, start);
+        }
+        self.goal_x = None;
+        self.reveal = true;
+        cx.notify();
+        true
+    }
+
+    /// Expands all folded headings and indented lists in the document.
+    pub fn unfold_all(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.section_folds.is_empty() {
+            return false;
+        }
+        self.section_folds.clear();
+        self.goal_x = None;
+        self.reveal = true;
+        cx.notify();
+        true
     }
 
     /// True when no IME composition is in progress, so the markdown helpers may run.
@@ -3235,6 +3361,11 @@ impl TextEditor {
             cx.notify();
             return;
         }
+        // The gutter chevron or folded pill of a heading/list toggles its fold (in memory).
+        if let Some(header_line) = self.layout.section_fold_at(bx, by) {
+            self.toggle_fold_line(header_line, cx);
+            return;
+        }
         // A table cell: the caret goes to the matching source position, which reveals the table.
         if let Some(at) = self.layout.table_source_at(bx, by) {
             self.goal_x = None;
@@ -3599,11 +3730,13 @@ impl Element for TextElement {
         let caret_on = editor.caret_on;
         let focused = editor.focus_handle.is_focused(window);
         let folds = editor.folds.clone();
+        let section_folds = editor.section_folds.clone();
         let vault = editor.vault.clone();
         let note_path = editor.note_path.clone();
         let pending: RefCell<Vec<context::Pending>> = RefCell::new(Vec::new());
         let vault_gen = vault.as_ref().map(|v| v.borrow().data_gen);
         let folds_hash = hash_folds(&folds);
+        let section_folds_hash = fold::hash_section_folds(&section_folds);
         let search_hash = hash_search(&editor.search_matches, editor.search_current);
 
         let view_w = f32::from(bounds.size.width);
@@ -3646,6 +3779,7 @@ impl Element for TextElement {
                     && k.notes == notes
                     && k.vault_gen == vault_gen
                     && k.folds_hash == folds_hash
+                    && k.section_folds_hash == section_folds_hash
                     && k.search_hash == search_hash
             });
         let scroll_fast_target = if same_doc_and_view {
@@ -3760,16 +3894,22 @@ impl Element for TextElement {
                     let i = prev_lines.partition_point(|l| l.top + l.height() <= scroll_in);
                     prev_lines.get(i).map(|l| (l.start, scroll_in - l.top))
                 };
+                let mut fold_regions: Option<Vec<fold::FoldRegion>> = None;
                 if let Some(k) = prev_key.as_mut() {
                     let same_view = k.live == live
                         && k.read_only == read_only
                         && k.wrap_w == wrap_bits
                         && k.theme == theme_key
                         && k.notes == notes
-                        && k.revealed.len() == revealed.len();
+                        && k.revealed.len() == revealed.len()
+                        && k.section_folds_hash == section_folds_hash
+                        && section_folds.is_empty();
                     if same_view {
                         let same_text = (k.state_id == state_id && Arc::ptr_eq(&k.text, &text_arc))
                             || &*k.text == text;
+                        if same_text && !k.fold_regions.is_empty() {
+                            fold_regions = Some(std::mem::take(&mut k.fold_regions));
+                        }
                         let es = (!same_text).then(|| invalidate::edit_span(&k.text, text));
                         if invalidate::records_match(&k.hide_src, &hide_src, es.as_ref()) {
                             reuse = true;
@@ -3823,6 +3963,18 @@ impl Element for TextElement {
                     vault_gen,
                 };
                 phase!("ctx");
+                let fold_regions = fold_regions.unwrap_or_else(|| {
+                    if let Some(k) = prev_key.as_mut()
+                        && ((k.state_id == state_id && Arc::ptr_eq(&k.text, &text_arc))
+                            || &*k.text == text)
+                        && !k.fold_regions.is_empty()
+                    {
+                        std::mem::take(&mut k.fold_regions)
+                    } else {
+                        fold::compute_fold_regions(text)
+                    }
+                });
+                let hidden = fold::hidden_lines(&fold_regions, &section_folds, line_count);
                 // Nothing changed in the text, the records or the styling: the last frame's units stand.
                 let fast = reuse && span.is_none() && !dirty.iter().any(|&d| d);
                 // An edit that leaves the units around it alone rebuilds only the lines of its region; the
@@ -3855,6 +4007,10 @@ impl Element for TextElement {
                     li = line_count;
                 }
                 while li < hi {
+                    if hidden.get(li).copied().unwrap_or(false) {
+                        li += 1;
+                        continue;
+                    }
                     let (start, len) = split[li];
                     // A block widget that the caret does not touch replaces all of its source lines.
                     if let Some(idx) = live
@@ -3957,6 +4113,7 @@ impl Element for TextElement {
                     checks: Vec::new(),
                     buttons: Vec::new(),
                     fold_hits: Vec::new(),
+                    section_fold_hits: Vec::new(),
                     links: Vec::new(),
                     footnote_backs: Vec::new(),
                 };
@@ -4055,6 +4212,8 @@ impl Element for TextElement {
                     notes,
                     vault_gen,
                     folds_hash,
+                    section_folds_hash,
+                    fold_regions,
                     search_hash,
                     has_inline_math,
                     revealed,
@@ -4078,6 +4237,7 @@ impl Element for TextElement {
         // the back arrows are hit boxes in document space.
         let mut label_texts: Vec<VisibleText> = Vec::new();
         let mut footnote_backs: Vec<(f32, f32, f32, f32, u32)> = Vec::new();
+        let mut section_fold_hits: Vec<(f32, f32, f32, f32, usize)> = Vec::new();
         let mut images: Vec<(Bounds<Pixels>, Arc<RenderImage>)> = Vec::new();
         let mut inline_images: Vec<(Bounds<Pixels>, Arc<RenderImage>)> = Vec::new();
         let view_top = f32::from(bounds.origin.y);
@@ -4301,8 +4461,71 @@ impl Element for TextElement {
                 );
                 inline_images.push((bounds, s.image.clone()));
             }
+            if let Ok(ridx) = frame_key
+                .fold_regions
+                .binary_search_by_key(&line.start, |r| r.header_start)
+            {
+                let region = frame_key.fold_regions[ridx];
+                let is_folded = section_folds.contains(&region.header_line);
+                let icon_size = 13.0;
+                let fx = -16.0;
+                let fy = line.top + (line.line_h - icon_size) / 2.0;
+                let chevron = if is_folded {
+                    "icons/chevron-right.svg"
+                } else {
+                    "icons/chevron-down.svg"
+                };
+                let color = if is_folded { theme.ac } else { theme.tx3 };
+                svgs.push((
+                    Bounds::new(
+                        point(px(ox + fx), px(oy + fy)),
+                        size(px(icon_size), px(icon_size)),
+                    ),
+                    SharedString::from(chevron),
+                    color.into(),
+                ));
+                section_fold_hits.push((fx - 4.0, line.top, 20.0, line.line_h, region.header_line));
+
+                if is_folded {
+                    let hidden_count = region.end_line.saturating_sub(region.header_line);
+                    let badge = format!("… {} 行", hidden_count);
+                    if let Some(wl) = shape_one(
+                        window,
+                        &badge,
+                        &label_runs(&badge, theme.tx2, &fonts::ui_name()),
+                        11.5,
+                        None,
+                    ) {
+                        let text_w = wl
+                            .position_for_index(badge.len(), px(16.0))
+                            .map_or(badge.chars().count() as f32 * 8.0, |p| f32::from(p.x));
+                        let bw = (text_w + 12.0).min(wrap_w);
+                        let bh = 18.0;
+                        let (end_x, end_y) = layout.point_for_index(line.start + line.len);
+                        let bx = (end_x + 8.0).min((wrap_w - bw).max(0.0));
+                        let by = end_y + (line.line_h - bh) / 2.0;
+                        decos.push(quad(
+                            Bounds::new(point(px(ox + bx), px(oy + by)), size(px(bw), px(bh))),
+                            Corners::all(px(4.0)),
+                            theme.raised,
+                            Edges::all(px(1.0)),
+                            theme.line,
+                            BorderStyle::default(),
+                        ));
+                        label_texts.push((
+                            point(px(ox + bx + 6.0), px(oy + by + 1.0)),
+                            wl,
+                            16.0,
+                            TextAlign::Left,
+                            None,
+                        ));
+                        section_fold_hits.push((bx, by, bw, bh, region.header_line));
+                    }
+                }
+            }
         }
         phase!("decos");
+        layout.section_fold_hits = section_fold_hits;
         if !fast_reused {
             layout.checks = checks;
             layout.footnote_backs = footnote_backs;
@@ -4815,6 +5038,15 @@ impl Render for TextEditor {
             .on_action(cx.listener(|this, _: &ToggleWikilink, _, cx| {
                 this.toggle_inline_format(InlineFormat::Wikilink, cx);
             }))
+            .on_action(cx.listener(|this, _: &ToggleFold, _, cx| {
+                this.toggle_fold_at_cursor(cx);
+            }))
+            .on_action(cx.listener(|this, _: &FoldAll, _, cx| {
+                this.fold_all(cx);
+            }))
+            .on_action(cx.listener(|this, _: &UnfoldAll, _, cx| {
+                this.unfold_all(cx);
+            }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.apply(cx, |s| s.select_all())))
             .on_action(cx.listener(|this, _: &Undo, _, cx| {
                 this.apply(cx, |s| {
@@ -4998,6 +5230,7 @@ mod tests {
             checks: Vec::new(),
             buttons: Vec::new(),
             fold_hits: Vec::new(),
+            section_fold_hits: Vec::new(),
             links: Vec::new(),
             footnote_backs: Vec::new(),
             lines: vec![

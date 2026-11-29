@@ -16,6 +16,7 @@ mod jobs;
 mod journal;
 mod launch;
 mod session;
+mod single_instance;
 mod theme;
 mod ui;
 pub mod update;
@@ -1499,6 +1500,189 @@ impl RustdianApp {
     fn editor_area(&self, cx: &mut Context<Self>) -> AnyElement {
         ui::split::render_editor_area(self, cx)
     }
+
+    /// Executes a `jiyue://` custom URI action on the active vault.
+    pub fn apply_uri(&mut self, uri: launch::JiyueUri, cx: &mut Context<Self>) {
+        if let Some(target_vault) = uri.vault() {
+            let target_norm = target_vault.trim_end_matches(['/', '\\']);
+            let cur_norm = self
+                .vault
+                .root_dir
+                .to_string_lossy()
+                .trim_end_matches(['/', '\\'])
+                .to_string();
+            let same = if cfg!(windows) {
+                target_norm.eq_ignore_ascii_case(&cur_norm)
+            } else {
+                target_norm == cur_norm
+            };
+            if !same && !target_norm.is_empty() {
+                self.toast(
+                    ui::ext::ToastKind::Warn,
+                    format!("URI 指定的笔记库不是当前打开的库：{target_norm}"),
+                );
+            }
+        }
+        match uri {
+            launch::JiyueUri::Open { file, .. } => {
+                if let Some(file) = file {
+                    let norm = file.replace('\\', "/");
+                    if !self.vault.open_note_by_title(&norm) {
+                        self.toast(ui::ext::ToastKind::Warn, format!("未找到笔记：{norm}"));
+                    } else {
+                        self.show_palette = false;
+                        self.viewport_mode = ViewportMode::Editor;
+                    }
+                }
+            }
+            launch::JiyueUri::Daily { .. } => {
+                self.open_today();
+            }
+            launch::JiyueUri::New {
+                title,
+                content,
+                append,
+                ..
+            } => {
+                let raw_title = title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+                let body = content.unwrap_or_default();
+                if append
+                    && let Some(ref t) = raw_title
+                    && self.vault.open_note_by_title(t)
+                {
+                    let idx = self.vault.active_note_index;
+                    let rel = self.vault.notes[idx].path.clone();
+                    if !body.is_empty() {
+                        if let Some(ed) = self.editor_for(&rel) {
+                            ed.update(cx, |ed, cx| {
+                                let cur = ed.text();
+                                let sep = if cur.is_empty() || cur.ends_with('\n') {
+                                    ""
+                                } else {
+                                    "\n"
+                                };
+                                let next = format!("{cur}{sep}{body}");
+                                let len = cur.len();
+                                ed.restore_selection(len, len, cx);
+                                ed.set_text(&next, cx);
+                            });
+                        } else {
+                            let cur = self.vault.notes[idx].content().to_string();
+                            let sep = if cur.is_empty() || cur.ends_with('\n') {
+                                ""
+                            } else {
+                                "\n"
+                            };
+                            let next = format!("{cur}{sep}{body}");
+                            self.vault.notes[idx].set_content(&next);
+                            let _ = self.vault.save_note_to_disk(idx);
+                            self.vault.bump_revision();
+                        }
+                    }
+                    self.show_palette = false;
+                    self.viewport_mode = ViewportMode::Editor;
+                    self.caret_to_end = true;
+                    cx.notify();
+                    return;
+                }
+
+                let target_title = raw_title
+                    .and_then(|t| jiyue_core::vault::safe_note_title(&t))
+                    .unwrap_or_else(|| {
+                        let mut count = self.vault.notes.len() + 1;
+                        while self
+                            .vault
+                            .notes
+                            .iter()
+                            .any(|n| n.path == format!("未命名 {count}.md"))
+                        {
+                            count += 1;
+                        }
+                        format!("未命名 {count}")
+                    });
+                let mut final_title = target_title.clone();
+                let mut seq = 2usize;
+                while self
+                    .vault
+                    .notes
+                    .iter()
+                    .any(|n| n.path.eq_ignore_ascii_case(&format!("{final_title}.md")))
+                {
+                    final_title = format!("{target_title} {seq}");
+                    seq += 1;
+                }
+                self.vault.create_new_note(&final_title);
+                if !body.is_empty() {
+                    let idx = self.vault.active_note_index;
+                    self.vault.notes[idx].set_content(&body);
+                    let _ = self.vault.save_note_to_disk(idx);
+                    self.vault.bump_revision();
+                }
+                self.show_palette = false;
+                self.viewport_mode = ViewportMode::Editor;
+                self.pending_new_note = true;
+            }
+            launch::JiyueUri::Search { query, .. } => {
+                ui::search_ui::open_query(self, &query, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Applies CLI arguments forwarded from a secondary launch via single-instance IPC.
+    pub fn apply_external_launch(
+        &mut self,
+        payload: single_instance::InstancePayload,
+        cx: &mut Context<Self>,
+    ) {
+        let plan = launch::resolve_launch(&payload.args, &payload.cwd, &launch::RealFs);
+        if let Some(uri) = plan.uri {
+            self.apply_uri(uri, cx);
+            return;
+        }
+        if let Some(open) = plan.open.as_deref() {
+            match open {
+                "daily" => self.open_today(),
+                "graph" => self.viewport_mode = ViewportMode::GraphView,
+                "settings" => self.run_command(AppCommand::OpenSettings),
+                "palette" => self.run_command(AppCommand::OpenCommandPalette),
+                "switcher" => self.run_command(AppCommand::OpenQuickSwitcher),
+                _ => {}
+            }
+        }
+        if !plan.notes.is_empty() {
+            let cur_norm = self
+                .vault
+                .root_dir
+                .to_string_lossy()
+                .trim_end_matches(['/', '\\'])
+                .to_string();
+            let same_vault = plan.vault.as_deref().is_some_and(|v| {
+                let vn = v.trim_end_matches(['/', '\\']);
+                if cfg!(windows) {
+                    vn.eq_ignore_ascii_case(&cur_norm)
+                } else {
+                    vn == cur_norm
+                }
+            });
+            if same_vault {
+                for note in &plan.notes {
+                    let _ = self.vault.open_note_by_title(note);
+                }
+                self.viewport_mode = ViewportMode::Editor;
+            } else if let Some(v) = plan.vault {
+                self.toast(
+                    ui::ext::ToastKind::Info,
+                    format!("外部文件位于另一个笔记库：{v}"),
+                );
+            }
+        }
+        cx.notify();
+    }
 }
 
 /// Command line options.
@@ -1515,6 +1699,8 @@ struct Cli {
     open: Option<String>,
     /// Note files given on the command line, as vault-relative paths (see `launch.rs`).
     notes: Vec<String>,
+    /// Parsed `jiyue://` URI if provided on the command line.
+    uri: Option<launch::JiyueUri>,
 }
 
 fn parse_args() -> Cli {
@@ -1546,6 +1732,7 @@ fn parse_args() -> Cli {
         wait_parent: vaults::parse_wait_parent(&args),
         open: plan.open,
         notes: plan.notes,
+        uri: plan.uri,
     }
 }
 
@@ -1569,6 +1756,10 @@ fn open_chooser(cx: &mut App, kind: ThemeKind) {
 }
 
 fn main() {
+    if env::args().nth(1).as_deref() == Some("mcp") {
+        let code = jiyue_mcp::run_stdio_cli(env::args().skip(2));
+        std::process::exit(code);
+    }
     // Crash safety first: a panic writes the recovery copies and the crash log (see journal.rs).
     journal::install_panic_hook();
     // The Mermaid renderer (mermaid-rs-renderer) caches font metrics under $XDG_CACHE_HOME/mmdr,
@@ -1583,10 +1774,27 @@ fn main() {
     let vault_dir = cli.vault;
     let open = cli.open;
     let notes = cli.notes;
+    let startup_uri = cli.uri;
     // A relaunched copy (vault switch) waits until the old process has released the vault.
     if let Some(pid) = cli.wait_parent {
         vaults::wait_for_parent_exit(pid, Duration::from_secs(10));
+    } else {
+        let lock_path = single_instance::default_lock_path();
+        let payload = single_instance::InstancePayload {
+            args: env::args().skip(1).collect(),
+            cwd: env::current_dir()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+        };
+        if single_instance::try_forward(&lock_path, &payload) {
+            return;
+        }
     }
+    let (instance_guard, ipc_rx) =
+        match single_instance::InstanceGuard::start(single_instance::default_lock_path()) {
+            Some((g, rx)) => (Some(g), Some(rx)),
+            None => (None, None),
+        };
     if let Some(dir) = &vault_dir
         && let Err(err) = vaults::record_opened(&dir.display().to_string())
     {
@@ -1629,9 +1837,14 @@ fn main() {
                 cx.activate(true);
                 return;
             };
+            let ipc_rx = std::sync::Mutex::new(ipc_rx);
+            let mut startup_uri = startup_uri;
             cx.open_window(options, move |window, cx| {
                 let view =
                     cx.new(|cx| RustdianApp::new(cx, kind, &vault_dir, open.as_deref(), &notes));
+                if let Some(uri) = startup_uri.take() {
+                    view.update(cx, |app, cx| app.apply_uri(uri, cx));
+                }
                 ui::attach_ui::install_window_drop(window, &view, cx);
                 // Focus: check the configuration files again (cheap, once per activation).
                 let activation = view.update(cx, |_, cx| {
@@ -1642,6 +1855,37 @@ fn main() {
                 view.update(cx, |app, _| app.activation_sub = Some(activation));
                 let focus = view.read(cx).initial_focus(cx);
                 window.focus(&focus);
+
+                if let Some(rx) = ipc_rx.lock().ok().and_then(|mut g| g.take()) {
+                    let ipc_view = view.clone();
+                    let handle = window.window_handle();
+                    cx.spawn(async move |cx| {
+                        loop {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(150))
+                                .await;
+                            let mut batch = Vec::new();
+                            while let Ok(payload) = rx.try_recv() {
+                                batch.push(payload);
+                            }
+                            if batch.is_empty() {
+                                continue;
+                            }
+                            let alive = cx.update_window(handle, |_, window, cx| {
+                                window.activate_window();
+                                ipc_view.update(cx, |app, cx| {
+                                    for payload in batch {
+                                        app.apply_external_launch(payload, cx);
+                                    }
+                                });
+                            });
+                            if alive.is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+                }
 
                 // Auto update: silently check for updates in background 10 seconds after startup.
                 let update_view = view.clone();
@@ -1667,6 +1911,7 @@ fn main() {
             .unwrap();
             cx.activate(true);
         });
+    drop(instance_guard);
     // The event loop has ended: the old window and its locks are gone. A vault switch starts the
     // new copy now (see `vaults::request_relaunch`).
     if let Some(request) = vaults::take_relaunch()

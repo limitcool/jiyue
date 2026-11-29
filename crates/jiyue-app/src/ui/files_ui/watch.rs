@@ -169,6 +169,45 @@ pub fn handle_events(
     crate::ui::ext::on_event(app, &ExtEvent::VaultFilesChanged(changed), cx);
 }
 
+/// Refreshes open editors and vault index right after a sync run changed files on disk.
+/// Clean open editors reload silently; dirty editors surface the conflict bar.
+pub fn handle_sync_changed(
+    app: &mut RustdianApp,
+    changed: &[String],
+    cx: &mut Context<RustdianApp>,
+) {
+    if changed.is_empty() {
+        return;
+    }
+    let keep: Vec<String> = app
+        .editors
+        .keys()
+        .filter(|p| app.is_dirty(p, cx))
+        .cloned()
+        .collect();
+    app.vault.reload_from_disk(&keep, &[]);
+    let vault_paths: Vec<String> = app.vault.notes.iter().map(|n| n.path.clone()).collect();
+    app.ext.files.conflicts.retain(|p| vault_paths.contains(p));
+    app.ext.files.non_active_rev = app.ext.files.non_active_rev.wrapping_add(1);
+
+    let mut any_links_changed = false;
+    for path in changed {
+        if path.to_ascii_lowercase().ends_with(".md")
+            && app.vault.root_dir.join(path).is_file()
+            && handle_modified(app, path, cx)
+        {
+            any_links_changed = true;
+        }
+    }
+    if changed.iter().any(|p| p == ".jiyue/config.toml") {
+        app.vault.refresh_daily_settings();
+    }
+    if any_links_changed {
+        app.vault.rebuild_graph();
+    }
+    cx.notify();
+}
+
 /// Reconciles one note with its file. Our own writes (the text we last saved) are ignored, and so
 /// is a file that already equals the editor. Otherwise a clean editor is reloaded and a dirty one
 /// gets the conflict bar. Returns `true` when the note's cached wikilinks changed.

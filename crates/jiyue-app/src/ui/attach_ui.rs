@@ -11,6 +11,7 @@ pub mod clipboard_win;
 pub mod drop_win;
 pub mod import;
 pub mod index;
+pub mod orphans;
 pub mod props;
 pub mod resolve;
 pub mod settings;
@@ -91,6 +92,9 @@ pub struct State {
     pub live: crate::ui::text_input::context::LiveHandle,
     /// True while a native OS file/image drag is hovering over the window.
     pub os_drag_over: bool,
+    /// Open state & entries for the orphaned attachment cleaner modal.
+    pub orphans_open: bool,
+    pub orphans: Vec<orphans::OrphanEntry>,
 }
 
 impl State {
@@ -119,6 +123,7 @@ pub enum Command {
     ToggleProperties,
     AttachmentSettings,
     CopyBlockLink,
+    CleanOrphans,
 }
 
 /// Starts the module: loads the settings, creates the folder field and scans the vault.
@@ -219,8 +224,12 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
     if let Some(rel) = app.ext.attach.lightbox.as_deref() {
         out.push(view::lightbox(app, rel, cx));
     }
+    if app.ext.attach.orphans_open {
+        out.push(render_orphans_modal(app, cx));
+    }
     out.extend(settings::render_modal(app, cx));
     if app.ext.attach.lightbox.is_none()
+        && !app.ext.attach.orphans_open
         && !app.ext.attach.settings_open
         && !app.show_palette
         && !app.settings.open
@@ -241,6 +250,11 @@ pub fn handle_key(app: &mut RustdianApp, ev: &KeyDownEvent, cx: &mut Context<Rus
         return false;
     }
     if app.ext.attach.lightbox.take().is_some() {
+        cx.notify();
+        return true;
+    }
+    if app.ext.attach.orphans_open {
+        app.ext.attach.orphans_open = false;
         cx.notify();
         return true;
     }
@@ -294,6 +308,7 @@ pub fn run(app: &mut RustdianApp, cmd: Command, cx: &mut Context<RustdianApp>) {
         }
         Command::AttachmentSettings => open_settings(app, cx),
         Command::CopyBlockLink => copy_block_link(app, cx),
+        Command::CleanOrphans => open_orphans_modal(app, cx),
     }
     cx.notify();
 }
@@ -332,6 +347,12 @@ pub fn palette_commands() -> Vec<PaletteCommand> {
             shortcut: "",
             command: cmd(Command::ToggleProperties),
         },
+        PaletteCommand {
+            label: "清理孤立附件",
+            icon: "trash",
+            shortcut: "",
+            command: cmd(Command::CleanOrphans),
+        },
     ]
 }
 
@@ -340,9 +361,9 @@ pub fn statusbar_items(_app: &RustdianApp, _cx: &mut Context<RustdianApp>) -> Ve
     Vec::new()
 }
 
-/// True while the lightbox or the settings modal is open.
+/// True while the lightbox, orphans cleaner, or the settings modal is open.
 pub fn overlay_open(app: &RustdianApp) -> bool {
-    app.ext.attach.lightbox.is_some() || app.ext.attach.settings_open
+    app.ext.attach.lightbox.is_some() || app.ext.attach.orphans_open || app.ext.attach.settings_open
 }
 
 // ---------------------------------------------------------------------------
@@ -380,18 +401,15 @@ pub fn refresh_index_dirty(
 // Import
 // ---------------------------------------------------------------------------
 
-#[cfg(not(windows))]
-fn is_image_path(path: &std::path::Path) -> bool {
-    path.is_file()
-        && path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|ext| {
-                matches!(
-                    ext.to_ascii_lowercase().as_str(),
-                    "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"
-                )
-            })
+fn is_image_ext(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"
+            )
+        })
 }
 
 fn clipboard_gpui_image(cx: &App) -> Option<Source> {
@@ -403,6 +421,31 @@ fn clipboard_gpui_image(cx: &App) -> Option<Source> {
         }),
         _ => None,
     })
+}
+
+/// Parses newline-delimited `file://` URIs or file paths from clipboard text (e.g. macOS/Linux file managers).
+pub(crate) fn parse_clipboard_file_uris(text: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let decoded = if let Some(rest) = trimmed
+            .strip_prefix("file://localhost/")
+            .map(|r| format!("/{r}"))
+            .or_else(|| trimmed.strip_prefix("file:///").map(|r| format!("/{r}")))
+        {
+            crate::launch::percent_decode(&rest)
+        } else {
+            trimmed.to_owned()
+        };
+        let path = PathBuf::from(decoded);
+        if is_image_ext(&path) {
+            out.push(path);
+        }
+    }
+    out
 }
 
 /// Sources available from the clipboard (encoded images, `CF_DIB` screenshots, or copied image files).
@@ -419,12 +462,13 @@ fn clipboard_sources(cx: &App) -> Vec<Source> {
     }
     #[cfg(not(windows))]
     if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-        let trimmed = text.trim();
-        if !trimmed.is_empty() && !trimmed.contains(['\n', '\r']) {
-            let path = PathBuf::from(trimmed);
-            if is_image_path(&path) {
-                return vec![Source::File(path)];
-            }
+        let paths: Vec<Source> = parse_clipboard_file_uris(&text)
+            .into_iter()
+            .filter(|p| p.is_file())
+            .map(Source::File)
+            .collect();
+        if !paths.is_empty() {
+            return paths;
         }
     }
     Vec::new()
@@ -858,6 +902,209 @@ pub fn edit_active_text(
     });
     app.save_path(&path, cx);
     cx.notify();
+}
+
+// ---------------------------------------------------------------------------
+// Orphaned attachment cleaner
+// ---------------------------------------------------------------------------
+
+fn open_orphans_modal(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
+    let files = index::scan(&app.vault.root_dir);
+    app.ext.attach.files = files;
+    let folder = app.ext.attach.fixed_folder();
+    app.ext.attach.orphans = orphans::find_orphans(
+        &app.vault.root_dir,
+        &app.vault.notes,
+        &app.ext.attach.files,
+        folder.as_deref(),
+    );
+    app.ext.attach.orphans_open = true;
+    cx.notify();
+}
+
+fn trash_orphan(app: &mut RustdianApp, rel: &str, cx: &mut Context<RustdianApp>) {
+    match jiyue_core::fsops::delete_to_trash(&app.vault.root_dir, rel) {
+        Ok(_) => {
+            app.ext.attach.orphans.retain(|o| o.rel != rel);
+            refresh_index(app, cx);
+            app.toast(ToastKind::Info, format!("已移入回收站：{rel}"));
+        }
+        Err(e) => {
+            app.toast(ToastKind::Error, format!("移入回收站失败：{e}"));
+        }
+    }
+    cx.notify();
+}
+
+fn trash_all_orphans(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
+    let targets: Vec<String> = app
+        .ext
+        .attach
+        .orphans
+        .iter()
+        .map(|o| o.rel.clone())
+        .collect();
+    let mut moved = 0usize;
+    let mut failed = 0usize;
+    for rel in &targets {
+        match jiyue_core::fsops::delete_to_trash(&app.vault.root_dir, rel) {
+            Ok(_) => moved += 1,
+            Err(_) => failed += 1,
+        }
+    }
+    let folder = app.ext.attach.fixed_folder();
+    let files = index::scan(&app.vault.root_dir);
+    app.ext.attach.files = files;
+    app.ext.attach.orphans = orphans::find_orphans(
+        &app.vault.root_dir,
+        &app.vault.notes,
+        &app.ext.attach.files,
+        folder.as_deref(),
+    );
+    if failed == 0 {
+        app.toast(
+            ToastKind::Success,
+            format!("已将 {moved} 个孤立附件移入 .trash 回收站"),
+        );
+    } else {
+        app.toast(
+            ToastKind::Warn,
+            format!("已移入回收站 {moved} 个，{failed} 个失败"),
+        );
+    }
+    cx.notify();
+}
+
+fn render_orphans_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
+    use crate::ui::widgets::{ButtonKind, button, modal};
+
+    let t = app.theme;
+    let items = &app.ext.attach.orphans;
+    let total_bytes: u64 = items.iter().map(|o| o.size).sum();
+
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .w_full()
+        .font_family(crate::ui::fonts::ui_name());
+
+    if items.is_empty() {
+        body = body.child(
+            div()
+                .py(px(18.0))
+                .text_size(px(13.0))
+                .text_color(t.tx2)
+                .child("没有发现未被引用的孤立附件，当前笔记库很整洁。"),
+        );
+    } else {
+        body = body
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(t.tx2)
+                    .child(SharedString::from(format!(
+                        "共发现 {} 个未被引用的附件，总计 {}。删除操作仅移入 .trash 回收站，可随时恢复。",
+                        items.len(),
+                        orphans::format_bytes(total_bytes)
+                    ))),
+            )
+            .child(
+                div()
+                    .id("orphans_list")
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .max_h(px(300.0))
+                    .overflow_y_scroll()
+                    .children(items.iter().enumerate().map(|(ix, entry)| {
+                        let rel = entry.rel.clone();
+                        let del_rel = entry.rel.clone();
+                        let size_str = orphans::format_bytes(entry.size);
+                        div()
+                            .id(gpui::ElementId::NamedInteger(
+                                SharedString::from("orphan_row"),
+                                ix as u64,
+                            ))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.0))
+                            .px(px(10.0))
+                            .py(px(7.0))
+                            .rounded(px(8.0))
+                            .bg(t.raised)
+                            .border_1()
+                            .border_color(t.line_soft)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(12.5))
+                                    .text_color(t.tx)
+                                    .child(SharedString::from(rel)),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(11.5))
+                                    .text_color(t.tx3)
+                                    .child(SharedString::from(size_str)),
+                            )
+                            .child(button(
+                                &t,
+                                "移入回收站",
+                                ButtonKind::Secondary,
+                                None,
+                                cx.listener(move |this, _, _, cx| {
+                                    trash_orphan(this, &del_rel, cx);
+                                }),
+                            ))
+                    })),
+            );
+    }
+
+    let mut footer = Vec::new();
+    if !items.is_empty() {
+        footer.push(
+            button(
+                &t,
+                "全部移入回收站",
+                ButtonKind::Danger,
+                Some("trash"),
+                cx.listener(|this, _, _, cx| {
+                    trash_all_orphans(this, cx);
+                }),
+            )
+            .into_any_element(),
+        );
+    }
+    footer.push(
+        button(
+            &t,
+            "关闭",
+            ButtonKind::Primary,
+            None,
+            cx.listener(|this, _, _, cx| {
+                this.ext.attach.orphans_open = false;
+                cx.notify();
+            }),
+        )
+        .into_any_element(),
+    );
+
+    modal(
+        &t,
+        "清理孤立附件",
+        body,
+        footer,
+        520.0,
+        cx.listener(|this, _, _, cx| {
+            this.ext.attach.orphans_open = false;
+            cx.notify();
+        }),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1631,5 +1878,18 @@ mod link_resolution_tests {
             vec!["运行 cargo build"]
         );
         assert!(extract_preview_lines("---\ntitle: 空\n---\n\n", None, 4).is_empty());
+    }
+
+    #[test]
+    fn parse_clipboard_file_uris_decodes_utf8_and_filters_images() {
+        let raw = "# comment\r\nfile:///Users/a/%E5%9B%BE%201.png\nfile://localhost/tmp/note.md\n/tmp/photo.webp\n";
+        let got = parse_clipboard_file_uris(raw);
+        assert_eq!(
+            got,
+            vec![
+                PathBuf::from("/Users/a/图 1.png"),
+                PathBuf::from("/tmp/photo.webp"),
+            ]
+        );
     }
 }

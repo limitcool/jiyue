@@ -15,6 +15,7 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+pub mod crypto;
 pub mod merge;
 pub mod plan;
 pub mod state;
@@ -22,6 +23,7 @@ pub mod store;
 
 use serde::{Deserialize, Serialize};
 
+pub use crypto::EncryptedStore;
 pub use merge::three_way_merge;
 pub use plan::plan_sync;
 pub use state::IgnoreRules;
@@ -255,10 +257,13 @@ pub struct SyncOptions<'a> {
     pub progress: Option<&'a mut dyn FnMut(SyncProgress)>,
     /// Set to `true` from another thread to stop before the next action.
     pub cancel: Option<&'a AtomicBool>,
+    /// Maximum number of parallel network operations for independent uploads/downloads/deletes.
+    /// Defaults to `6`. Set to `1` to force strictly sequential execution.
+    pub concurrency: usize,
 }
 
 impl<'a> SyncOptions<'a> {
-    /// Options with the default ignore rules, an empty remote prefix and no callbacks.
+    /// Options with the default ignore rules, an empty remote prefix, concurrency `6`, and no callbacks.
     pub fn new(device: impl Into<String>) -> Self {
         Self {
             device: device.into(),
@@ -267,6 +272,7 @@ impl<'a> SyncOptions<'a> {
             dry_run: false,
             progress: None,
             cancel: None,
+            concurrency: 6,
         }
     }
 }
@@ -408,11 +414,75 @@ pub fn run_sync(
 
     let mut done = 0usize;
     let mut network_streak = 0usize;
-    for action in &actions {
+    let workers = opts.concurrency.clamp(1, 16);
+    let batch_cap = workers * 2;
+    let mut idx = 0usize;
+
+    while idx < actions.len() {
         if is_cancelled(opts) {
             report.cancelled = true;
             break;
         }
+
+        // Group consecutive same-kind independent actions when concurrency > 1.
+        if workers > 1
+            && let Some(kind) = batch_kind(&actions[idx])
+        {
+            let mut end = idx + 1;
+            while end < actions.len()
+                && (end - idx) < batch_cap
+                && batch_kind(&actions[end]) == Some(kind)
+            {
+                end += 1;
+            }
+            if end - idx > 1 {
+                let batch = &actions[idx..end];
+                let stop = match kind {
+                    BatchKind::Upload => run_upload_batch(
+                        &mut exec,
+                        batch,
+                        workers,
+                        total,
+                        &mut done,
+                        &mut network_streak,
+                        &mut report,
+                        opts,
+                    ),
+                    BatchKind::Download => run_download_batch(
+                        &mut exec,
+                        batch,
+                        workers,
+                        total,
+                        &mut done,
+                        &mut network_streak,
+                        &mut report,
+                        opts,
+                    ),
+                    BatchKind::DeleteRemote => run_delete_remote_batch(
+                        &mut exec,
+                        batch,
+                        workers,
+                        total,
+                        &mut done,
+                        &mut network_streak,
+                        &mut report,
+                        opts,
+                    ),
+                };
+                idx = end;
+                if let Err(e) = exec.checkpoint() {
+                    report.fatal = Some(format!("cannot save sync state: {e}"));
+                    break;
+                }
+                if stop {
+                    break;
+                }
+                continue;
+            }
+        }
+
+        let action = &actions[idx];
+        idx += 1;
         let Some(rel) = action.path() else {
             continue;
         };
@@ -423,22 +493,7 @@ pub fn run_sync(
                 apply_outcome(&mut report, rel, outcome);
             }
             Err(e) => {
-                // A rejected login affects every file, so the run stops at once. A dead server
-                // shows up as a row of network failures, each already retried and maybe timed out.
-                // After a few in a row the run stops; the state is saved and the next run resumes.
-                let auth_failed = matches!(e, ExecError::Store(StoreError::Unauthorized));
-                let network_failed = matches!(e, ExecError::Store(StoreError::Network(_)));
-                network_streak = if network_failed {
-                    network_streak + 1
-                } else {
-                    0
-                };
-                report.errors.push(FileError {
-                    path: rel.to_owned(),
-                    message: e.to_string(),
-                });
-                if auth_failed || network_streak >= MAX_NETWORK_FAILURES_IN_A_ROW {
-                    report.fatal = Some(format!("run stopped after a server failure: {e}"));
+                if record_sync_error(&mut report, &mut network_streak, rel, e) {
                     break;
                 }
             }
@@ -498,6 +553,421 @@ fn action_name(action: &SyncAction) -> &'static str {
         SyncAction::DeleteLocal { .. } => "delete-local",
         SyncAction::Noop => "noop",
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BatchKind {
+    Upload,
+    Download,
+    DeleteRemote,
+}
+
+fn batch_kind(action: &SyncAction) -> Option<BatchKind> {
+    match action {
+        SyncAction::Upload { .. } => Some(BatchKind::Upload),
+        SyncAction::Download { .. } => Some(BatchKind::Download),
+        SyncAction::DeleteRemote { .. } => Some(BatchKind::DeleteRemote),
+        _ => None,
+    }
+}
+
+fn record_sync_error(
+    report: &mut SyncReport,
+    network_streak: &mut usize,
+    rel: &str,
+    e: ExecError,
+) -> bool {
+    let auth_failed = matches!(e, ExecError::Store(StoreError::Unauthorized));
+    let network_failed = matches!(e, ExecError::Store(StoreError::Network(_)));
+    *network_streak = if network_failed {
+        *network_streak + 1
+    } else {
+        0
+    };
+    report.errors.push(FileError {
+        path: rel.to_owned(),
+        message: e.to_string(),
+    });
+    if auth_failed || *network_streak >= MAX_NETWORK_FAILURES_IN_A_ROW {
+        report.fatal = Some(format!("run stopped after a server failure: {e}"));
+        return true;
+    }
+    false
+}
+
+fn run_parallel<T, R, F>(items: Vec<T>, workers: usize, cancel: Option<&AtomicBool>, f: F) -> Vec<R>
+where
+    T: Send,
+    R: Send,
+    F: Fn(T) -> R + Sync,
+{
+    let total = items.len();
+    if total == 0 {
+        return Vec::new();
+    }
+    let worker_count = workers.clamp(1, 16).min(total);
+    let queue = std::sync::Mutex::new(items.into_iter().enumerate());
+    let results: std::sync::Mutex<Vec<(usize, R)>> =
+        std::sync::Mutex::new(Vec::with_capacity(total));
+    std::thread::scope(|scope| {
+        for _ in 0..worker_count {
+            scope.spawn(|| {
+                loop {
+                    if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+                        break;
+                    }
+                    let next = {
+                        let mut guard = queue.lock().unwrap_or_else(|p| p.into_inner());
+                        guard.next()
+                    };
+                    let Some((idx, item)) = next else {
+                        break;
+                    };
+                    let res = f(item);
+                    results
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .push((idx, res));
+                }
+            });
+        }
+    });
+    let mut out = results.into_inner().unwrap_or_else(|p| p.into_inner());
+    out.sort_by_key(|(idx, _)| *idx);
+    out.into_iter().map(|(_, res)| res).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_upload_batch(
+    exec: &mut Exec<'_>,
+    batch: &[SyncAction],
+    workers: usize,
+    total: usize,
+    done: &mut usize,
+    network_streak: &mut usize,
+    report: &mut SyncReport,
+    opts: &mut SyncOptions<'_>,
+) -> bool {
+    struct UploadTask {
+        rel: String,
+        key: String,
+        data: Vec<u8>,
+        put_opts: PutOptions,
+    }
+    enum UploadPrep {
+        Ready,
+        Fallback(String),
+        Skip,
+    }
+
+    let mut preps = Vec::with_capacity(batch.len());
+    let mut tasks = Vec::new();
+    let mut notify_idx = 0usize;
+    for action in batch {
+        if is_cancelled(opts) {
+            report.cancelled = true;
+            return true;
+        }
+        let Some(rel) = action.path() else {
+            continue;
+        };
+        notify(opts, "upload", rel, *done + notify_idx, total);
+        notify_idx += 1;
+        let local_hash = exec.local.files.get(rel).cloned();
+        let base = exec.state.base_entry(rel);
+        let remote = exec.remote.get(rel).cloned();
+        let decided = plan::decide(
+            rel,
+            local_hash.as_deref(),
+            base.as_ref(),
+            remote.as_ref(),
+            state::is_text_path(rel),
+        );
+        if !matches!(decided, SyncAction::Upload { .. }) {
+            preps.push((rel.to_owned(), UploadPrep::Fallback(rel.to_owned())));
+            continue;
+        }
+        match exec.read_local(rel) {
+            Ok(data) => {
+                let put_opts = PutOptions {
+                    if_match: match remote {
+                        Some(_) => base.and_then(|b| b.etag.clone()),
+                        None => None,
+                    },
+                    if_none_match_star: remote.is_none(),
+                };
+                tasks.push(UploadTask {
+                    rel: rel.to_owned(),
+                    key: exec.key(rel),
+                    data,
+                    put_opts,
+                });
+                preps.push((rel.to_owned(), UploadPrep::Ready));
+            }
+            Err(e) => {
+                *done += 1;
+                if record_sync_error(report, network_streak, rel, e) {
+                    return true;
+                }
+                preps.push((rel.to_owned(), UploadPrep::Skip));
+            }
+        }
+    }
+
+    let store = exec.store;
+    let cancel = opts.cancel;
+    let outputs = run_parallel(tasks, workers, cancel, |task| {
+        let res = store.put(&task.key, &task.data, &task.put_opts);
+        (task.rel, task.data, res)
+    });
+    let mut out_iter = outputs.into_iter();
+
+    for (rel, prep) in preps {
+        match prep {
+            UploadPrep::Skip => {}
+            UploadPrep::Fallback(p) => {
+                match exec.sync_path(&p, 0) {
+                    Ok(outcome) => {
+                        *network_streak = 0;
+                        apply_outcome(report, &p, outcome);
+                    }
+                    Err(e) => {
+                        if record_sync_error(report, network_streak, &p, e) {
+                            return true;
+                        }
+                    }
+                }
+                *done += 1;
+            }
+            UploadPrep::Ready => {
+                let Some((task_rel, data, res)) = out_iter.next() else {
+                    report.cancelled = true;
+                    return true;
+                };
+                match res {
+                    Ok(stored) => {
+                        *network_streak = 0;
+                        exec.record_base(&task_rel, &data, &stored);
+                        report.uploaded.push(task_rel);
+                    }
+                    Err(StoreError::PreconditionFailed) => match exec.sync_path(&task_rel, 1) {
+                        Ok(outcome) => {
+                            *network_streak = 0;
+                            apply_outcome(report, &task_rel, outcome);
+                        }
+                        Err(e) => {
+                            if record_sync_error(report, network_streak, &task_rel, e) {
+                                return true;
+                            }
+                        }
+                    },
+                    Err(e) => {
+                        if record_sync_error(report, network_streak, &rel, ExecError::Store(e)) {
+                            return true;
+                        }
+                    }
+                }
+                *done += 1;
+            }
+        }
+    }
+    if is_cancelled(opts) {
+        report.cancelled = true;
+        return true;
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_download_batch(
+    exec: &mut Exec<'_>,
+    batch: &[SyncAction],
+    workers: usize,
+    total: usize,
+    done: &mut usize,
+    network_streak: &mut usize,
+    report: &mut SyncReport,
+    opts: &mut SyncOptions<'_>,
+) -> bool {
+    struct DownloadTask {
+        rel: String,
+        key: String,
+        local_hash: Option<String>,
+        remote: RemoteEntry,
+    }
+
+    let mut tasks = Vec::with_capacity(batch.len());
+    for action in batch {
+        if is_cancelled(opts) {
+            report.cancelled = true;
+            return true;
+        }
+        let Some(rel) = action.path() else {
+            continue;
+        };
+        let local_hash = exec.local.files.get(rel).cloned();
+        let Some(remote) = exec.remote.get(rel).cloned() else {
+            *done += 1;
+            if record_sync_error(
+                report,
+                network_streak,
+                rel,
+                ExecError::Local(format!("{rel}: remote entry vanished")),
+            ) {
+                return true;
+            }
+            continue;
+        };
+        tasks.push(DownloadTask {
+            rel: rel.to_owned(),
+            key: exec.key(rel),
+            local_hash,
+            remote,
+        });
+    }
+
+    let store = exec.store;
+    let cancel = opts.cancel;
+    let outputs = run_parallel(tasks, workers, cancel, |task| {
+        let res = store.get(&task.key, None);
+        (task.rel, task.local_hash, task.remote, res)
+    });
+
+    for (rel, local_hash, remote, res) in outputs {
+        if is_cancelled(opts) {
+            report.cancelled = true;
+            return true;
+        }
+        match res {
+            Ok(data) => {
+                *network_streak = 0;
+                if let Err(e) = exec.ensure_local_unchanged(&rel, local_hash.as_deref()) {
+                    *done += 1;
+                    if record_sync_error(report, network_streak, &rel, e) {
+                        return true;
+                    }
+                    continue;
+                }
+                notify(opts, "download", &rel, *done, total);
+                if let Err(e) = state::write_atomic(&exec.root.join(&rel), &data)
+                    .map_err(|e| io_error("write", &rel, e))
+                {
+                    *done += 1;
+                    if record_sync_error(report, network_streak, &rel, e) {
+                        return true;
+                    }
+                    continue;
+                }
+                exec.record_base(&rel, &data, &remote);
+                report.downloaded.push(rel);
+                *done += 1;
+            }
+            Err(e) => {
+                *done += 1;
+                if record_sync_error(report, network_streak, &rel, ExecError::Store(e)) {
+                    return true;
+                }
+            }
+        }
+    }
+    if is_cancelled(opts) {
+        report.cancelled = true;
+        return true;
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_delete_remote_batch(
+    exec: &mut Exec<'_>,
+    batch: &[SyncAction],
+    workers: usize,
+    total: usize,
+    done: &mut usize,
+    network_streak: &mut usize,
+    report: &mut SyncReport,
+    opts: &mut SyncOptions<'_>,
+) -> bool {
+    struct DeleteTask {
+        rel: String,
+        key: String,
+        base: Option<BaseEntry>,
+    }
+
+    let mut tasks = Vec::with_capacity(batch.len());
+    let mut notify_idx = 0usize;
+    for action in batch {
+        if is_cancelled(opts) {
+            report.cancelled = true;
+            return true;
+        }
+        let Some(rel) = action.path() else {
+            continue;
+        };
+        notify(opts, "delete-remote", rel, *done + notify_idx, total);
+        notify_idx += 1;
+        tasks.push(DeleteTask {
+            rel: rel.to_owned(),
+            key: exec.key(rel),
+            base: exec.state.base_entry(rel),
+        });
+    }
+
+    let store = exec.store;
+    let cancel = opts.cancel;
+    let outputs = run_parallel(tasks, workers, cancel, |task| {
+        let res = (|| -> Result<(), StoreError> {
+            if let Some(current) = store.stat(&task.key)? {
+                let unchanged = task
+                    .base
+                    .as_ref()
+                    .is_some_and(|b| !plan::remote_changed(b, &current));
+                if !unchanged {
+                    return Err(StoreError::PreconditionFailed);
+                }
+                store.delete(&task.key)?;
+            }
+            Ok(())
+        })();
+        (task.rel, res)
+    });
+
+    for (rel, res) in outputs {
+        match res {
+            Ok(()) => {
+                *network_streak = 0;
+                exec.remote.remove(&rel);
+                exec.state.remove_base(&rel);
+                report.deleted_remote.push(rel);
+                *done += 1;
+            }
+            Err(StoreError::PreconditionFailed) => {
+                match exec.sync_path(&rel, 1) {
+                    Ok(outcome) => {
+                        *network_streak = 0;
+                        apply_outcome(report, &rel, outcome);
+                    }
+                    Err(e) => {
+                        if record_sync_error(report, network_streak, &rel, e) {
+                            return true;
+                        }
+                    }
+                }
+                *done += 1;
+            }
+            Err(e) => {
+                *done += 1;
+                if record_sync_error(report, network_streak, &rel, ExecError::Store(e)) {
+                    return true;
+                }
+            }
+        }
+    }
+    if is_cancelled(opts) {
+        report.cancelled = true;
+        return true;
+    }
+    false
 }
 
 /// What one path did.
@@ -1511,7 +1981,9 @@ mod tests {
         a.write("p.md", b"v2\n");
         a.write("other.md", b"fresh\n");
         remote.lock().fail_next_puts = 2;
-        let report = sync(a.root(), &remote, &mut st, "A");
+        let mut opts = SyncOptions::new("A");
+        opts.concurrency = 1;
+        let report = run_sync(a.root(), &remote, &mut st, &mut opts);
         assert!(report.fatal.is_none());
         assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
         assert_eq!(report.errors[0].path, "p.md");
@@ -2088,5 +2560,126 @@ mod tests {
         );
         assert!(tokens_in(b"<tok:>").is_empty());
         assert!(tokens_in(b"<tok:12").is_empty());
+    }
+
+    #[test]
+    fn parallel_upload_download_delete_converges_cleanly() {
+        let a = Scratch::new("parallel-a");
+        let b = Scratch::new("parallel-b");
+        let remote = FakeRemote::new();
+
+        for i in 0..24 {
+            a.write(
+                &format!("notes/n{i:02}.md"),
+                format!("note {i}\n").as_bytes(),
+            );
+        }
+        let mut st_a = SyncState::default();
+        let mut opts_a = SyncOptions::new("A");
+        opts_a.concurrency = 6;
+        let rep_a = run_sync(a.root(), &remote, &mut st_a, &mut opts_a);
+        assert!(rep_a.fatal.is_none() && rep_a.errors.is_empty());
+        assert_eq!(rep_a.uploaded.len(), 24);
+
+        let mut st_b = SyncState::default();
+        let mut opts_b = SyncOptions::new("B");
+        opts_b.concurrency = 6;
+        let rep_b = run_sync(b.root(), &remote, &mut st_b, &mut opts_b);
+        assert!(rep_b.fatal.is_none() && rep_b.errors.is_empty());
+        assert_eq!(rep_b.downloaded.len(), 24);
+        assert_eq!(b.read("notes/n23.md").as_deref(), Some(&b"note 23\n"[..]));
+
+        // Delete 10 files on A, then sync both.
+        for i in 0..10 {
+            let _ = std::fs::remove_file(a.root().join(format!("notes/n{i:02}.md")));
+        }
+        let rep_a2 = run_sync(a.root(), &remote, &mut st_a, &mut opts_a);
+        assert!(rep_a2.fatal.is_none() && rep_a2.errors.is_empty());
+        assert_eq!(rep_a2.deleted_remote.len(), 10);
+
+        let rep_b2 = run_sync(b.root(), &remote, &mut st_b, &mut opts_b);
+        assert!(rep_b2.fatal.is_none() && rep_b2.errors.is_empty());
+        assert_eq!(rep_b2.deleted_local.len(), 10);
+        assert!(!b.root().join("notes/n00.md").exists());
+        assert!(b.root().join("notes/n10.md").exists());
+    }
+
+    #[test]
+    fn parallel_upload_precondition_failed_replans_to_merge() {
+        let a = Scratch::new("par-replan-a");
+        let b = Scratch::new("par-replan-b");
+        let remote = FakeRemote::new();
+
+        for i in 0..4 {
+            a.write(&format!("n{i}.md"), b"line1\nline2\n");
+        }
+        let mut st_a = SyncState::default();
+        assert_ok(&sync(a.root(), &remote, &mut st_a, "A"));
+
+        let mut st_b = SyncState::default();
+        assert_ok(&sync(b.root(), &remote, &mut st_b, "B"));
+
+        // A edits locally and uploads only n2.md; B edits all 4 locally and runs parallel sync
+        // against a stale remote listing? Simpler: race by modifying remote directly after B's plan
+        // is impossible with FakeRemote before run_sync, so simulate stale remote via pre-upload on A
+        // followed by B's stale state: wait - run_sync lists remote fresh.
+        // Instead, verify PreconditionFailed inside run_sync via a wrapper that mutates remote on put.
+        struct RacingRemote {
+            inner: FakeRemote,
+            raced: AtomicBool,
+        }
+        impl RemoteStore for RacingRemote {
+            fn list(&self, p: &str) -> Result<Vec<RemoteEntry>, StoreError> {
+                self.inner.list(p)
+            }
+            fn stat(&self, p: &str) -> Result<Option<RemoteEntry>, StoreError> {
+                self.inner.stat(p)
+            }
+            fn get(&self, p: &str, v: Option<&str>) -> Result<Vec<u8>, StoreError> {
+                self.inner.get(p, v)
+            }
+            fn put(&self, p: &str, d: &[u8], o: &PutOptions) -> Result<RemoteEntry, StoreError> {
+                if p == "n2.md" && !self.raced.swap(true, Ordering::SeqCst) {
+                    let cur = self.inner.stat("n2.md")?.unwrap();
+                    self.inner.put(
+                        "n2.md",
+                        b"line1\nline2\nremote-tail\n",
+                        &PutOptions {
+                            if_match: cur.etag,
+                            if_none_match_star: false,
+                        },
+                    )?;
+                }
+                self.inner.put(p, d, o)
+            }
+            fn delete(&self, p: &str) -> Result<(), StoreError> {
+                self.inner.delete(p)
+            }
+            fn list_versions(&self, p: &str) -> Result<Vec<RemoteEntry>, StoreError> {
+                self.inner.list_versions(p)
+            }
+            fn supports_versions(&self) -> bool {
+                self.inner.supports_versions()
+            }
+        }
+
+        for i in 0..4 {
+            b.write(&format!("n{i}.md"), b"local-head\nline1\nline2\n");
+        }
+        let racing = RacingRemote {
+            inner: remote,
+            raced: AtomicBool::new(false),
+        };
+        let mut opts_b = SyncOptions::new("B");
+        opts_b.concurrency = 4;
+        let rep = run_sync(b.root(), &racing, &mut st_b, &mut opts_b);
+        assert!(rep.fatal.is_none(), "{:?}", rep.fatal);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert_eq!(rep.uploaded.len(), 3);
+        assert_eq!(rep.merged, vec!["n2.md"]);
+        assert_eq!(
+            b.read("n2.md").as_deref(),
+            Some(&b"local-head\nline1\nline2\nremote-tail\n"[..])
+        );
     }
 }

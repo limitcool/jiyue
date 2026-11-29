@@ -3,6 +3,45 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.5.0] - 2026-11-29
+
+### 中文
+
+**端到端加密同步、中文拼音检索、单二进制 MCP 与编辑器体验升级**
+- **端到端加密同步（E2EE）、并发同步与 WebDAV 加固**：
+  - 在 `jiyue-sync` 新增内容级加密包装 `EncryptedStore<S>`（Argon2id 主密钥 + BLAKE3 单文件子密钥 + XChaCha20-Poly1305 AEAD，`JYE2EE01` 魔数头），自动兼容既有明文桶、保留远端路径结构与 S3 版本历史，并通过配置导出二维码与 `jiyue-ffi` 透传至 Android 移动端。
+  - 新增批内并发同步（默认 `concurrency = 6`）与冲突单文件重规划；加固 WebDAV 自动逐级创建缺失目录（`MKCOL`）与不支持条件写时的 `stat` 预检；新增 Cloudflare R2 / 阿里云 OSS / 腾讯云 COS / AWS S3 / MinIO / 坚果云 / Nextcloud / 群晖 NAS 一键预设与同步增量热重载。
+- **单实例 IPC、`jiyue://` 深度链接与跨平台交互打磨**：
+  - 新增本地单实例锁与 TCP Token 认证唤醒转发，支持 `jiyue://open`、`jiyue://daily`、`jiyue://new`、`jiyue://search` 协议链接在已运行窗口直接响应。
+  - 补全非 Windows 平台多行 `file://` 剪贴板图片路径解析与 macOS 标题栏窗口拖动交互。
+- **中文拼音检索、嵌套标签树、出链面板、孤立附件清理与单二进制 `jiyue mcp`**：
+  - 快速切换（`Ctrl+K`）、命令面板（`Ctrl+P`）与行内 `[[` / `![[` / `#` 补全全面支持中文全拼与首字母模糊匹配（含中英混拼）。
+  - 侧边栏升级为可折叠多级标签树，全文检索 `#parent` 自动匹配 `#parent/...` 子级嵌套标签。
+  - 右侧检查器反向链接标签页新增当前笔记的「出链」与「未创建链接」列表（点击即可新建并打开）；命令面板新增「清理孤立附件」扫描并将未引用附件安全移入 `.trash/`。
+  - 保留单桌面二进制架构，恢复并内嵌 `jiyue mcp` stdio 子命令，支持 AI 客户端通过标准 MCP 协议直接读写笔记库。
+- **代码块高亮升级与标题/列表折叠**：
+  - 代码块语法高亮升级为纯 Rust `syntect`（支持多行块注释与多行字符串上下文状态、HTML/CSS/Markdown/Diff/Java/C# 等多语种扩展，并保留 TOML 轻量高亮兜底）。
+  - 新增 ATX 标题（H1–H6）与缩进列表内存态折叠（不修改 `.md` 原文）：支持左侧折叠箭头、折叠后行尾 `… N 行` 药丸徽标、点击切换、快捷键（`Ctrl+Shift+[` 切换当前折叠、`Ctrl+Alt+[` 全部折叠、`Ctrl+Alt+]` 全部展开）及命令面板入口。
+
+---
+
+### English
+
+**End-to-End Encrypted Sync, Pinyin Search, Embedded MCP & Editor Enhancements**
+- **E2EE sync, parallel batches, and WebDAV hardening**:
+  - Added content-level encryption wrapper `EncryptedStore<S>` in `jiyue-sync` (Argon2id + BLAKE3 per-file keys + XChaCha20-Poly1305 with `JYE2EE01` header), staying backwards-compatible with existing plaintext buckets while preserving object paths and S3 version history; synced across desktop, `jiyue-ffi`, QR export, and Android.
+  - Added concurrent transfer batches (`concurrency = 6` by default) with single-file conflict replanning, WebDAV recursive `MKCOL` directory creation and `stat` fallback when conditional `PUT` is unsupported, one-click presets (Cloudflare R2, Aliyun OSS, Tencent COS, AWS S3, MinIO, Nutstore, Nextcloud, Synology), and incremental vault reload on sync changes.
+- **Single-instance IPC, `jiyue://` deep links & cross-platform polish**:
+  - Added loopback single-instance forwarding with token authentication and `jiyue://open|daily|new|search` URI handling.
+  - Added multi-line `file://` clipboard image URI parsing on non-Windows platforms and macOS titlebar window dragging.
+- **Chinese pinyin fuzzy matching, nested tags, outgoing links, orphan cleaner & embedded `jiyue mcp`**:
+  - Added full-pinyin, initial-letter, and mixed CJK/ASCII fuzzy matching to Quick Switcher, Command Palette, and inline `[[` / `![[` / `#` completions.
+  - Upgraded the sidebar tag view to a collapsible hierarchy tree and made `#parent` search filters match `#parent/...` sub-tags.
+  - Added Outgoing Links and Unresolved Links sections to the right inspector (with one-click note creation), added an Orphan Attachments cleaner via Command Palette moving unused files safely to `.trash/`, and embedded `jiyue mcp` as a subcommand inside the single desktop binary.
+- **Syntect multi-line code highlighting & heading/list folding**:
+  - Replaced the lightweight tokenizer with pure-Rust `syntect` for stateful multi-line code block highlighting across languages (with a dedicated TOML fallback).
+  - Added in-memory folding for ATX headings (H1–H6) and indented lists with gutter chevrons, trailing `… N 行` pill badges, click/command-palette toggles, and `Ctrl+Shift+[` / `Ctrl+Alt+[` / `Ctrl+Alt+]` bindings.
+
 ## [0.4.2] - 2026-11-24
 
 ### 中文

@@ -180,6 +180,10 @@ panel-unlinked = Unlinked Mentions
 panel-unlinked-empty = No unlinked mentions found
 panel-link-btn = Link
 panel-linked-toast = Linked mention in "{ $note }"
+panel-outgoing = Outgoing Links
+panel-outgoing-empty = No outgoing links
+panel-unresolved = Uncreated Links
+panel-unresolved-empty = No uncreated links
 panel-local-graph = Graph
 panel-local-graph-empty = No linked notes
 panel-local-graph-no-note = No active note
@@ -333,6 +337,15 @@ sync-time-30s = 30s
 sync-time-1m = 1m
 sync-time-5m = 5m
 sync-time-15m = 15m
+sync-presets = Quick Presets
+sync-presets-desc = Auto-fill endpoint and addressing defaults for popular providers
+sync-e2ee-section = End-to-End Encryption (E2EE)
+sync-e2ee-enable = Client-Side Encryption
+sync-e2ee-enable-desc = Encrypt file contents with XChaCha20-Poly1305 before upload; legacy plaintext objects remain readable
+sync-e2ee-passphrase = Passphrase
+sync-e2ee-passphrase-desc = All syncing devices must use the exact same passphrase; supports env: or cmd:
+sync-e2ee-passphrase-placeholder = Enter encryption passphrase
+sync-e2ee-warning = Warning: Passphrase is stored only on this device. If lost with no surviving device copy, encrypted remote data cannot be recovered.
 
 # AI Settings
 ai-enable = Enable AI Features

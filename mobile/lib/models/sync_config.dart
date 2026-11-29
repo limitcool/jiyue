@@ -7,6 +7,7 @@ class S3Config {
   final String? sessionToken;
   final String rootPrefix;
   final bool forcePathStyle;
+  final String e2eePassphrase;
 
   S3Config({
     required this.endpoint,
@@ -17,6 +18,7 @@ class S3Config {
     this.sessionToken,
     this.rootPrefix = '',
     this.forcePathStyle = true,
+    this.e2eePassphrase = '',
   });
 
   factory S3Config.fromJson(Map<String, dynamic> json) {
@@ -29,6 +31,7 @@ class S3Config {
       sessionToken: json['session_token'] as String?,
       rootPrefix: json['root_prefix'] as String? ?? '',
       forcePathStyle: json['force_path_style'] as bool? ?? true,
+      e2eePassphrase: json['e2ee_passphrase'] as String? ?? '',
     );
   }
 
@@ -41,6 +44,7 @@ class S3Config {
     String? sessionToken,
     String? rootPrefix,
     bool? forcePathStyle,
+    String? e2eePassphrase,
   }) {
     return S3Config(
       endpoint: endpoint ?? this.endpoint,
@@ -51,6 +55,7 @@ class S3Config {
       sessionToken: sessionToken ?? this.sessionToken,
       rootPrefix: rootPrefix ?? this.rootPrefix,
       forcePathStyle: forcePathStyle ?? this.forcePathStyle,
+      e2eePassphrase: e2eePassphrase ?? this.e2eePassphrase,
     );
   }
 
@@ -64,6 +69,7 @@ class S3Config {
     'session_token': sessionToken,
     'root_prefix': rootPrefix,
     'force_path_style': forcePathStyle,
+    if (e2eePassphrase.trim().isNotEmpty) 'e2ee_passphrase': e2eePassphrase,
   };
 }
 
@@ -72,12 +78,14 @@ class WebDavConfig {
   final String username;
   final String password;
   final String root;
+  final String e2eePassphrase;
 
   WebDavConfig({
     required this.endpoint,
     required this.username,
     required this.password,
     this.root = '',
+    this.e2eePassphrase = '',
   });
 
   factory WebDavConfig.fromJson(Map<String, dynamic> json) {
@@ -86,6 +94,7 @@ class WebDavConfig {
       username: json['username'] as String? ?? '',
       password: json['password'] as String? ?? '',
       root: json['root'] as String? ?? '',
+      e2eePassphrase: json['e2ee_passphrase'] as String? ?? '',
     );
   }
 
@@ -94,12 +103,14 @@ class WebDavConfig {
     String? username,
     String? password,
     String? root,
+    String? e2eePassphrase,
   }) {
     return WebDavConfig(
       endpoint: endpoint ?? this.endpoint,
       username: username ?? this.username,
       password: password ?? this.password,
       root: root ?? this.root,
+      e2eePassphrase: e2eePassphrase ?? this.e2eePassphrase,
     );
   }
 
@@ -109,6 +120,7 @@ class WebDavConfig {
     'username': username,
     'password': password,
     'root': root,
+    if (e2eePassphrase.trim().isNotEmpty) 'e2ee_passphrase': e2eePassphrase,
   };
 }
 

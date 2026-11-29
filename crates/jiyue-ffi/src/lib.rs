@@ -21,7 +21,7 @@ use jiyue_core::links::{
 };
 use jiyue_core::vault::Vault;
 use jiyue_md::attach::{AttachSettings, Timestamp, plan_import, write_import};
-use jiyue_sync::store::{OpendalStore, StoreConfig};
+use jiyue_sync::store::{StoreConfig, SyncStore};
 use jiyue_sync::{SyncOptions, run_sync, state};
 
 /// Backlink item pointing to a note
@@ -100,7 +100,7 @@ fn run_sync_at_root(root_dir: &Path, config_json: &str, device: &str) -> SyncRes
         }
     };
 
-    let store = match OpendalStore::from_config(&config) {
+    let store = match SyncStore::from_config(&config) {
         Ok(s) => s,
         Err(e) => return SyncResultReport::failure(format!("Failed to build remote store: {e}")),
     };
@@ -1434,7 +1434,7 @@ pub extern "C" fn jiyue_sync_test(config_json: *const c_char) -> *mut c_char {
         }
     };
 
-    let store = match OpendalStore::from_config(&config) {
+    let store = match SyncStore::from_config(&config) {
         Ok(s) => s,
         Err(e) => {
             return to_json_c_string(&ConnectionTestResult {
@@ -1729,5 +1729,36 @@ mod tests {
         jiyue_string_free(sum_ptr);
         assert!(sum_json.contains("C ABI 随手记"));
         jiyue_vault_close(handle);
+    }
+
+    #[test]
+    fn test_store_config_json_with_and_without_e2ee() {
+        let plain_json = r#"{
+            "backend": "s3",
+            "endpoint": "http://127.0.0.1:9000",
+            "region": "us-east-1",
+            "bucket": "notes",
+            "access_key_id": "ak",
+            "secret_access_key": "sk",
+            "root_prefix": "jiyue/",
+            "force_path_style": true
+        }"#;
+        let plain: StoreConfig = serde_json::from_str(plain_json).expect("plain s3 json");
+        assert!(plain.e2ee_passphrase().is_none());
+        let plain_store = SyncStore::from_config(&plain).expect("build plain store");
+        assert!(!plain_store.is_encrypted());
+
+        let e2ee_json = r#"{
+            "backend": "webdav",
+            "endpoint": "https://dav.example.com/dav",
+            "username": "u",
+            "password": "p",
+            "root": "jiyue/",
+            "e2ee_passphrase": "my-secret-passphrase"
+        }"#;
+        let enc: StoreConfig = serde_json::from_str(e2ee_json).expect("e2ee webdav json");
+        assert_eq!(enc.e2ee_passphrase(), Some("my-secret-passphrase"));
+        let enc_store = SyncStore::from_config(&enc).expect("build encrypted store");
+        assert!(enc_store.is_encrypted());
     }
 }

@@ -1033,8 +1033,8 @@ fn code_block(
         .text_size(px(12.5))
         .line_height(px(22.0))
         .text_color(t.tx);
-    for line in code {
-        body = body.child(highlight::code_line_lang(line, lang, t));
+    for styled in highlight::code_block_lines_lang(code, lang, t) {
+        body = body.child(styled);
     }
 
     let block = div()

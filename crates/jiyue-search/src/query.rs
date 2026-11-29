@@ -283,9 +283,20 @@ fn item_query(item: &Item, fields: Fields) -> Option<Box<dyn Query>> {
             if value.is_empty() {
                 return None;
             }
-            let term = Term::from_field_text(fields.tags, &value);
-            let q: Box<dyn Query> = Box::new(TermQuery::new(term, IndexRecordOption::Basic));
-            Some(q)
+            let exact: Box<dyn Query> = Box::new(TermQuery::new(
+                Term::from_field_text(fields.tags, &value),
+                IndexRecordOption::Basic,
+            ));
+            let pattern = format!("{}/.*", escape_regex(&value));
+            if let Ok(sub) = RegexQuery::from_pattern(&pattern, fields.tags) {
+                let q: Box<dyn Query> = Box::new(BooleanQuery::new(vec![
+                    (Occur::Should, exact),
+                    (Occur::Should, Box::new(sub)),
+                ]));
+                Some(q)
+            } else {
+                Some(exact)
+            }
         }
         Scope::Path => {
             let value = item.text.trim();

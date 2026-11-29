@@ -299,6 +299,22 @@ fn negated_tag_excludes() {
 }
 
 #[test]
+fn nested_tag_filter_matches_hierarchy_and_special_chars() {
+    let index = ram_with(vec![
+        tagged("a.md", "x", "body", &["work/rust/gpui", "v1.0/beta"]),
+        tagged("b.md", "x", "body", &["workshop", "c++"]),
+    ]);
+    assert_eq!(paths(&index, "tag:work"), vec!["a.md"]);
+    assert_eq!(paths(&index, "tag:work/rust"), vec!["a.md"]);
+    assert_eq!(paths(&index, "tag:work/rust/gpui"), vec!["a.md"]);
+    // Prefix without `/` boundary must not match `workshop`
+    assert!(paths(&index, "tag:wo").is_empty());
+    // Regex metacharacters in tag names are escaped literally
+    assert_eq!(paths(&index, "tag:v1.0"), vec!["a.md"]);
+    assert_eq!(paths(&index, "tag:c++"), vec!["b.md"]);
+}
+
+#[test]
 fn path_filter_is_a_substring_match() {
     let index = ram_with(vec![
         note("想法/a.md", "x", "body"),

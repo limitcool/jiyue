@@ -39,6 +39,7 @@ pub struct SyncCredential {
     pub secret_access_key: String,
     pub password: String,
     pub username: String,
+    pub e2ee_passphrase: String,
 }
 
 // Debug never prints a stored value: a credential in a log line would leak it.
@@ -57,6 +58,7 @@ impl fmt::Debug for SyncCredential {
             .field("secret_access_key", &"***")
             .field("password", &"***")
             .field("username", &"***")
+            .field("e2ee_passphrase", &"***")
             .finish()
     }
 }

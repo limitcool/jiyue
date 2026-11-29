@@ -95,6 +95,62 @@ pub fn delete(cfg: &SyncConfig) -> Result<bool, String> {
     write_at(&credentials::path(), cfg, None)
 }
 
+pub const E2EE_FIELD: &str = "e2ee_passphrase";
+
+pub fn e2ee_stored_at(path: &Path, cfg: &SyncConfig) -> Option<String> {
+    let entry = entry(path, &cfg.vault_id)?;
+    (!entry.e2ee_passphrase.trim().is_empty()).then_some(entry.e2ee_passphrase)
+}
+
+pub fn e2ee_stored(cfg: &SyncConfig) -> Option<String> {
+    e2ee_stored_at(&credentials::path(), cfg)
+}
+
+pub fn e2ee_exists(cfg: &SyncConfig) -> bool {
+    e2ee_stored(cfg).is_some()
+}
+
+pub fn e2ee_display(cfg: &SyncConfig) -> SecretDisplay {
+    display_of(e2ee_stored(cfg).as_deref())
+}
+
+pub fn load_e2ee(cfg: &SyncConfig) -> Result<Option<String>, String> {
+    match e2ee_stored(cfg) {
+        None => Ok(None),
+        Some(raw) => resolve_secret(&raw)
+            .map(|s| Some(s.expose().to_string()))
+            .map_err(|e| format!("端到端加密口令无法读取：{e}")),
+    }
+}
+
+pub fn save_e2ee(cfg: &SyncConfig, passphrase: &str) -> Result<bool, String> {
+    if cfg.vault_id.is_empty() {
+        return Err("笔记库编号为空，无法保存端到端加密口令".to_string());
+    }
+    credentials::write_field(
+        &credentials::path(),
+        SYNC_TABLE,
+        &cfg.vault_id,
+        E2EE_FIELD,
+        Some(passphrase),
+    )
+    .map(|outcome| outcome.permissions_ok)
+}
+
+pub fn delete_e2ee(cfg: &SyncConfig) -> Result<bool, String> {
+    if cfg.vault_id.is_empty() {
+        return Err("笔记库编号为空，无法清除端到端加密口令".to_string());
+    }
+    credentials::write_field(
+        &credentials::path(),
+        SYNC_TABLE,
+        &cfg.vault_id,
+        E2EE_FIELD,
+        None,
+    )
+    .map(|outcome| outcome.permissions_ok)
+}
+
 /// Writes the identity fields of `cfg` (S3 access key id and WebDAV user name) to `credentials.toml`.
 /// Empty values remove the entry.
 pub fn save_identity_at(path: &Path, cfg: &SyncConfig) -> Result<bool, String> {

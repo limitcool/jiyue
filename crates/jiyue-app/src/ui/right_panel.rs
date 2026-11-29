@@ -101,13 +101,13 @@ pub fn render_right_panel(
                 .into_any_element()
         }
         RightPanelTab::Backlinks => {
-            let title = app
-                .vault
-                .active_note()
-                .map(|n| n.title.clone())
-                .unwrap_or_default();
+            let active = app.vault.active_note();
+            let title = active.map(|n| n.title.clone()).unwrap_or_default();
             let cached = cached_backlinks(app, &title);
             let (backlinks, unlinked) = (&cached.0, &cached.1);
+            let (outgoing, unresolved) = active
+                .map(|note| collect_outgoing_links(note, &app.vault.notes))
+                .unwrap_or_default();
             div()
                 .id("right_panel_scroll")
                 .flex_1()
@@ -143,6 +143,30 @@ pub fn render_right_panel(
                     10_000,
                     true,
                     &crate::t!("panel-unlinked-empty"),
+                    cx,
+                ))
+                .child(section_title(
+                    &t,
+                    &crate::t!("panel-outgoing"),
+                    outgoing.len(),
+                    12.0,
+                ))
+                .child(outgoing_list(
+                    app,
+                    &outgoing,
+                    &crate::t!("panel-outgoing-empty"),
+                    cx,
+                ))
+                .child(section_title(
+                    &t,
+                    &crate::t!("panel-unresolved"),
+                    unresolved.len(),
+                    12.0,
+                ))
+                .child(unresolved_list(
+                    app,
+                    &unresolved,
+                    &crate::t!("panel-unresolved-empty"),
                     cx,
                 ))
                 .into_any_element()
@@ -846,6 +870,197 @@ fn outline(
         );
     }
     list.into_any_element()
+}
+
+/// Collects outgoing resolved notes `(title, path)` and uncreated targets from `note`.
+pub(crate) fn collect_outgoing_links(
+    note: &crate::buffer::Note,
+    all_notes: &[crate::buffer::Note],
+) -> (Vec<(String, String)>, Vec<String>) {
+    use std::collections::HashSet;
+
+    let refs: Vec<jiyue_core::links::NoteRef> = all_notes
+        .iter()
+        .map(|n| jiyue_core::links::NoteRef {
+            path: n.path.replace('\\', "/"),
+            aliases: jiyue_md::frontmatter::aliases(n.content()),
+        })
+        .collect();
+
+    let mut outgoing = Vec::new();
+    let mut seen_paths: HashSet<String> = HashSet::new();
+    let mut unresolved = Vec::new();
+    let mut seen_unresolved: HashSet<String> = HashSet::new();
+
+    let self_norm = note.path.replace('\\', "/");
+    for occ in jiyue_core::links::extract_links(note.content()) {
+        let target = occ.target.trim();
+        if target.is_empty() || is_external_or_attachment_target(target) {
+            continue;
+        }
+        if let Some(idx) = jiyue_core::links::resolve_occurrence(&refs, &occ, &note.path) {
+            let dest = &all_notes[idx];
+            let dest_norm = dest.path.replace('\\', "/");
+            if dest_norm != self_norm && seen_paths.insert(dest_norm.clone()) {
+                outgoing.push((dest.title.clone(), dest.path.clone()));
+            }
+        } else {
+            let key = target.to_lowercase();
+            if seen_unresolved.insert(key) {
+                unresolved.push(target.to_owned());
+            }
+        }
+    }
+    (outgoing, unresolved)
+}
+
+fn is_external_or_attachment_target(target: &str) -> bool {
+    let lower = target.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:")
+        || lower.starts_with("jiyue://")
+    {
+        return true;
+    }
+    let ext = target.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "pdf" | "mp3" | "mp4" | "wav"
+    )
+}
+
+fn outgoing_list(
+    app: &RustdianApp,
+    items: &[(String, String)],
+    empty: &str,
+    cx: &mut Context<RustdianApp>,
+) -> AnyElement {
+    let t = app.theme;
+    if items.is_empty() {
+        return div()
+            .px(px(10.0))
+            .text_size(px(12.0))
+            .text_color(t.tx3)
+            .child(SharedString::from(empty.to_string()))
+            .into_any_element();
+    }
+    let mut col = div().flex().flex_col().gap(px(4.0)).mb(px(6.0));
+    for (idx, (title, path)) in items.iter().enumerate() {
+        let open_target = path.clone();
+        col = col.child(
+            div()
+                .id(ElementId::NamedInteger(
+                    SharedString::from("outgoing"),
+                    idx as u64,
+                ))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .px(px(10.0))
+                .py(px(6.0))
+                .bg(t.surface)
+                .border_1()
+                .border_color(t.border_subtle)
+                .rounded(px(RADIUS_M))
+                .cursor_pointer()
+                .hover(|s| s.border_color(t.border_default).bg(t.hover))
+                .child(icon("link", 13.0, t.ac))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.5))
+                        .text_color(t.tx)
+                        .child(SharedString::from(title.clone())),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.open_note_by_title(&open_target);
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+    col.into_any_element()
+}
+
+fn unresolved_list(
+    app: &RustdianApp,
+    items: &[String],
+    empty: &str,
+    cx: &mut Context<RustdianApp>,
+) -> AnyElement {
+    let t = app.theme;
+    if items.is_empty() {
+        return div()
+            .px(px(10.0))
+            .text_size(px(12.0))
+            .text_color(t.tx3)
+            .child(SharedString::from(empty.to_string()))
+            .into_any_element();
+    }
+    let mut col = div().flex().flex_col().gap(px(4.0)).mb(px(6.0));
+    for (idx, target) in items.iter().enumerate() {
+        let create_target = target.clone();
+        col = col.child(
+            div()
+                .id(ElementId::NamedInteger(
+                    SharedString::from("unresolved"),
+                    idx as u64,
+                ))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(6.0))
+                .px(px(10.0))
+                .py(px(6.0))
+                .bg(t.surface)
+                .border_1()
+                .border_color(t.border_subtle)
+                .rounded(px(RADIUS_M))
+                .cursor_pointer()
+                .hover(|s| s.border_color(t.border_default).bg(t.hover))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .flex_1()
+                        .min_w_0()
+                        .child(icon("file-plus", 13.0, t.tx3))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.5))
+                                .text_color(t.tx2)
+                                .child(SharedString::from(target.clone())),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .px(px(6.0))
+                        .py(px(1.5))
+                        .rounded(px(RADIUS_S))
+                        .bg(t.ac_soft)
+                        .text_size(px(11.0))
+                        .text_color(t.ac)
+                        .child("+ 创建"),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.open_wikilink(&create_target);
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+    col.into_any_element()
 }
 
 /// Cards for backlinks or unlinked mentions: `(note title, snippet line)` pairs.
@@ -2144,5 +2359,19 @@ mod tests {
     fn find_mention_line_prefers_body_over_frontmatter() {
         let md = "---\nref: 架构设计\n---\n正文提到架构设计。\n";
         assert_eq!(find_mention_line(md, "架构设计"), Some(3));
+    }
+
+    #[test]
+    fn collect_outgoing_links_resolves_aliases_dedups_and_splits_unresolved() {
+        let a = crate::buffer::Note::new(
+            "A",
+            "A.md",
+            "参考 [[AliasB]] 和 [[B]] 以及 [[A]]、[[不存在的笔记]]、![[img.png]] 和 [官网](https://example.com)。",
+        );
+        let b = crate::buffer::Note::new("B", "sub/B.md", "---\naliases: [AliasB]\n---\n正文");
+        let all = vec![a.clone(), b];
+        let (outgoing, unresolved) = super::collect_outgoing_links(&a, &all);
+        assert_eq!(outgoing, vec![("B".into(), "sub/B.md".into())]);
+        assert_eq!(unresolved, vec!["不存在的笔记".to_string()]);
     }
 }

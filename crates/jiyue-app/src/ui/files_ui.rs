@@ -38,6 +38,12 @@ type FlatTreeCache = (
     Rc<Vec<crate::ui::sidebar::FlatTreeRow>>,
 );
 type TagsCache = (u64, PathBuf, Rc<Vec<(String, usize)>>);
+type TagTreeCache = (
+    u64,
+    PathBuf,
+    Vec<String>,
+    Rc<Vec<crate::ui::sidebar::TagTreeRow>>,
+);
 type LinkRefsCache = (u64, PathBuf, Rc<Vec<jiyue_core::links::NoteRef>>);
 pub(crate) type InspectorData = (
     Rc<Vec<crate::buffer::HeadingItem>>,
@@ -54,7 +60,7 @@ use crate::ui::widgets::line_input::{LineInput, LineInputEvent};
 use crate::{AppCommand, RustdianApp};
 
 pub use pure::Target;
-pub use watch::conflict_bar;
+pub use watch::{conflict_bar, handle_sync_changed as on_sync_changed};
 
 /// How often the watcher channel is drained.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -101,6 +107,10 @@ pub struct State {
     pub tag_scroll: gpui::UniformListScrollHandle,
     /// Cached tag counts keyed by `(vault.revision, vault.root_dir)`.
     pub(crate) tags_cache: RefCell<Option<TagsCache>>,
+    /// Cached flattened nested tag tree rows.
+    pub(crate) tag_tree_cache: RefCell<Option<TagTreeCache>>,
+    /// Expanded parent tags in the sidebar tag tree (e.g. `"work"`, `"work/project"`).
+    pub(crate) expanded_tags: Vec<String>,
     /// Cached backlinks and unlinked mentions keyed by `(vault.revision, vault.root_dir, title)`.
     pub(crate) backlinks_cache: RefCell<Option<BacklinksCache>>,
     /// Cached link resolution targets keyed by `(vault.revision, vault.root_dir)`.

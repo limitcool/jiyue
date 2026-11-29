@@ -406,9 +406,9 @@ pub fn render_sidebar(
                 tree = tree.track_focus(handle);
             }
 
-            let tag_counts = cached_tag_counts(app);
-            let tag_section = if tag_counts.len() > 20 {
-                let tag_len = tag_counts.len();
+            let tag_rows = cached_tag_tree_rows(app);
+            let tag_section = if tag_rows.len() > 20 {
+                let tag_len = tag_rows.len();
                 let search_text = tag_search_text(app, cx);
                 div()
                     .id("tag_list")
@@ -422,17 +422,11 @@ pub fn render_sidebar(
                             tag_len,
                             cx.processor(
                                 move |this, range: std::ops::Range<usize>, _window, cx| {
-                                    let counts = cached_tag_counts(this);
+                                    let rows = cached_tag_tree_rows(this);
                                     let mut items = Vec::with_capacity(range.len());
                                     for ix in range {
-                                        if let Some((name, count)) = counts.get(ix) {
-                                            items.push(render_tag_row(
-                                                this,
-                                                name,
-                                                *count,
-                                                &search_text,
-                                                cx,
-                                            ));
+                                        if let Some(row) = rows.get(ix) {
+                                            items.push(render_tag_row(this, row, &search_text, cx));
                                         }
                                     }
                                     items
@@ -1023,6 +1017,97 @@ pub(crate) fn cached_tag_counts(app: &RustdianApp) -> Rc<Vec<(String, usize)>> {
     counts
 }
 
+/// Visible row of the nested sidebar tag tree (`#work/project/a`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TagTreeRow {
+    pub full_tag: String,
+    pub label: String,
+    pub depth: usize,
+    pub count: usize,
+    pub has_children: bool,
+    pub expanded: bool,
+}
+
+#[derive(Default)]
+struct TagTreeNode {
+    notes: std::collections::HashSet<usize>,
+    children: BTreeMap<String, TagTreeNode>,
+}
+
+/// Builds flattened visible rows for nested slash-delimited tags (`#a/b/c`), deduplicating note
+/// counts on parent nodes.
+pub(crate) fn build_tag_tree_rows(note_tags: &[&[String]], expanded: &[String]) -> Vec<TagTreeRow> {
+    let mut root = TagTreeNode::default();
+    for (note_idx, tags) in note_tags.iter().enumerate() {
+        for raw_tag in *tags {
+            let trimmed = raw_tag.trim().trim_start_matches('#').trim_matches('/');
+            if trimmed.is_empty() {
+                continue;
+            }
+            let mut cur = &mut root;
+            for seg in trimmed.split('/').filter(|s| !s.is_empty()) {
+                cur = cur.children.entry(seg.to_owned()).or_default();
+                cur.notes.insert(note_idx);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    flatten_tag_tree(&root, "", 0, expanded, &mut out);
+    out
+}
+
+fn flatten_tag_tree(
+    node: &TagTreeNode,
+    prefix: &str,
+    depth: usize,
+    expanded: &[String],
+    out: &mut Vec<TagTreeRow>,
+) {
+    for (seg, child) in &node.children {
+        let full_tag = if prefix.is_empty() {
+            seg.clone()
+        } else {
+            format!("{prefix}/{seg}")
+        };
+        let has_children = !child.children.is_empty();
+        let is_expanded = has_children && expanded.iter().any(|t| t == &full_tag);
+        out.push(TagTreeRow {
+            full_tag: full_tag.clone(),
+            label: seg.clone(),
+            depth,
+            count: child.notes.len(),
+            has_children,
+            expanded: is_expanded,
+        });
+        if is_expanded {
+            flatten_tag_tree(child, &full_tag, depth + 1, expanded, out);
+        }
+    }
+}
+
+/// Returns cached visible nested tag tree rows.
+pub(crate) fn cached_tag_tree_rows(app: &RustdianApp) -> Rc<Vec<TagTreeRow>> {
+    let rev = app.vault.tags_revision;
+    let expanded = &app.ext.files.expanded_tags;
+    let mut cache = app.ext.files.tag_tree_cache.borrow_mut();
+    if let Some((cached_rev, cached_root, cached_expanded, rows)) = cache.as_ref()
+        && *cached_rev == rev
+        && *cached_root == app.vault.root_dir
+        && cached_expanded == expanded
+    {
+        return Rc::clone(rows);
+    }
+    let note_tags: Vec<&[String]> = app.vault.notes.iter().map(|n| n.tags.as_slice()).collect();
+    let rows = Rc::new(build_tag_tree_rows(&note_tags, expanded));
+    *cache = Some((
+        rev,
+        app.vault.root_dir.clone(),
+        expanded.clone(),
+        Rc::clone(&rows),
+    ));
+    rows
+}
+
 fn tag_search_text(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> String {
     let search_open = (app.left_sidebar_open && app.sidebar_tab == SidebarTab::Search)
         || app.ext.search.panel.open;
@@ -1035,24 +1120,27 @@ fn tag_search_text(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> String {
 
 fn render_tag_row(
     app: &RustdianApp,
-    name: &str,
-    count: usize,
+    item: &TagTreeRow,
     search_text: &str,
     cx: &mut Context<RustdianApp>,
 ) -> AnyElement {
     let t = app.theme;
+    let name = &item.full_tag;
     let is_active = query_has_tag(search_text, name);
-    let click_name = name.to_string();
-    let display_name = name.to_string();
+    let click_name = name.clone();
+    let toggle_name = name.clone();
+    let display_name = item.label.clone();
+    let indent = 6.0 + (item.depth as f32) * 12.0;
     let mut row = div()
         .id(ElementId::Name(SharedString::from(format!("tag:{name}"))))
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(ICON_GAP))
+        .gap(px(4.0))
         .w_full()
         .h(px(ROW_HEIGHT))
-        .px(px(8.0))
+        .pl(px(indent))
+        .pr(px(8.0))
         .rounded(px(RADIUS_S))
         .overflow_hidden()
         .cursor_pointer()
@@ -1064,46 +1152,91 @@ fn render_tag_row(
             .text_color(t.tx)
             .font_weight(FontWeight::MEDIUM);
     }
-    row.child(
+    let chevron = if item.has_children {
         div()
+            .id(ElementId::Name(SharedString::from(format!(
+                "tag-toggle:{name}"
+            ))))
             .w(px(14.0))
-            .text_center()
-            .text_color(t.ac)
-            .font_weight(FontWeight::MEDIUM)
-            .child("#"),
-    )
-    .child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .truncate()
-            .child(SharedString::from(display_name)),
-    )
-    .child(
-        div()
-            .flex_none()
-            .text_size(px(11.5))
-            .text_color(t.tx3)
-            .child(format!("{}", count)),
-    )
-    // A click searches `tag:<name>`; Ctrl+click adds the tag to the search.
-    .on_mouse_down(
-        MouseButton::Left,
-        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-            tag_clicked(this, &click_name, ev.modifiers.control, cx);
-        }),
-    )
-    .into_any_element()
+            .h(px(18.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.0))
+            .hover(|s| s.bg(t.hover))
+            .child(icon(
+                if item.expanded {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                },
+                12.0,
+                t.tx3,
+            ))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(pos) = this
+                        .ext
+                        .files
+                        .expanded_tags
+                        .iter()
+                        .position(|t| t == &toggle_name)
+                    {
+                        this.ext.files.expanded_tags.remove(pos);
+                    } else {
+                        this.ext.files.expanded_tags.push(toggle_name.clone());
+                    }
+                    cx.notify();
+                }),
+            )
+            .into_any_element()
+    } else {
+        div().w(px(14.0)).flex_none().into_any_element()
+    };
+
+    row.child(chevron)
+        .child(
+            div()
+                .w(px(12.0))
+                .text_center()
+                .text_color(t.ac)
+                .font_weight(FontWeight::MEDIUM)
+                .child("#"),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(display_name)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(11.5))
+                .text_color(t.tx3)
+                .child(format!("{}", item.count)),
+        )
+        // A click searches `tag:<name>`; Ctrl+click adds the tag to the search.
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                tag_clicked(this, &click_name, ev.modifiers.control, cx);
+            }),
+        )
+        .into_any_element()
 }
 
-/// 标签 section: each tag with the number of notes that use it.
+/// 标签 section: nested tag tree with deduplicated note counts.
 fn tags(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl IntoElement + use<> {
-    let counts = cached_tag_counts(app);
+    let rows = cached_tag_tree_rows(app);
     // The active tags are those of the search text (sidebar search tab or modal search).
     let search_text = tag_search_text(app, cx);
     let mut list = div().flex().flex_col().flex_none();
-    for (name, count) in counts.iter() {
-        list = list.child(render_tag_row(app, name, *count, &search_text, cx));
+    for row in rows.iter() {
+        list = list.child(render_tag_row(app, row, &search_text, cx));
     }
     list
 }
@@ -1178,5 +1311,38 @@ mod tests {
         assert_eq!(tag_query_text("tag:a 沉积", "a", true), "tag:a 沉积");
         assert!(!query_has_tag("-tag:a", "a"));
         assert!(query_has_tag("x tag:a", "a"));
+    }
+
+    #[test]
+    fn nested_tag_tree_deduplicates_parent_counts_and_expands() {
+        let n1 = vec!["work/rust".to_string(), "work/gpui".to_string()];
+        let n2 = vec!["work/rust/tui".to_string(), "life".to_string()];
+        let notes: Vec<&[String]> = vec![&n1, &n2];
+
+        let collapsed = super::build_tag_tree_rows(&notes, &[]);
+        assert_eq!(collapsed.len(), 2);
+        assert_eq!(collapsed[0].full_tag, "life");
+        assert_eq!(collapsed[0].count, 1);
+        assert!(!collapsed[0].has_children);
+        assert_eq!(collapsed[1].full_tag, "work");
+        assert_eq!(collapsed[1].count, 2);
+        assert!(collapsed[1].has_children);
+        assert!(!collapsed[1].expanded);
+
+        let expanded = super::build_tag_tree_rows(&notes, &["work".into(), "work/rust".into()]);
+        let tags: Vec<(&str, usize, usize)> = expanded
+            .iter()
+            .map(|r| (r.full_tag.as_str(), r.depth, r.count))
+            .collect();
+        assert_eq!(
+            tags,
+            vec![
+                ("life", 0, 1),
+                ("work", 0, 2),
+                ("work/gpui", 1, 1),
+                ("work/rust", 1, 2),
+                ("work/rust/tui", 2, 1),
+            ]
+        );
     }
 }

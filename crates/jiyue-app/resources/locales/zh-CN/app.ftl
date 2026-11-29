@@ -174,6 +174,10 @@ panel-unlinked = 未链接的提及
 panel-unlinked-empty = 暂无未链接的提及
 panel-link-btn = 链接
 panel-linked-toast = 已在《{ $note }》中转为双链
+panel-outgoing = 出链
+panel-outgoing-empty = 暂无出链
+panel-unresolved = 未创建链接
+panel-unresolved-empty = 暂无未创建链接
 panel-local-graph = 图谱
 panel-local-graph-empty = 暂无关联笔记
 panel-local-graph-no-note = 未打开笔记
@@ -327,6 +331,15 @@ sync-time-30s = 30 秒
 sync-time-1m = 1 分钟
 sync-time-5m = 5 分钟
 sync-time-15m = 15 分钟
+sync-presets = 快速预设
+sync-presets-desc = 一键填充常见服务商的默认端点与寻址规则
+sync-e2ee-section = 端到端加密（E2EE）
+sync-e2ee-enable = 启用客户端加密
+sync-e2ee-enable-desc = 上传前使用 XChaCha20-Poly1305 加密文件内容，云端无法查看原文；读取历史明文文件仍自动兼容
+sync-e2ee-passphrase = 加密口令
+sync-e2ee-passphrase-desc = 所有同步设备必须使用相同口令；支持 env: 或 cmd: 来源
+sync-e2ee-passphrase-placeholder = 输入加密口令（切勿遗忘）
+sync-e2ee-warning = 警告：口令仅保存在本机 credentials.toml 中。一旦丢失且无其他设备保留副本，云端加密数据将无法解密恢复。
 
 # AI 设置 (AI)
 ai-enable = 启用 AI 功能

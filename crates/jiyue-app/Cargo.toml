@@ -20,6 +20,7 @@ jiyue-sync = { path = "../jiyue-sync" }
 jiyue-ai = { path = "../jiyue-ai" }
 jiyue-memos = { path = "../jiyue-memos" }
 jiyue-md = { path = "../jiyue-md" }
+jiyue-mcp = { path = "../jiyue-mcp" }
 # Version history (local snapshots under .jiyue/history) and HTML/template export.
 jiyue-history = { path = "../jiyue-history" }
 jiyue-export = { path = "../jiyue-export" }
@@ -45,6 +46,8 @@ futures-channel = "0.3"
 fluent-bundle = "0.15"
 unic-langid = "0.9"
 qrcode = { version = "0.14.1", default-features = false }
+pinyin = "0.10"
+syntect = { version = "5", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
 
 # Windows only: embeds assets/logo/jiyue.ico and the version info into jiyue.exe (build.rs).
 [target.'cfg(windows)'.build-dependencies]

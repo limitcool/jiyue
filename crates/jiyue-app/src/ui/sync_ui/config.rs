@@ -115,6 +115,105 @@ pub fn debounce_index(secs: u64) -> usize {
         .unwrap_or(0)
 }
 
+/// Preset template for popular S3-compatible and WebDAV providers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SyncPreset {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub backend: Backend,
+    pub endpoint: &'static str,
+    pub region: &'static str,
+    pub path_style: bool,
+    pub default_root: &'static str,
+    pub hint: &'static str,
+}
+
+pub const S3_PRESETS: &[SyncPreset] = &[
+    SyncPreset {
+        id: "r2",
+        label: "Cloudflare R2",
+        backend: Backend::S3,
+        endpoint: "https://<account-id>.r2.cloudflarestorage.com",
+        region: "auto",
+        path_style: true,
+        default_root: "",
+        hint: "R2 提示：请将 <account-id> 替换为控制台 Account ID，Region 保持 auto 并开启路径风格寻址。",
+    },
+    SyncPreset {
+        id: "oss",
+        label: "阿里云 OSS",
+        backend: Backend::S3,
+        endpoint: "https://oss-cn-hangzhou.aliyuncs.com",
+        region: "oss-cn-hangzhou",
+        path_style: false,
+        default_root: "",
+        hint: "阿里云 OSS 提示：请按实际地域修改 Endpoint 与 Region，建议关闭路径风格寻址（使用虚拟主机风格）。",
+    },
+    SyncPreset {
+        id: "cos",
+        label: "腾讯云 COS",
+        backend: Backend::S3,
+        endpoint: "https://cos.ap-shanghai.myqcloud.com",
+        region: "ap-shanghai",
+        path_style: false,
+        default_root: "",
+        hint: "腾讯云 COS 提示：存储桶名格式通常为 <bucket>-<appid>，请关闭路径风格寻址。",
+    },
+    SyncPreset {
+        id: "aws",
+        label: "AWS S3",
+        backend: Backend::S3,
+        endpoint: "https://s3.us-east-1.amazonaws.com",
+        region: "us-east-1",
+        path_style: false,
+        default_root: "",
+        hint: "AWS S3 提示：建议在桶属性中开启 Versioning 以支持远端历史版本恢复。",
+    },
+    SyncPreset {
+        id: "minio",
+        label: "MinIO / RustFS",
+        backend: Backend::S3,
+        endpoint: "http://127.0.0.1:9000",
+        region: "us-east-1",
+        path_style: true,
+        default_root: "",
+        hint: "自建 S3 提示：MinIO / RustFS 通常需要开启路径风格寻址。",
+    },
+];
+
+pub const WEBDAV_PRESETS: &[SyncPreset] = &[
+    SyncPreset {
+        id: "nutstore",
+        label: "坚果云",
+        backend: Backend::WebDav,
+        endpoint: "https://dav.jianguoyun.com/dav",
+        region: "",
+        path_style: true,
+        default_root: "jiyue/",
+        hint: "坚果云提示：密码栏请填写「安全选项 → 第三方应用管理」中生成的专用应用密码，勿填登录密码。",
+    },
+    SyncPreset {
+        id: "nextcloud",
+        label: "Nextcloud",
+        backend: Backend::WebDav,
+        endpoint: "https://cloud.example.com/remote.php/dav/files/<user>",
+        region: "",
+        path_style: true,
+        default_root: "jiyue/",
+        hint: "Nextcloud 提示：请将示例地址中的域名与 <user> 替换为你的账号名。",
+    },
+    SyncPreset {
+        id: "synology",
+        label: "群晖 NAS",
+        backend: Backend::WebDav,
+        endpoint: "https://nas.example.com:5006",
+        region: "",
+        path_style: true,
+        default_root: "jiyue/",
+        hint: "群晖提示：WebDAV 默认 HTTPS 端口为 5006（HTTP 为 5005），请确保已在套件中心启用 WebDAV Server。",
+    },
+];
+
 /// The sync settings. Secrets (S3 secret key, WebDAV password) are not here: see `secrets.rs`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -137,6 +236,8 @@ pub struct SyncConfig {
     #[serde(skip)]
     pub webdav_username: String,
     pub webdav_root: String,
+    /// Client-side end-to-end encryption switch (passphrase is stored in `credentials.toml`).
+    pub e2ee_enabled: bool,
     /// Master switch. When off, nothing is synced (manual runs are refused too).
     pub enabled: bool,
     pub auto_sync: bool,
@@ -165,6 +266,7 @@ impl Default for SyncConfig {
             webdav_endpoint: String::new(),
             webdav_username: String::new(),
             webdav_root: String::new(),
+            e2ee_enabled: false,
             enabled: false,
             auto_sync: false,
             interval: Interval::M5,
@@ -242,9 +344,35 @@ impl SyncConfig {
         IgnoreRules::new(&self.ignore_patterns)
     }
 
+    /// Applies a provider preset without wiping user credentials or bucket names.
+    pub fn apply_preset(&mut self, preset: &SyncPreset) {
+        self.backend = preset.backend;
+        match preset.backend {
+            Backend::S3 => {
+                self.s3_endpoint = preset.endpoint.to_owned();
+                self.s3_region = preset.region.to_owned();
+                self.s3_path_style = preset.path_style;
+            }
+            Backend::WebDav => {
+                self.webdav_endpoint = preset.endpoint.to_owned();
+                if self.webdav_root.trim().is_empty() && !preset.default_root.is_empty() {
+                    self.webdav_root = preset.default_root.to_owned();
+                }
+            }
+        }
+    }
+
     /// Checks the fields needed for `backend`. `has_secret` says whether a secret is stored or was
     /// typed. Messages are shown in the settings form and in toasts.
     pub fn validate(&self, has_secret: bool) -> Result<(), String> {
+        self.validate_all(has_secret, !self.e2ee_enabled)
+    }
+
+    /// Checks connection fields and E2EE passphrase availability when `e2ee_enabled` is true.
+    pub fn validate_all(&self, has_secret: bool, has_e2ee: bool) -> Result<(), String> {
+        if self.e2ee_enabled && !has_e2ee {
+            return Err("已开启端到端加密，请填写并保存加密口令".into());
+        }
         match self.backend {
             Backend::S3 => {
                 check_endpoint(&self.s3_endpoint)?;
@@ -272,9 +400,22 @@ impl SyncConfig {
         }
     }
 
-    /// The store configuration for the active backend. `secret` is the S3 secret key or the WebDAV
-    /// password. `test_s3` replaces the S3 fields (debug builds only, see [`test_override`]).
+    /// The store configuration for the active backend without E2EE passphrase.
     pub fn store_config(&self, secret: &str, test_s3: Option<&TestS3Override>) -> StoreConfig {
+        self.store_config_with_e2ee(secret, None, test_s3)
+    }
+
+    /// The store configuration for the active backend with optional E2EE passphrase.
+    pub fn store_config_with_e2ee(
+        &self,
+        secret: &str,
+        e2ee_passphrase: Option<&str>,
+        test_s3: Option<&TestS3Override>,
+    ) -> StoreConfig {
+        let e2ee = e2ee_passphrase
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
         match (self.backend, test_s3) {
             (Backend::S3, Some(o)) => StoreConfig::S3(S3Config {
                 endpoint: o.endpoint.clone(),
@@ -285,6 +426,7 @@ impl SyncConfig {
                 session_token: None,
                 root_prefix: normalize_prefix(&self.s3_root_prefix),
                 force_path_style: self.s3_path_style,
+                e2ee_passphrase: e2ee,
             }),
             (Backend::S3, None) => StoreConfig::S3(S3Config {
                 endpoint: normalize_endpoint(&self.s3_endpoint),
@@ -295,12 +437,14 @@ impl SyncConfig {
                 session_token: None,
                 root_prefix: normalize_prefix(&self.s3_root_prefix),
                 force_path_style: self.s3_path_style,
+                e2ee_passphrase: e2ee,
             }),
             (Backend::WebDav, _) => StoreConfig::WebDav(WebDavConfig {
                 endpoint: normalize_endpoint(&self.webdav_endpoint),
                 username: self.webdav_username.trim().to_owned(),
                 password: secret.to_owned(),
                 root: normalize_prefix(&self.webdav_root),
+                e2ee_passphrase: e2ee,
             }),
         }
     }

@@ -81,6 +81,12 @@ pub struct State {
     pub secret_stored: bool,
     /// How the stored secret is given (literal, `env:`, `cmd:`); never the value.
     pub secret_display: crate::ui::config_ui::SecretDisplay,
+    /// An E2EE passphrase is stored for the saved settings (its value is never kept here).
+    pub e2ee_stored: bool,
+    /// How the stored E2EE passphrase is given; never the value.
+    pub e2ee_display: crate::ui::config_ui::SecretDisplay,
+    /// Optional provider hint displayed beneath the quick-preset chips.
+    pub preset_hint: Option<String>,
     /// Entities of the settings form, created once in `init`.
     pub inputs: Option<settings::Inputs>,
     /// Message under the settings buttons: (ok, text).
@@ -153,6 +159,8 @@ pub fn init(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     let saved = loaded.with_defaults(&name, new_vault_id);
     let stored = secrets::exists(&saved);
     let display = secrets::display(&saved);
+    let e2ee_stored = secrets::e2ee_exists(&saved);
+    let e2ee_display = secrets::e2ee_display(&saved);
     let conflict_items = conflicts::load(&root);
     let theme = app.theme;
     {
@@ -162,6 +170,8 @@ pub fn init(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
         s.config_error = error;
         s.secret_stored = stored;
         s.secret_display = display;
+        s.e2ee_stored = e2ee_stored;
+        s.e2ee_display = e2ee_display;
         s.conflicts = conflict_items;
     }
     let inputs = settings::Inputs::new(theme, cx);
@@ -223,7 +233,10 @@ pub fn start_run(app: &mut RustdianApp, kind: RunKind, cx: &mut Context<Rustdian
         return false;
     }
     if config::test_override().is_none()
-        && let Err(e) = cfg.validate(secrets::exists(&cfg))
+        && let Err(e) = cfg.validate_all(
+            secrets::exists(&cfg),
+            !cfg.e2ee_enabled || secrets::e2ee_exists(&cfg),
+        )
     {
         if manual {
             app.toast(ToastKind::Error, format!("同步失败：{e}"));
@@ -406,6 +419,7 @@ fn finish_run(app: &mut RustdianApp, outcome: service::Outcome, cx: &mut Context
     }
     let changed = schedule::changed_paths(&report);
     if !changed.is_empty() {
+        crate::ui::files_ui::on_sync_changed(app, &changed, cx);
         crate::ui::ext::on_event(app, &ExtEvent::VaultFilesChanged(changed), cx);
     }
     cx.notify();

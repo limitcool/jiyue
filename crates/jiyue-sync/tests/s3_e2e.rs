@@ -71,6 +71,7 @@ fn s3_config() -> S3Config {
         session_token: None,
         root_prefix: format!("jiyue-e2e-{}/", unique_id()),
         force_path_style: true,
+        e2ee_passphrase: None,
     }
 }
 

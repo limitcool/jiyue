@@ -51,7 +51,7 @@ pub fn title_click() -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'stati
     |event, window, _| {
         if event.click_count >= 2 {
             window.zoom_window();
-        } else if LINUX_TITLEBAR {
+        } else if LINUX_TITLEBAR || MAC_TITLEBAR {
             window.start_window_move();
         }
     }

@@ -187,6 +187,7 @@ class ExportedConfig {
         vaultName = rawName;
       }
       final backend = syncMap['backend'] as String? ?? 's3';
+      final e2eePassphrase = syncMap['e2ee_passphrase'] as String? ?? '';
       if (backend == 's3') {
         s3 = S3Config(
           endpoint: syncMap['endpoint'] as String? ?? '',
@@ -196,6 +197,7 @@ class ExportedConfig {
           secretAccessKey: syncMap['secret_access_key'] as String? ?? '',
           rootPrefix: syncMap['root_prefix'] as String? ?? '',
           forcePathStyle: syncMap['force_path_style'] as bool? ?? true,
+          e2eePassphrase: e2eePassphrase,
         );
       } else if (backend == 'webdav') {
         webdav = WebDavConfig(
@@ -203,6 +205,7 @@ class ExportedConfig {
           username: syncMap['username'] as String? ?? '',
           password: syncMap['password'] as String? ?? '',
           root: syncMap['root'] as String? ?? '',
+          e2eePassphrase: e2eePassphrase,
         );
       }
     }

@@ -27,6 +27,7 @@ pub mod md_style;
 pub mod memos_ui;
 pub mod nav_history;
 pub mod palette;
+pub mod pinyin_match;
 pub mod right_panel;
 pub mod search_ui;
 pub mod settings;

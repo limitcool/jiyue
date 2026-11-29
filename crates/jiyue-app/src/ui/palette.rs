@@ -111,6 +111,24 @@ pub fn commands() -> Vec<PaletteCommand> {
             "",
             AppCommand::Ext(crate::ui::ext::ExtCommand::InsertFootnote),
         ),
+        cmd(
+            "切换当前折叠",
+            "chevron-right",
+            "Ctrl Shift [",
+            AppCommand::Ext(crate::ui::ext::ExtCommand::ToggleFold),
+        ),
+        cmd(
+            "全部折叠",
+            "chevron-right",
+            "Ctrl Alt [",
+            AppCommand::Ext(crate::ui::ext::ExtCommand::FoldAll),
+        ),
+        cmd(
+            "全部展开",
+            "chevron-down",
+            "Ctrl Alt ]",
+            AppCommand::Ext(crate::ui::ext::ExtCommand::UnfoldAll),
+        ),
         cmd("打开设置", "settings", "Ctrl ,", AppCommand::OpenSettings),
         cmd("切换主题", "palette", "Ctrl T", AppCommand::CycleTheme),
         cmd(
@@ -176,9 +194,9 @@ fn cmd(
     }
 }
 
-/// Case-insensitive substring match. `query` must already be trimmed and lowercased.
+/// Case-insensitive + pinyin/initial match. `query` must already be trimmed and lowercased.
 fn label_matches(label: &str, query: &str) -> bool {
-    query.is_empty() || label.to_lowercase().contains(query)
+    super::pinyin_match::matches(label, query)
 }
 
 fn normalize(query: &str) -> String {
@@ -186,7 +204,8 @@ fn normalize(query: &str) -> String {
 }
 
 /// Note indices for 最近笔记. Empty query: open tabs first, then vault order, capped at
-/// `RECENT_LIMIT`. Typed query: every note whose title matches, capped at `SEARCH_LIMIT`.
+/// `RECENT_LIMIT`. Typed query: every note whose title matches (including pinyin/initials),
+/// sorted by match score descending, capped at `SEARCH_LIMIT`.
 pub fn note_rows(titles: &[&str], open_tabs: &[usize], query: &str) -> Vec<usize> {
     let query = normalize(query);
     if query.is_empty() {
@@ -201,25 +220,48 @@ pub fn note_rows(titles: &[&str], open_tabs: &[usize], query: &str) -> Vec<usize
         }
         out
     } else {
-        titles
+        let mut scored: Vec<(u32, usize)> = titles
             .iter()
             .enumerate()
-            .filter(|(_, title)| label_matches(title, &query))
-            .map(|(idx, _)| idx)
+            .filter_map(|(idx, title)| {
+                let s = super::pinyin_match::match_score(title, &query);
+                (s > 0).then_some((s, idx))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        scored
+            .into_iter()
+            .map(|(_, idx)| idx)
             .take(SEARCH_LIMIT)
             .collect()
     }
 }
 
-/// Command indices whose label matches the query.
+/// Command indices whose label matches the query (including pinyin/initials).
+/// Literal matches stay in original command order before pinyin/subsequence matches.
 pub fn command_rows(labels: &[&str], query: &str) -> Vec<usize> {
     let query = normalize(query);
-    labels
+    if query.is_empty() {
+        return (0..labels.len()).collect();
+    }
+    let mut scored: Vec<(u8, u32, usize)> = labels
         .iter()
         .enumerate()
-        .filter(|(_, label)| label_matches(label, &query))
-        .map(|(idx, _)| idx)
-        .collect()
+        .filter_map(|(idx, label)| {
+            let s = super::pinyin_match::match_score(label, &query);
+            if s == 0 {
+                return None;
+            }
+            let (tier, tier_score) = if s >= 70 { (2, 0) } else { (1, s) };
+            Some((tier, tier_score, idx))
+        })
+        .collect();
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    scored.into_iter().map(|(_, _, idx)| idx).collect()
 }
 
 /// Command indices for the 命令 section. An empty query shows only the preset rows of the mode,
@@ -877,5 +919,20 @@ mod tests {
             list.iter().filter(|c| c.label == "删除当前笔记").collect();
         assert_eq!(rows.len(), 1);
         assert!(rows[0].danger);
+    }
+
+    #[test]
+    fn pinyin_matches_notes_and_commands() {
+        let titles = ["项目周报", "日记", "Rust 笔记"];
+        assert_eq!(note_rows(&titles, &[], "rj"), vec![1]);
+        assert_eq!(note_rows(&titles, &[], "riji"), vec![1]);
+        assert_eq!(note_rows(&titles, &[], "xmzb"), vec![0]);
+
+        let cmds = commands();
+        let labels = labels_of(&cmds);
+        let tb = command_rows(&labels, "tb");
+        assert!(tb.iter().any(|&i| labels[i].contains("同步")));
+        let tongbu = command_rows(&labels, "tongbu");
+        assert!(tongbu.iter().any(|&i| labels[i].contains("同步")));
     }
 }

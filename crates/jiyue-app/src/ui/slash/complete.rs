@@ -46,26 +46,7 @@ fn strip_md_ext(path: &str) -> &str {
 }
 
 fn match_score(candidate: &str, query_lower: &str) -> u32 {
-    if query_lower.is_empty() {
-        return 1;
-    }
-    let cand = candidate.to_lowercase();
-    if cand == query_lower {
-        100
-    } else if cand.starts_with(query_lower) {
-        80
-    } else if cand.contains(query_lower) {
-        60
-    } else if is_subsequence(query_lower, &cand) {
-        30
-    } else {
-        0
-    }
-}
-
-fn is_subsequence(q: &str, hay: &str) -> bool {
-    let mut it = hay.chars();
-    q.chars().all(|c| it.any(|k| k == c))
+    crate::ui::pinyin_match::match_score(candidate, query_lower)
 }
 
 /// Detects an active inline completion (`[[`, `![[`, `[[Note#`, `[[#`, or `#tag`) at `caret`.
@@ -532,5 +513,19 @@ mod tests {
         let tags = tag_items(&[("rust".into(), 5), ("rust/gpui".into(), 2)], "ru", 10);
         assert_eq!(tags[0].insert, "#rust");
         assert_eq!(tags[0].detail, "5");
+
+        // Pinyin & initials work across [[note]] and #tag
+        let py_notes = note_items(
+            &[("日记".into(), "日记.md".into(), vec![])],
+            false,
+            "rj",
+            10,
+        );
+        assert_eq!(py_notes.len(), 1);
+        assert_eq!(py_notes[0].insert, "[[日记]]");
+
+        let py_tags = tag_items(&[("架构".into(), 3)], "jg", 10);
+        assert_eq!(py_tags.len(), 1);
+        assert_eq!(py_tags[0].insert, "#架构");
     }
 }

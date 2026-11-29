@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use jiyue_sync::state::{load_state, now_ms};
-use jiyue_sync::store::OpendalStore;
+use jiyue_sync::store::SyncStore;
 use jiyue_sync::{SyncOptions, SyncProgress, SyncReport, run_sync};
 
 use crate::ui::history_ui;
@@ -250,8 +250,18 @@ impl SyncService {
 }
 
 /// Opens the store for `cfg`. `typed` is a secret typed in the form (empty to use the stored one).
+/// `typed_e2ee` is an optional E2EE passphrase typed in the form.
 /// The test-only environment override replaces the S3 fields. Blocking: call from a background thread.
-pub fn open_store(cfg: &SyncConfig, typed: &str) -> Result<OpendalStore, String> {
+pub fn open_store(cfg: &SyncConfig, typed: &str) -> Result<SyncStore, String> {
+    open_store_with_e2ee(cfg, typed, "")
+}
+
+/// Same as [`open_store`], also accepting an unsaved E2EE passphrase typed in the settings form.
+pub fn open_store_with_e2ee(
+    cfg: &SyncConfig,
+    typed: &str,
+    typed_e2ee: &str,
+) -> Result<SyncStore, String> {
     let over = test_override();
     let secret = if over.is_some() {
         String::new()
@@ -260,7 +270,18 @@ pub fn open_store(cfg: &SyncConfig, typed: &str) -> Result<OpendalStore, String>
     } else {
         secrets::load(cfg)?.ok_or_else(|| "未找到密钥，请在同步设置中填写并保存".to_owned())?
     };
-    OpendalStore::from_config(&cfg.store_config(&secret, over.as_ref())).map_err(|e| e.to_string())
+    let e2ee = if !cfg.e2ee_enabled {
+        None
+    } else if !typed_e2ee.trim().is_empty() {
+        Some(typed_e2ee.trim().to_owned())
+    } else {
+        Some(
+            secrets::load_e2ee(cfg)?
+                .ok_or_else(|| "已开启端到端加密，但未找到加密口令".to_owned())?,
+        )
+    };
+    SyncStore::from_config(&cfg.store_config_with_e2ee(&secret, e2ee.as_deref(), over.as_ref()))
+        .map_err(|e| e.to_string())
 }
 
 /// The worker body. Runs on the background thread; `shared` gets progress and the result.
@@ -292,17 +313,37 @@ fn execute(job: Job, shared: &Mutex<Shared>, cancel: &AtomicBool) -> Outcome {
             Err(e) => return finish(SyncReport::default(), Some(e), false),
         }
     };
+    let e2ee = if job.cfg.e2ee_enabled {
+        match secrets::load_e2ee(&job.cfg) {
+            Ok(Some(p)) => Some(p),
+            Ok(None) => {
+                return finish(
+                    SyncReport::default(),
+                    Some("已开启端到端加密，请在同步设置中填写并保存加密口令".into()),
+                    false,
+                );
+            }
+            Err(e) => return finish(SyncReport::default(), Some(e), false),
+        }
+    } else {
+        None
+    };
     if override_s3.is_none()
-        && let Err(e) = job.cfg.validate(true)
+        && let Err(e) = job
+            .cfg
+            .validate_all(true, !job.cfg.e2ee_enabled || e2ee.is_some())
     {
         return finish(SyncReport::default(), Some(e), false);
     }
 
-    let store =
-        match OpendalStore::from_config(&job.cfg.store_config(&secret, override_s3.as_ref())) {
-            Ok(store) => store,
-            Err(e) => return finish(SyncReport::default(), Some(e.to_string()), false),
-        };
+    let store = match SyncStore::from_config(&job.cfg.store_config_with_e2ee(
+        &secret,
+        e2ee.as_deref(),
+        override_s3.as_ref(),
+    )) {
+        Ok(store) => store,
+        Err(e) => return finish(SyncReport::default(), Some(e.to_string()), false),
+    };
     let mut state = match load_state(&root) {
         Ok(state) => state,
         Err(e) => {

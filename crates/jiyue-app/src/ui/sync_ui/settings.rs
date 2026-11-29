@@ -9,8 +9,8 @@ use gpui::{
 use jiyue_sync::store::ConnectionReport;
 
 use super::config::{
-    Backend, DEBOUNCE_CHOICES, Interval, SyncConfig, debounce_index, normalize_endpoint,
-    normalize_prefix, parse_ignore_text, test_override,
+    Backend, DEBOUNCE_CHOICES, Interval, S3_PRESETS, SyncConfig, SyncPreset, WEBDAV_PRESETS,
+    debounce_index, normalize_endpoint, normalize_prefix, parse_ignore_text, test_override,
 };
 use super::secrets;
 use super::service;
@@ -37,6 +37,7 @@ pub struct Inputs {
     pub dav_user: Entity<LineInput>,
     pub dav_password: Entity<LineInput>,
     pub dav_root: Entity<LineInput>,
+    pub e2ee_passphrase: Entity<LineInput>,
     pub device: Entity<LineInput>,
     pub ignore: Entity<TextEditor>,
 }
@@ -64,6 +65,7 @@ impl Inputs {
             dav_user: line(cx, "用户名", false),
             dav_password: line(cx, "密码", true),
             dav_root: line(cx, "jiyue/我的笔记/", false),
+            e2ee_passphrase: line(cx, "端到端加密口令（切勿遗忘）", true),
             device: line(cx, "本机名称", false),
             ignore: cx.new(|cx| TextEditor::new("", theme, cx)),
         }
@@ -125,6 +127,45 @@ pub fn fill_inputs(app: &RustdianApp, cx: &mut Context<RustdianApp>) {
             input.set_placeholder(&placeholder, cx);
         });
     }
+    let e2ee_display = app.ext.sync.e2ee_display.clone();
+    inputs.e2ee_passphrase.update(cx, |input, cx| {
+        input.set_text("", cx);
+        let placeholder = match &e2ee_display {
+            crate::ui::config_ui::SecretDisplay::Literal => {
+                crate::t!(
+                    "sync-secret-saved-plain",
+                    masked = crate::ui::config_ui::MASKED
+                )
+            }
+            crate::ui::config_ui::SecretDisplay::None => {
+                crate::t!("sync-e2ee-passphrase-placeholder")
+            }
+            _ => secrets::STORED_PLACEHOLDER.to_string(),
+        };
+        input.set_placeholder(&placeholder, cx);
+    });
+}
+
+/// Removes the vault's stored E2EE passphrase and refreshes the form.
+pub fn clear_e2ee_secret(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
+    let cfg = app.ext.sync.saved.clone();
+    match secrets::delete_e2ee(&cfg) {
+        Ok(ok) => {
+            crate::ui::config_ui::check_permissions(app, ok);
+            app.toast(
+                crate::ui::ext::ToastKind::Info,
+                "已清除端到端加密口令（credentials.toml）",
+            );
+        }
+        Err(e) => app.toast(
+            crate::ui::ext::ToastKind::Error,
+            format!("无法清除端到端加密口令：{e}"),
+        ),
+    }
+    app.ext.sync.e2ee_stored = secrets::e2ee_exists(&cfg);
+    app.ext.sync.e2ee_display = secrets::e2ee_display(&cfg);
+    fill_inputs(app, cx);
+    cx.notify();
 }
 
 /// Removes the vault's stored sync secret and refreshes the form.
@@ -166,6 +207,7 @@ pub fn set_theme(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
         &inputs.dav_user,
         &inputs.dav_password,
         &inputs.dav_root,
+        &inputs.e2ee_passphrase,
         &inputs.device,
     ] {
         input.update(cx, |i, cx| i.set_theme(theme, cx));
@@ -197,12 +239,23 @@ pub fn read_form(app: &RustdianApp, cx: &App) -> Option<(SyncConfig, String)> {
     Some((cfg, typed))
 }
 
+/// Reads the E2EE passphrase currently typed in the form (empty if unchanged/unsupplied).
+pub fn read_e2ee_typed(app: &RustdianApp, cx: &App) -> String {
+    app.ext
+        .sync
+        .inputs
+        .as_ref()
+        .map(|i| i.e2ee_passphrase.read(cx).text())
+        .unwrap_or_default()
+}
+
 /// Saves the form: validates when the sync is on, writes the secret to the credential manager and
 /// the settings file. A disabled sync may be saved incomplete.
 pub fn save(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     let Some((cfg, typed)) = read_form(app, cx) else {
         return;
     };
+    let typed_e2ee = read_e2ee_typed(app, cx);
     let root = app.vault.root_dir.clone();
     let folder = root
         .file_name()
@@ -211,8 +264,9 @@ pub fn save(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
         .to_owned();
     let cfg = cfg.with_defaults(&folder, new_vault_id);
     let has_secret = !typed.is_empty() || secrets::exists(&cfg);
+    let has_e2ee = !typed_e2ee.trim().is_empty() || secrets::e2ee_exists(&cfg);
     let mut note: Option<String> = None;
-    if let Err(e) = cfg.validate(has_secret) {
+    if let Err(e) = cfg.validate_all(has_secret, has_e2ee) {
         if cfg.enabled {
             app.ext.sync.settings_msg = Some((false, e));
             cx.notify();
@@ -222,6 +276,16 @@ pub fn save(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     }
     if !typed.is_empty() {
         match secrets::save(&cfg, &typed) {
+            Ok(ok) => crate::ui::config_ui::check_permissions(app, ok),
+            Err(e) => {
+                app.ext.sync.settings_msg = Some((false, e));
+                cx.notify();
+                return;
+            }
+        }
+    }
+    if !typed_e2ee.trim().is_empty() {
+        match secrets::save_e2ee(&cfg, typed_e2ee.trim()) {
             Ok(ok) => crate::ui::config_ui::check_permissions(app, ok),
             Err(e) => {
                 app.ext.sync.settings_msg = Some((false, e));
@@ -245,8 +309,12 @@ pub fn save(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     }
     let stored = secrets::exists(&cfg);
     let display = secrets::display(&cfg);
+    let e2ee_stored = secrets::e2ee_exists(&cfg);
+    let e2ee_display = secrets::e2ee_display(&cfg);
     let s = &mut app.ext.sync;
     s.secret_display = display;
+    s.e2ee_stored = e2ee_stored;
+    s.e2ee_display = e2ee_display;
     s.saved = cfg.clone();
     s.draft = cfg;
     s.secret_stored = stored;
@@ -264,10 +332,12 @@ pub fn test_connection(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     let Some((cfg, typed)) = read_form(app, cx) else {
         return;
     };
+    let typed_e2ee = read_e2ee_typed(app, cx);
     let over = test_override();
     if over.is_none() {
         let has_secret = !typed.is_empty() || secrets::exists(&cfg);
-        if let Err(e) = cfg.validate(has_secret) {
+        let has_e2ee = !typed_e2ee.trim().is_empty() || secrets::e2ee_exists(&cfg);
+        if let Err(e) = cfg.validate_all(has_secret, has_e2ee) {
             app.ext.sync.test = TestState::Failed(e);
             cx.notify();
             return;
@@ -277,7 +347,7 @@ pub fn test_connection(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     cx.notify();
     spawn_blocking(
         cx,
-        move || check_remote(cfg, typed),
+        move || check_remote(cfg, typed, typed_e2ee),
         |app, result, cx| {
             app.ext.sync.test = match result {
                 Ok(report) => TestState::Done(report),
@@ -289,8 +359,12 @@ pub fn test_connection(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
 }
 
 /// Blocking part of the connection test (runs on a background thread).
-fn check_remote(cfg: SyncConfig, typed: String) -> Result<ConnectionReport, String> {
-    Ok(service::open_store(&cfg, &typed)?.check_connection())
+fn check_remote(
+    cfg: SyncConfig,
+    typed: String,
+    typed_e2ee: String,
+) -> Result<ConnectionReport, String> {
+    Ok(service::open_store_with_e2ee(&cfg, &typed, &typed_e2ee)?.check_connection())
 }
 
 /// The 同步 category body.
@@ -322,14 +396,58 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         body = body.child(div().pb(px(6.0)).child(note_line(&t, false, err)));
     }
 
+    let presets: &[SyncPreset] = if s3 { S3_PRESETS } else { WEBDAV_PRESETS };
+    let preset_row = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(6.0))
+        .children(presets.iter().map(|preset| {
+            let preset = *preset;
+            button(
+                &t,
+                preset.label,
+                ButtonKind::Secondary,
+                None,
+                cx.listener(move |this, _, _, cx| {
+                    if let Some((mut cfg, _)) = read_form(this, cx) {
+                        cfg.apply_preset(&preset);
+                        this.ext.sync.draft = cfg;
+                        this.ext.sync.preset_hint = Some(preset.hint.to_owned());
+                        fill_inputs(this, cx);
+                        cx.notify();
+                    }
+                }),
+            )
+        }));
+
     body = body.child(section_title(&t, &crate::t!("sync-connection")).pt(px(4.0)));
-    let mut conn_card = setting_card(&t).child(form_row(
-        &t,
-        &crate::t!("sync-backend"),
-        "选择云端对象存储 S3 或 WebDAV 协议",
-        backend,
-        false,
-    ));
+    let mut conn_card = setting_card(&t)
+        .child(form_row(
+            &t,
+            &crate::t!("sync-backend"),
+            "选择云端对象存储 S3 或 WebDAV 协议",
+            backend,
+            false,
+        ))
+        .child(form_row(
+            &t,
+            &crate::t!("sync-presets"),
+            &crate::t!("sync-presets-desc"),
+            preset_row,
+            false,
+        ));
+    if let Some(hint) = s.preset_hint.as_deref() {
+        conn_card = conn_card.child(
+            div()
+                .py(px(6.0))
+                .px(px(2.0))
+                .border_b_1()
+                .border_color(t.line_soft)
+                .text_size(px(12.0))
+                .text_color(t.tx2)
+                .child(SharedString::from(hint.to_owned())),
+        );
+    }
     if s3 {
         conn_card = conn_card
             .child(form_row(
@@ -430,6 +548,47 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
             ));
     }
     body = body.child(conn_card);
+
+    body = body.child(section_title(&t, &crate::t!("sync-e2ee-section")));
+    let mut e2ee_card = setting_card(&t).child(form_row(
+        &t,
+        &crate::t!("sync-e2ee-enable"),
+        &crate::t!("sync-e2ee-enable-desc"),
+        toggle(
+            &t,
+            d.e2ee_enabled,
+            cx.listener(|this, _, _, cx| {
+                this.ext.sync.draft.e2ee_enabled = !this.ext.sync.draft.e2ee_enabled;
+                cx.notify();
+            }),
+        ),
+        !d.e2ee_enabled,
+    ));
+    if d.e2ee_enabled {
+        e2ee_card = e2ee_card
+            .child(form_row(
+                &t,
+                &crate::t!("sync-e2ee-passphrase"),
+                &crate::t!("sync-e2ee-passphrase-desc"),
+                crate::ui::config_ui::secret_control(
+                    &t,
+                    &s.e2ee_display,
+                    field(&t, &inputs.e2ee_passphrase).into_any_element(),
+                    cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+                        clear_e2ee_secret(this, cx);
+                    }),
+                ),
+                false,
+            ))
+            .child(
+                div()
+                    .py(px(8.0))
+                    .text_size(px(12.0))
+                    .text_color(t.warn)
+                    .child(SharedString::from(crate::t!("sync-e2ee-warning"))),
+            );
+    }
+    body = body.child(e2ee_card);
 
     body = body.child(section_title(&t, &crate::t!("sync-auto-sync-section")));
     let auto_card = setting_card(&t)
@@ -571,7 +730,9 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         None => (true, None),
     };
     let last = last_line(app);
-    let dirty = read_form(app, cx).is_some_and(|(cfg, typed)| !typed.is_empty() || cfg != s.saved);
+    let dirty = read_form(app, cx).is_some_and(|(cfg, typed)| {
+        !typed.is_empty() || !read_e2ee_typed(app, cx).trim().is_empty() || cfg != s.saved
+    });
     body = body.child(
         div()
             .flex()

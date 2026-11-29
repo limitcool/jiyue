@@ -83,6 +83,10 @@ pub enum ExtCommand {
     Vaults(vaults_ui::Command),
     /// 插入脚注 on the active note, from the palette. The key chord is a GPUI binding on the editor.
     InsertFootnote,
+    /// Fold/unfold heading or list sections in the active editor.
+    ToggleFold,
+    FoldAll,
+    UnfoldAll,
     /// Toggles an inline Markdown wrapper around the active editor's selection or caret.
     Format(super::text_input::InlineFormat),
 }
@@ -460,6 +464,9 @@ pub fn run(app: &mut RustdianApp, cmd: ExtCommand, cx: &mut Context<RustdianApp>
         ExtCommand::Bookmarks(c) => bookmarks::run(app, c, cx),
         ExtCommand::Vaults(c) => vaults_ui::run(app, c, cx),
         ExtCommand::InsertFootnote => insert_footnote(app, cx),
+        ExtCommand::ToggleFold => fold_command(app, FoldAction::Toggle, cx),
+        ExtCommand::FoldAll => fold_command(app, FoldAction::All, cx),
+        ExtCommand::UnfoldAll => fold_command(app, FoldAction::UnfoldAll, cx),
         ExtCommand::Format(fmt) => toggle_inline_format(app, fmt, cx),
     }
 }
@@ -477,6 +484,34 @@ fn insert_footnote(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
             "当前不能插入脚注（阅读模式或输入法组合中）".to_string(),
         );
     }
+    cx.notify();
+}
+
+#[derive(Clone, Copy)]
+enum FoldAction {
+    Toggle,
+    All,
+    UnfoldAll,
+}
+
+fn fold_command(app: &mut RustdianApp, action: FoldAction, cx: &mut Context<RustdianApp>) {
+    let Some((_, editor)) = ai_ui::active_editor(app) else {
+        app.toast(ToastKind::Warn, "没有打开的笔记".to_string());
+        return;
+    };
+    editor.update(cx, |editor, cx| match action {
+        FoldAction::Toggle => {
+            if !editor.toggle_fold_at_cursor(cx) {
+                app.toast(ToastKind::Info, "当前行无可折叠标题或缩进列表".to_string());
+            }
+        }
+        FoldAction::All => {
+            editor.fold_all(cx);
+        }
+        FoldAction::UnfoldAll => {
+            editor.unfold_all(cx);
+        }
+    });
     cx.notify();
 }
 
