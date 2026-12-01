@@ -16,6 +16,6 @@ assignees: ""
 
 ## Notes files and compatibility / 笔记文件与兼容性
 
-Jiyue keeps notes as plain Markdown files that also work in Obsidian. Say if your idea changes how
-files are written or read.
-霁月的笔记是普通 Markdown 文件，也能在 Obsidian 中使用。如果你的建议会改变文件的读写方式，请说明。
+Jiyue keeps notes as plain Markdown files that also work in other Markdown editors. Say if your idea
+changes how files are written or read.
+霁月的笔记是普通 Markdown 文件，也能在其他 Markdown 编辑软件中使用。如果你的建议会改变文件的读写方式，请说明。
