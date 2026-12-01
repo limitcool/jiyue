@@ -44,6 +44,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "5"
   RUST_VERSION: "1.99.1"  # keep in step with rust-toolchain.toml and ci.yml
   CARGO_PACKAGER_VERSION: "0.11.8"  # cargo-packager, pinned; no prebuilt binaries are published upstream
   LINUX_APT: >-
@@ -119,8 +120,8 @@ jobs:
             windows='[{"os":"windows-latest","arch":"x64"}]'
             linux='[{"os":"ubuntu-22.04","arch":"x86_64"}]'
           fi
-          # macOS: Apple silicon and Intel. The Intel label is macos-15-intel (macos-13 no longer exists).
-          macos='[{"os":"macos-latest","arch":"arm64"},{"os":"macos-15-intel","arch":"x64"}]'
+          # macOS: build both arm64 and x64 on Apple Silicon (`macos-latest`) for faster cross-compilation.
+          macos='[{"os":"macos-latest","arch":"arm64","target":""},{"os":"macos-latest","arch":"x64","target":"x86_64-apple-darwin"}]'
           echo "repository.private=${REPO_PRIVATE:-<unset>}, ARM64 entries: $want_arm ($reason)"
           echo "windows_matrix={\"include\":$windows}" >> "$GITHUB_OUTPUT"
           echo "macos_matrix={\"include\":$macos}" >> "$GITHUB_OUTPUT"
@@ -167,7 +168,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target-dist"
-          key: windows-release-${{ matrix.arch }}
+          shared-key: windows-release-${{ matrix.arch }}
 
       - name: Decode the signing certificate (only when the secret is set)
         if: env.JIYUE_SIGN_PFX_BASE64 != ''
@@ -200,8 +201,8 @@ jobs:
           if-no-files-found: error
 
   macos:
-    # Two entries: arm64 (macos-latest) and x64 (macos-15-intel). Each builds natively, no --target.
-    # cargo-packager names the dmg from the product name and the host architecture:
+    # Two entries: arm64 and x64 (cross-compiled via x86_64-apple-darwin on macos-latest).
+    # cargo-packager names the dmg from the product name and the target architecture:
     # Jiyue_<version>_aarch64.dmg (arm64) and Jiyue_<version>_x64.dmg (x86_64).
     name: macOS app and dmg (${{ matrix.arch }})
     needs: prepare
@@ -228,14 +229,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
-          key: macos-release-${{ matrix.arch }}
+          shared-key: macos-release-${{ matrix.arch }}
 
       - name: Cache cargo-packager binary
         id: packager_cache
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/cargo-packager
-          key: cargo-packager-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_PACKAGER_VERSION }}
+          key: cargo-packager-${{ matrix.os }}-${{ runner.arch }}-${{ env.CARGO_PACKAGER_VERSION }}
 
       - name: Install cargo-packager (pinned)
         if: steps.packager_cache.outputs.cache-hit != 'true'
@@ -245,7 +246,17 @@ jobs:
           fi
 
       - name: Release build
-        run: cargo build --release -p jiyue --locked
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ matrix.target }}" ]; then
+            rustup target add "${{ matrix.target }}"
+            cargo build --release -p jiyue --locked --target "${{ matrix.target }}"
+            mkdir -p target/release
+            cp "target/${{ matrix.target }}/release/jiyue" target/release/jiyue
+          else
+            cargo build --release -p jiyue --locked
+          fi
 
       - name: Third-party notices
         run: python3 scripts/gen-notices.py
@@ -261,17 +272,69 @@ jobs:
       # Two steps, not one with empty variables: cargo-packager treats an empty APPLE_CERTIFICATE as set.
       - name: Package Jiyue.app and Jiyue.dmg (signed and notarized)
         if: env.MACOS_CERT_P12_BASE64 != '' && env.APPLE_APP_PASSWORD != ''
+        shell: bash
         env:
           APPLE_CERTIFICATE: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: cargo packager -p jiyue --release -f app,dmg
+        run: |
+          set -euo pipefail
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+          target_args=()
+          if [ -n "${{ matrix.target }}" ]; then
+            target_args=(--target "${{ matrix.target }}")
+          fi
+          for attempt in 1 2 3; do
+            if cargo packager -p jiyue --release -f app,dmg "${target_args[@]}"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "cargo packager failed after 3 attempts" >&2
+              exit 1
+            fi
+            hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
+            rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
+            sleep 4
+          done
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q x86_64
+            ls dist/Jiyue_*_x64.dmg >/dev/null
+          else
+            file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q arm64
+            ls dist/Jiyue_*_aarch64.dmg >/dev/null
+          fi
 
       - name: Package Jiyue.app and Jiyue.dmg (unsigned)
         if: env.MACOS_CERT_P12_BASE64 == '' || env.APPLE_APP_PASSWORD == ''
-        run: cargo packager -p jiyue --release -f app,dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+          target_args=()
+          if [ -n "${{ matrix.target }}" ]; then
+            target_args=(--target "${{ matrix.target }}")
+          fi
+          for attempt in 1 2 3; do
+            if cargo packager -p jiyue --release -f app,dmg "${target_args[@]}"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "cargo packager failed after 3 attempts" >&2
+              exit 1
+            fi
+            hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
+            rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
+            sleep 4
+          done
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q x86_64
+            ls dist/Jiyue_*_x64.dmg >/dev/null
+          else
+            file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q arm64
+            ls dist/Jiyue_*_aarch64.dmg >/dev/null
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
@@ -304,7 +367,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
-          key: linux-release-${{ matrix.os }}-${{ matrix.arch }}
+          shared-key: linux-release-${{ matrix.os }}-${{ matrix.arch }}
 
       - name: Cache cargo-packager binary
         id: packager_cache
@@ -471,7 +534,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: steps.check_reuse.outputs.reused != 'true'
         with:
-          key: android-ffi
+          shared-key: android-ffi
 
       - name: Install native build dependencies
         if: steps.check_reuse.outputs.reused != 'true'
@@ -514,6 +577,17 @@ jobs:
           flutter-version: '3.29.2'
           channel: 'stable'
           cache: true
+
+      - name: Cache Gradle packages and wrapper
+        if: steps.check_reuse.outputs.reused != 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle*', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Install Dependencies
         if: steps.check_reuse.outputs.reused != 'true'

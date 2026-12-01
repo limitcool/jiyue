@@ -87,19 +87,20 @@ workflow; if not, `checks` fails and `publish` never runs. Then copy the jobs in
 - cargo-packager is pinned in `release.yml` (`CARGO_PACKAGER_VERSION`, currently `0.11.8`) and installed with
   `cargo install --locked`, because upstream publishes no prebuilt binaries. Its settings live in
   `[package.metadata.packager]` in `crates/jiyue-app/Cargo.toml`.
-- Cache keys: `Swatinem/rust-cache` keys on the runner OS and the `Cargo.lock` hash. In `ci.yml` the test
-  jobs share one key per matrix entry (`shared-key: test-<name>`) and only `main` saves the cache
-  (`save-if`); pull requests and tag runs restore it. In `release.yml` each package job has its own key per
-  architecture (`windows-release-<arch>`, `macos-release-<arch>`, `linux-release-<arch>`).
+- Cache keys: `Swatinem/rust-cache` keys on the runner OS, `CARGO_*` env vars, and `Cargo.lock` hash. In
+  `ci.yml` the test jobs share one key per matrix entry (`shared-key: test-<name>`) and only `main` saves
+  the cache (`save-if`); pull requests and tag runs restore it. `clippy`, `release.yml`, and `cache-warm.yml`
+  all use matching `shared-key` values (`clippy-ubuntu-24.04`, `windows-release-<arch>`,
+  `macos-release-<arch>`, `linux-release-<os>-<arch>`, `android-ffi`) and identical `CARGO_*` env vars so
+  `v*` tag builds inherit the pre-warmed caches from `main`.
 - Runner labels (checked against actions/runner-images, 2026-11-06): `windows-latest`, `windows-11-arm`
   (Windows 11 Arm64 with Visual Studio 2026, which includes the MSVC ARM64 tools and LLVM), `macos-latest`
-  (Apple silicon), `macos-15-intel` (macOS 15, x86_64), `ubuntu-24.04`, `ubuntu-24.04-arm` (used by `ci.yml`
-  and non-Linux release jobs), plus `ubuntu-22.04` and `ubuntu-22.04-arm` (used by `release.yml` for Linux
-  packaging so binaries remain compatible with `glibc >= 2.35`). `macos-13` is no longer offered, so
-  `macos-15-intel` is the Intel label used here.
-- `rust-toolchain.toml` sets only the channel. It does not set `targets`, so every macOS job builds for its
-  own host (`x86_64-apple-darwin` on `macos-15-intel`, `aarch64-apple-darwin` on `macos-latest`). No
-  cross-compilation is involved.
+  (Apple silicon), `macos-15-intel` (used only by `ci.yml` test matrix), `ubuntu-24.04`, `ubuntu-24.04-arm`
+  (used by `ci.yml`, `clippy`, and `android`), plus `ubuntu-22.04` and `ubuntu-22.04-arm` (used by both
+  `release.yml` and `cache-warm.yml` for Linux packaging so binaries remain compatible with `glibc >= 2.35`).
+- `rust-toolchain.toml` sets only the channel. `release.yml` and `cache-warm.yml` cross-compile macOS x64
+  (`x86_64-apple-darwin`) on `macos-latest` (Apple silicon) for faster builds and reliable `hdiutil` DMG
+  packaging.
 
 ## Required secrets (all optional)
 
@@ -141,7 +142,7 @@ The `prepare` job fails when the tag does not equal `v` + that version. Without 
 - Windows ARM64 (only when the ARM64 entries are on, see "ARM64 runners"): `Jiyue-<version>-arm64.msi`
   (per user, zh-CN, `Arm64` platform, custom install dir UI) and `Jiyue-<version>-arm64-portable.zip`. The job runs
   `installer/build.ps1 -Arch arm64` on `windows-11-arm`, which builds `aarch64-pc-windows-msvc` with `--target`.
-- macOS arm64 (`macos-latest`): `Jiyue_<version>_aarch64.dmg`, a `.dmg` with `Jiyue.app`. macOS x64 (`macos-15-intel`): `Jiyue_<version>_x64.dmg`, the same content for Intel Macs.
+- macOS arm64 (`macos-latest`): `Jiyue_<version>_aarch64.dmg`, a `.dmg` with `Jiyue.app`. macOS x64 (`macos-latest`, cross-compiled for `x86_64-apple-darwin`): `Jiyue_<version>_x64.dmg`, the same content for Intel Macs.
   cargo-packager builds the dmg name from the product name (`Jiyue`), the version and the host architecture
   (`x86_64` is written as `x64`, `aarch64` stays `aarch64`); this was read in the cargo-packager 0.11.8
   source (`src/package/dmg/mod.rs`). The real names are checked on the first run.
@@ -195,7 +196,7 @@ in `release.yml` until it is cancelled.
 | --- | --- | --- |
 | Windows 11 x64 | yes (`windows-latest`) | MSI installer |
 | macOS arm64 (Apple silicon) | yes (`macos-latest`) | unsigned unless secrets are set |
-| macOS x86_64 (Intel) | yes (`macos-15-intel`) | unsigned unless secrets are set; dmg `Jiyue_<version>_x64.dmg`; see "Known gaps" |
+| macOS x86_64 (Intel) | yes (`ci.yml`: `macos-15-intel`; `release.yml`: `macos-latest` cross-compile) | unsigned unless secrets are set; dmg `Jiyue_<version>_x64.dmg` |
 | Linux x86_64 | yes (`ci.yml`: `ubuntu-24.04`; `release.yml`: `ubuntu-22.04`) | X11 and Wayland through GPUI; title bar drawn by the app |
 | Windows 11 ARM64 | yes (`windows-11-arm`), only when the ARM64 entries are on | MSI built by CI; the MSI installs only on ARM64 Windows |
 | Linux ARM64 | yes (`ci.yml`: `ubuntu-24.04-arm`; `release.yml`: `ubuntu-22.04-arm`), only when the ARM64 entries are on | deb and AppImage built by CI |
