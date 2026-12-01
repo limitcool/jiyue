@@ -282,12 +282,12 @@ jobs:
         run: |
           set -euo pipefail
           sudo mdutil -a -i off >/dev/null 2>&1 || true
-          target_args=()
+          cmd=(cargo packager -p jiyue --release -f app,dmg)
           if [ -n "${{ matrix.target }}" ]; then
-            target_args=(--target "${{ matrix.target }}")
+            cmd+=(--target "${{ matrix.target }}")
           fi
           for attempt in 1 2 3; do
-            if cargo packager -p jiyue --release -f app,dmg "${target_args[@]}"; then
+            if "${cmd[@]}"; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -312,12 +312,12 @@ jobs:
         run: |
           set -euo pipefail
           sudo mdutil -a -i off >/dev/null 2>&1 || true
-          target_args=()
+          cmd=(cargo packager -p jiyue --release -f app,dmg)
           if [ -n "${{ matrix.target }}" ]; then
-            target_args=(--target "${{ matrix.target }}")
+            cmd+=(--target "${{ matrix.target }}")
           fi
           for attempt in 1 2 3; do
-            if cargo packager -p jiyue --release -f app,dmg "${target_args[@]}"; then
+            if "${cmd[@]}"; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
