@@ -100,23 +100,127 @@ pub fn is_newer(candidate_tag: &str, current_version: &str) -> bool {
     candidate > current
 }
 
-/// Selects the best release asset matching `os` and `arch`.
+/// Normalizes a Windows directory path for case-insensitive comparison.
+pub fn normalize_windows_dir(path: &Path) -> String {
+    let raw = path.to_string_lossy().replace('/', r"\");
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let trimmed = stripped.trim_end_matches('\\');
+    let base = if trimmed.len() == 2 && trimmed.ends_with(':') {
+        format!(r"{trimmed}\")
+    } else {
+        trimmed.to_string()
+    };
+    base.to_lowercase()
+}
+
+/// Returns true if the running binary appears to be a Windows portable install
+/// rather than an MSI installation recorded under `HKCU\Software\Jiyue\Install`.
+pub fn is_portable_install() -> bool {
+    #[cfg(windows)]
+    {
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        let Some(exe_dir) = exe.parent() else {
+            return false;
+        };
+        let Some(installed_dir) = read_msi_install_folder() else {
+            return true;
+        };
+        normalize_windows_dir(exe_dir) != normalize_windows_dir(Path::new(&installed_dir))
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[cfg(windows)]
+fn read_msi_install_folder() -> Option<String> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::core::w;
+
+    let subkey = w!("Software\\Jiyue\\Install");
+    let value_name = w!("InstallFolder");
+    let mut bytes: u32 = 0;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey,
+            value_name,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&mut bytes),
+        )
+    };
+    if status.is_err() || bytes < 2 {
+        return None;
+    }
+
+    let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey,
+            value_name,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if status.is_err() {
+        return None;
+    }
+
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let path = String::from_utf16_lossy(&buf[..len]);
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+/// Selects the best release asset matching `os` and `arch` (standard installer mode).
 pub fn pick_asset<'a>(
     assets: &'a [ReleaseAsset],
     os: &str,
     arch: &str,
 ) -> Option<&'a ReleaseAsset> {
+    pick_asset_for(assets, os, arch, false)
+}
+
+/// Selects the best release asset matching `os`, `arch`, and Windows `portable` mode.
+pub fn pick_asset_for<'a>(
+    assets: &'a [ReleaseAsset],
+    os: &str,
+    arch: &str,
+    portable: bool,
+) -> Option<&'a ReleaseAsset> {
     match os {
         "windows" => {
             let is_arm = arch == "aarch64" || arch == "arm64";
+            let matches_arch = |lower: &str| {
+                if is_arm {
+                    lower.contains("arm64")
+                } else {
+                    lower.contains("x64") || lower.contains("x86_64")
+                }
+            };
+            if portable
+                && let Some(zip) = assets.iter().find(|a| {
+                    let lower = a.name.to_lowercase();
+                    lower.ends_with(".zip") && lower.contains("portable") && matches_arch(&lower)
+                })
+            {
+                return Some(zip);
+            }
             assets.iter().find(|a| {
                 let lower = a.name.to_lowercase();
-                lower.ends_with(".msi")
-                    && if is_arm {
-                        lower.contains("arm64")
-                    } else {
-                        lower.contains("x64") || lower.contains("x86_64")
-                    }
+                lower.ends_with(".msi") && matches_arch(&lower)
             })
         }
         "macos" => {
@@ -216,7 +320,8 @@ pub fn check_for_update(
 
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
-    let Some(asset) = pick_asset(&release.assets, os, arch) else {
+    let portable = is_portable_install();
+    let Some(asset) = pick_asset_for(&release.assets, os, arch, portable) else {
         return Err(format!(
             "发现新版本 {}，但未找到适用于当前平台 ({}-{}) 的安装包",
             release.tag_name, os, arch
@@ -313,8 +418,9 @@ pub fn check_latest_tag_via_web(
             Vec::new()
         };
 
+        let portable = is_portable_install();
         let (download_url, file_name, mut file_size, sha256_url) = if let Some(asset) =
-            pick_asset(&assets, os, arch)
+            pick_asset_for(&assets, os, arch, portable)
         {
             let sha256_url = find_checksums_asset(&assets).map(|a| a.browser_download_url.clone());
             (
@@ -324,7 +430,7 @@ pub fn check_latest_tag_via_web(
                 sha256_url,
             )
         } else {
-            let (file_name, _) = default_asset_name_for(os, arch, &clean_version);
+            let (file_name, _) = default_asset_name_for_mode(os, arch, &clean_version, portable);
             let download_url =
                 format!("https://github.com/{owner}/{repo}/releases/download/{tag}/{file_name}");
             let sha256_url = Some(format!(
@@ -360,9 +466,23 @@ pub fn check_latest_tag_via_web(
     ))
 }
 
-/// Default asset filename and package format for a target platform.
+/// Default asset filename and package format for a target platform (installer mode).
 pub fn default_asset_name_for(os: &str, arch: &str, version: &str) -> (String, &'static str) {
+    default_asset_name_for_mode(os, arch, version, false)
+}
+
+/// Default asset filename and package format for a target platform and Windows `portable` mode.
+pub fn default_asset_name_for_mode(
+    os: &str,
+    arch: &str,
+    version: &str,
+    portable: bool,
+) -> (String, &'static str) {
     match (os, arch) {
+        ("windows", "x86_64") if portable => (format!("Jiyue-{version}-x64-portable.zip"), "zip"),
+        ("windows", "aarch64") if portable => {
+            (format!("Jiyue-{version}-arm64-portable.zip"), "zip")
+        }
         ("windows", "x86_64") => (format!("Jiyue-{version}-x64.msi"), "msi"),
         ("windows", "aarch64") => (format!("Jiyue-{version}-arm64.msi"), "msi"),
         ("macos", "aarch64") => (format!("Jiyue_{version}_aarch64.dmg"), "dmg"),
@@ -536,7 +656,7 @@ fn strip_inline_md(s: &str) -> String {
 }
 
 /// Applies the update and restarts Jiyue.
-/// On Windows, triggers silent MSI installation and relaunches the app.
+/// On Windows, triggers silent MSI installation or portable zip in-place extraction and relaunches the app.
 pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -545,15 +665,46 @@ pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
 
         let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let pid = std::process::id();
-        let script = concat!(
-            "Start-Sleep -Milliseconds 600; ",
-            "Wait-Process -Id ([int]$env:JIYUE_PID) -Timeout 8 -ErrorAction SilentlyContinue; ",
-            "$msiArgs = @('/i', ('\"' + $env:JIYUE_MSI + '\"'), '/qn', '/norestart'); ",
-            "Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs -Wait -WindowStyle Hidden; ",
-            "Start-Process -FilePath $env:JIYUE_EXE"
-        );
-        std::process::Command::new("powershell.exe")
-            .args([
+        let is_zip = installer_path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
+
+        let mut cmd = std::process::Command::new("powershell.exe");
+        if is_zip {
+            let install_dir = current_exe
+                .parent()
+                .ok_or_else(|| "无法确定当前程序所在目录".to_string())?;
+            let script = concat!(
+                "Start-Sleep -Milliseconds 600; ",
+                "Wait-Process -Id ([int]$env:JIYUE_PID) -Timeout 8 -ErrorAction SilentlyContinue; ",
+                "for ($i = 0; $i -lt 5; $i++) { ",
+                "try { Expand-Archive -LiteralPath $env:JIYUE_ZIP -DestinationPath $env:JIYUE_DIR -Force; break } ",
+                "catch { Start-Sleep -Milliseconds 400 } ",
+                "}; ",
+                "Start-Process -FilePath $env:JIYUE_EXE"
+            );
+            cmd.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .env("JIYUE_PID", pid.to_string())
+            .env("JIYUE_ZIP", installer_path.as_os_str())
+            .env("JIYUE_DIR", install_dir.as_os_str())
+            .env("JIYUE_EXE", current_exe.as_os_str());
+        } else {
+            let script = concat!(
+                "Start-Sleep -Milliseconds 600; ",
+                "Wait-Process -Id ([int]$env:JIYUE_PID) -Timeout 8 -ErrorAction SilentlyContinue; ",
+                "$msiArgs = @('/i', ('\"' + $env:JIYUE_MSI + '\"'), '/qn', '/norestart'); ",
+                "Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs -Wait -WindowStyle Hidden; ",
+                "Start-Process -FilePath $env:JIYUE_EXE"
+            );
+            cmd.args([
                 "-NoProfile",
                 "-NonInteractive",
                 "-WindowStyle",
@@ -563,8 +714,10 @@ pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
             ])
             .env("JIYUE_PID", pid.to_string())
             .env("JIYUE_MSI", installer_path.as_os_str())
-            .env("JIYUE_EXE", current_exe.as_os_str())
-            .stdin(std::process::Stdio::null())
+            .env("JIYUE_EXE", current_exe.as_os_str());
+        }
+
+        cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
@@ -689,6 +842,80 @@ mod tests {
 
         let sums = find_checksums_asset(&assets);
         assert_eq!(sums.map(|a| a.name.as_str()), Some("SHA256SUMS"));
+    }
+
+    #[test]
+    fn windows_dir_normalization_handles_prefix_case_and_trailing_slash() {
+        assert_eq!(
+            normalize_windows_dir(Path::new(r"\\?\D:\Apps\Jiyue\")),
+            r"d:\apps\jiyue"
+        );
+        assert_eq!(
+            normalize_windows_dir(Path::new(r"D:/Apps/Jiyue")),
+            r"d:\apps\jiyue"
+        );
+        assert_eq!(normalize_windows_dir(Path::new(r"D:\")), r"d:\");
+    }
+
+    #[test]
+    fn portable_asset_picking_and_fallback() {
+        let with_zip = vec![
+            ReleaseAsset {
+                name: "Jiyue-0.5.0-x64.msi".into(),
+                browser_download_url: "https://example.com/win-x64.msi".into(),
+                size: 15_000_000,
+            },
+            ReleaseAsset {
+                name: "Jiyue-0.5.0-x64-portable.zip".into(),
+                browser_download_url: "https://example.com/win-x64-portable.zip".into(),
+                size: 14_000_000,
+            },
+            ReleaseAsset {
+                name: "Jiyue-0.5.0-arm64.msi".into(),
+                browser_download_url: "https://example.com/win-arm64.msi".into(),
+                size: 14_500_000,
+            },
+            ReleaseAsset {
+                name: "Jiyue-0.5.0-arm64-portable.zip".into(),
+                browser_download_url: "https://example.com/win-arm64-portable.zip".into(),
+                size: 13_500_000,
+            },
+        ];
+
+        assert_eq!(
+            pick_asset_for(&with_zip, "windows", "x86_64", true).map(|a| a.name.as_str()),
+            Some("Jiyue-0.5.0-x64-portable.zip")
+        );
+        assert_eq!(
+            pick_asset_for(&with_zip, "windows", "aarch64", true).map(|a| a.name.as_str()),
+            Some("Jiyue-0.5.0-arm64-portable.zip")
+        );
+        assert_eq!(
+            pick_asset_for(&with_zip, "windows", "x86_64", false).map(|a| a.name.as_str()),
+            Some("Jiyue-0.5.0-x64.msi")
+        );
+
+        let msi_only = vec![with_zip[0].clone()];
+        assert_eq!(
+            pick_asset_for(&msi_only, "windows", "x86_64", true).map(|a| a.name.as_str()),
+            Some("Jiyue-0.5.0-x64.msi")
+        );
+    }
+
+    #[test]
+    fn default_asset_name_respects_portable_mode() {
+        assert_eq!(
+            default_asset_name_for_mode("windows", "x86_64", "0.5.0", false),
+            ("Jiyue-0.5.0-x64.msi".into(), "msi")
+        );
+        assert_eq!(
+            default_asset_name_for_mode("windows", "x86_64", "0.5.0", true),
+            ("Jiyue-0.5.0-x64-portable.zip".into(), "zip")
+        );
+        assert_eq!(
+            default_asset_name_for_mode("windows", "aarch64", "0.5.0", true),
+            ("Jiyue-0.5.0-arm64-portable.zip".into(), "zip")
+        );
     }
 
     #[test]

@@ -1469,9 +1469,9 @@ impl Render for RustdianApp {
                     cx.notify();
                 }),
             )
-            .child(ui::sidebar::render_activity_bar(this, cx))
+            .child(ui::sidebar::render_activity_bar(this, window, cx))
             .when(self.left_sidebar_open, |d| {
-                d.child(ui::sidebar::render_sidebar(this, cx))
+                d.child(ui::sidebar::render_sidebar(this, window, cx))
             })
             .child(main_column)
             // The caption buttons float over the title bar's right end (see `ui/tabbar.rs`).
@@ -1813,7 +1813,8 @@ fn main() {
                 titlebar: Some(TitlebarOptions {
                     title: Some(SharedString::from("霁月 Jiyue")),
                     appears_transparent: true,
-                    traffic_light_position: None,
+                    traffic_light_position: cfg!(target_os = "macos")
+                        .then_some(gpui::point(px(12.0), px(11.0))),
                 }),
                 window_min_size: Some(size(px(960.0), px(600.0))),
                 // Linux: the tab strip is the title bar, so the desktop's own bar is turned off.

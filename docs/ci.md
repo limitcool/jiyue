@@ -137,10 +137,10 @@ user name or pre-made virtual environment is assumed.
 The `prepare` job fails when the tag does not equal `v` + that version. Without a tag (manual run),
 `workflow_dispatch` takes a tag name and creates a **draft** release. Output files:
 
-- Windows x64: `Jiyue-<version>-x64.msi` (per user, zh-CN)
+- Windows x64: `Jiyue-<version>-x64.msi` (per user, zh-CN, custom install dir UI) and `Jiyue-<version>-x64-portable.zip`
 - Windows ARM64 (only when the ARM64 entries are on, see "ARM64 runners"): `Jiyue-<version>-arm64.msi`
-  (per user, zh-CN, `Arm64` platform). The job runs
-  `installer/build.ps1 -Arch arm64 -NoZip` on `windows-11-arm`, which builds `aarch64-pc-windows-msvc` with `--target`.
+  (per user, zh-CN, `Arm64` platform, custom install dir UI) and `Jiyue-<version>-arm64-portable.zip`. The job runs
+  `installer/build.ps1 -Arch arm64` on `windows-11-arm`, which builds `aarch64-pc-windows-msvc` with `--target`.
 - macOS arm64 (`macos-latest`): `Jiyue_<version>_aarch64.dmg`, a `.dmg` with `Jiyue.app`. macOS x64 (`macos-15-intel`): `Jiyue_<version>_x64.dmg`, the same content for Intel Macs.
   cargo-packager builds the dmg name from the product name (`Jiyue`), the version and the host architecture
   (`x86_64` is written as `x64`, `aarch64` stays `aarch64`); this was read in the cargo-packager 0.11.8

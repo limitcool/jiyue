@@ -31,7 +31,42 @@ const LINUX_TITLEBAR: bool = cfg!(target_os = "linux");
 /// macOS keeps its native traffic lights at the top left: the strips start after them and the app
 /// draws no caption buttons.
 const MAC_TITLEBAR: bool = cfg!(target_os = "macos");
-const MAC_TRAFFIC_LIGHT_INSET: f32 = 78.0;
+const MAC_TRAFFIC_LIGHT_INSET: f32 = 80.0;
+
+/// Per-column top-left spacing needed so macOS window traffic lights never overlap UI controls.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MacTitlebarInsets {
+    /// Whether the activity bar reserves its top `HEADER_HEIGHT` strip for macOS traffic lights.
+    pub reserve_activity_top: bool,
+    /// Extra left drag-spacer width inside the sidebar header (`0.0` when not needed).
+    pub sidebar_header_spacer: f32,
+    /// Extra left drag-spacer width inside the tab bar (`0.0` when sidebar is open or not needed).
+    pub tabbar_spacer: f32,
+}
+
+/// Computes top-left traffic-light avoidance insets for the activity bar, sidebar header, and tab bar.
+pub(crate) fn mac_titlebar_insets(
+    is_macos: bool,
+    is_fullscreen: bool,
+    left_sidebar_open: bool,
+) -> MacTitlebarInsets {
+    if !is_macos || is_fullscreen {
+        return MacTitlebarInsets {
+            reserve_activity_top: false,
+            sidebar_header_spacer: 0.0,
+            tabbar_spacer: 0.0,
+        };
+    }
+    // Activity bar occupies x = 0..ACTIVITY_BAR_WIDTH (42px); traffic lights extend to ~68px,
+    // so the adjacent column (sidebar when open, tabbar when collapsed) clears the remaining inset.
+    let remaining = (MAC_TRAFFIC_LIGHT_INSET - crate::theme::ACTIVITY_BAR_WIDTH).max(0.0);
+    MacTitlebarInsets {
+        reserve_activity_top: true,
+        // Sidebar header already has 8px left padding; add (remaining - 4px) = 34px so title starts at x = 84px.
+        sidebar_header_spacer: (remaining - 4.0).max(0.0),
+        tabbar_spacer: if left_sidebar_open { 0.0 } else { remaining },
+    }
+}
 
 /// Click action of a caption button on the platforms where the app handles clicks itself.
 fn caption_click(
@@ -210,10 +245,11 @@ pub fn render_captions(
 /// spacer, split & right-panel toggles, and caption reservation.
 pub fn render_tabbar(
     app: &RustdianApp,
-    _window: &Window,
+    window: &Window,
     cx: &mut Context<RustdianApp>,
 ) -> impl IntoElement + use<> {
     let t = app.theme;
+    let insets = mac_titlebar_insets(MAC_TITLEBAR, window.is_fullscreen(), app.left_sidebar_open);
     let ratio = app.layout.split.as_ref().map(|s| s.ratio);
     let count = if ratio.is_some() { 2 } else { 1 };
     let mut strips = div().flex().flex_row().flex_1().min_w_0().h_full();
@@ -252,10 +288,21 @@ pub fn render_tabbar(
         .flex_none()
         .w_full()
         .h(px(HEADER_HEIGHT))
-        .when(MAC_TITLEBAR, |d| d.pl(px(MAC_TRAFFIC_LIGHT_INSET)))
         .bg(t.panel)
         .border_b_1()
         .border_color(t.border_subtle);
+
+    if insets.tabbar_spacer > 0.0 {
+        row = row.child(
+            div()
+                .flex_none()
+                .w(px(insets.tabbar_spacer))
+                .h_full()
+                .occlude()
+                .window_control_area(WindowControlArea::Drag)
+                .on_mouse_down(MouseButton::Left, title_click()),
+        );
+    }
 
     if !app.left_sidebar_open {
         row = row.child(div().flex().items_center().flex_none().pl(px(6.0)).child(
@@ -905,7 +952,7 @@ pub fn tab_key(app: &mut RustdianApp, forward: bool, moving: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{overflow_hints, reveal_scroll, scroll_by};
+    use super::{mac_titlebar_insets, overflow_hints, reveal_scroll, scroll_by};
 
     #[test]
     fn reveal_keeps_the_margin_at_the_left_edge() {
@@ -969,5 +1016,27 @@ mod tests {
         assert_eq!(scroll_by(0.0, 50.0, 500.0), 50.0);
         // Scrolling wheel up (positive dy: delta=+50, -dx=-50) retreats strip to left
         assert_eq!(scroll_by(50.0, -50.0, 500.0), 0.0);
+    }
+
+    #[test]
+    fn mac_titlebar_insets_cover_all_states() {
+        let non_mac = mac_titlebar_insets(false, false, true);
+        assert!(!non_mac.reserve_activity_top);
+        assert_eq!(non_mac.sidebar_header_spacer, 0.0);
+        assert_eq!(non_mac.tabbar_spacer, 0.0);
+
+        let fullscreen = mac_titlebar_insets(true, true, false);
+        assert!(!fullscreen.reserve_activity_top);
+        assert_eq!(fullscreen.sidebar_header_spacer, 0.0);
+        assert_eq!(fullscreen.tabbar_spacer, 0.0);
+
+        let open_sidebar = mac_titlebar_insets(true, false, true);
+        assert!(open_sidebar.reserve_activity_top);
+        assert!(open_sidebar.sidebar_header_spacer > 0.0);
+        assert_eq!(open_sidebar.tabbar_spacer, 0.0);
+
+        let collapsed_sidebar = mac_titlebar_insets(true, false, false);
+        assert!(collapsed_sidebar.reserve_activity_top);
+        assert!(collapsed_sidebar.tabbar_spacer > 0.0);
     }
 }

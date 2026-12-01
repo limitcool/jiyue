@@ -7,7 +7,7 @@
 # Windows: installer/ (WiX 6, MSI per user, zh-CN), built by installer/build.ps1.
 # macOS and Linux: cargo-packager 0.11.8 (metadata in crates/jiyue-app/Cargo.toml).
 # Android: Flutter 3.29.2 in mobile/ -> Jiyue-<version>-android.apk.
-# Artifacts: .msi, .dmg, .deb, .AppImage, .apk, SHA256SUMS.
+# Artifacts: .msi, -portable.zip, .dmg, .deb, .AppImage, .apk, SHA256SUMS.
 # Details, secrets and the unverified parts: docs/ci.md.
 
 name: Release
@@ -177,12 +177,12 @@ jobs:
           [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:JIYUE_SIGN_PFX_BASE64))
           "JIYUE_SIGN_PFX=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Build the MSI
+      - name: Build the MSI and portable zip
         shell: pwsh
         env:
           # Python 3 for scripts/gen-notices.py (standard library only), from setup-python above.
           JIYUE_PYTHON: ${{ steps.python.outputs.python-path }}
-        run: ./installer/build.ps1 -Arch ${{ matrix.arch }} -NoZip
+        run: ./installer/build.ps1 -Arch ${{ matrix.arch }}
 
       - name: Remove the decoded certificate
         if: always()
@@ -196,6 +196,7 @@ jobs:
           name: release-windows-${{ matrix.arch }}
           path: |
             installer/out/Jiyue-*-${{ matrix.arch }}.msi
+            installer/out/Jiyue-*-${{ matrix.arch }}-portable.zip
           if-no-files-found: error
 
   macos:

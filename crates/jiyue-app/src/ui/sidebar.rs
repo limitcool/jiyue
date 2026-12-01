@@ -36,9 +36,15 @@ const TAG_BLOCK_MAX_H: f32 = 140.0;
 /// Renders the fixed 42px left activity bar spanning the full window height.
 pub fn render_activity_bar(
     app: &RustdianApp,
+    window: &gpui::Window,
     cx: &mut Context<RustdianApp>,
 ) -> impl IntoElement + use<> {
     let t = app.theme;
+    let insets = super::tabbar::mac_titlebar_insets(
+        cfg!(target_os = "macos"),
+        window.is_fullscreen(),
+        app.left_sidebar_open,
+    );
 
     let rail_tab_btn = |icon_name: &'static str, tab: SidebarTab| {
         let active = app.left_sidebar_open
@@ -144,108 +150,161 @@ pub fn render_activity_bar(
             .child(icon(icon_name, 16.0, t.tx3))
     };
 
-    div()
+    let logo_btn = div()
+        .id("rail_vault_logo")
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(30.0))
+        .rounded(px(RADIUS_S))
+        .cursor_pointer()
+        .hover(|s| s.bg(t.hover))
+        .child(logo_mark())
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                let pos = (f32::from(ev.position.x), f32::from(ev.position.y));
+                super::vaults_ui::open_menu(this, pos, window);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
+
+    let rail_tabs = div()
         .flex()
         .flex_col()
         .items_center()
-        .flex_none()
-        .w(px(ACTIVITY_BAR_WIDTH))
-        .h_full()
-        .bg(t.canvas)
-        .border_r_1()
-        .border_color(t.border_subtle)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .flex_none()
-                .w_full()
-                .h(px(HEADER_HEIGHT))
-                .child(
-                    div()
-                        .id("rail_vault_logo")
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(30.0))
-                        .rounded(px(RADIUS_S))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(t.hover))
-                        .child(logo_mark())
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                                let pos = (f32::from(ev.position.x), f32::from(ev.position.y));
-                                super::vaults_ui::open_menu(this, pos, window);
-                                cx.stop_propagation();
-                                cx.notify();
-                            }),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .pt(px(6.0))
-                .gap(px(4.0))
-                .child(rail_tab_btn("folder", SidebarTab::Files))
-                .child(rail_tab_btn("search", SidebarTab::Search))
-                .child(rail_tab_btn("calendar", SidebarTab::Journal))
-                .child(rail_tab_btn("checkbox", SidebarTab::Memos))
-                .child(rail_tab_btn("bookmark", SidebarTab::Bookmarks))
-                .child(div().w(px(20.0)).h(px(1.0)).my(px(4.0)).bg(t.border_subtle))
-                .child(graph_btn),
-        )
-        .child(
-            div()
-                .mt_auto()
-                .pb(px(8.0))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(4.0))
-                .child(rail_action_btn("rail_trash", "trash").on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        files_ui::open_trash_view(this, cx);
-                    }),
-                ))
-                .child(rail_action_btn("rail_theme", "palette").on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.run_command(AppCommand::CycleTheme);
-                        cx.notify();
-                    }),
-                ))
-                .child(rail_action_btn("rail_settings", "settings").on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.run_command(AppCommand::OpenSettings);
-                        cx.notify();
-                    }),
-                )),
-        )
+        .pt(px(if insets.reserve_activity_top {
+            4.0
+        } else {
+            6.0
+        }))
+        .gap(px(4.0))
+        .child(rail_tab_btn("folder", SidebarTab::Files))
+        .child(rail_tab_btn("search", SidebarTab::Search))
+        .child(rail_tab_btn("calendar", SidebarTab::Journal))
+        .child(rail_tab_btn("checkbox", SidebarTab::Memos))
+        .child(rail_tab_btn("bookmark", SidebarTab::Bookmarks))
+        .child(div().w(px(20.0)).h(px(1.0)).my(px(4.0)).bg(t.border_subtle))
+        .child(graph_btn);
+
+    let rail_actions = div()
+        .mt_auto()
+        .pb(px(8.0))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(4.0))
+        .child(rail_action_btn("rail_trash", "trash").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                files_ui::open_trash_view(this, cx);
+            }),
+        ))
+        .child(rail_action_btn("rail_theme", "palette").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.run_command(AppCommand::CycleTheme);
+                cx.notify();
+            }),
+        ))
+        .child(rail_action_btn("rail_settings", "settings").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.run_command(AppCommand::OpenSettings);
+                cx.notify();
+            }),
+        ));
+
+    if insets.reserve_activity_top {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .flex_none()
+            .w(px(ACTIVITY_BAR_WIDTH))
+            .h_full()
+            .child(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .h(px(HEADER_HEIGHT))
+                    .bg(t.panel)
+                    .border_b_1()
+                    .border_color(t.border_subtle)
+                    .occlude()
+                    .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, super::tabbar::title_click()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .flex_1()
+                    .w_full()
+                    .pt(px(8.0))
+                    .bg(t.canvas)
+                    .border_r_1()
+                    .border_color(t.border_subtle)
+                    .child(logo_btn)
+                    .child(rail_tabs)
+                    .child(rail_actions),
+            )
+    } else {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .flex_none()
+            .w(px(ACTIVITY_BAR_WIDTH))
+            .h_full()
+            .bg(t.canvas)
+            .border_r_1()
+            .border_color(t.border_subtle)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_none()
+                    .w_full()
+                    .h(px(HEADER_HEIGHT))
+                    .child(logo_btn),
+            )
+            .child(rail_tabs)
+            .child(rail_actions)
+    }
 }
 
 /// Renders the modular 236px left sidebar panel.
 pub fn render_sidebar(
     app: &RustdianApp,
+    window: &gpui::Window,
     cx: &mut Context<RustdianApp>,
 ) -> impl IntoElement + use<> {
     let t = app.theme;
     let tab = app.sidebar_tab;
+    let insets = super::tabbar::mac_titlebar_insets(
+        cfg!(target_os = "macos"),
+        window.is_fullscreen(),
+        app.left_sidebar_open,
+    );
 
     let left_title = if tab == SidebarTab::Files {
         let title = app.configs.vault_title();
+        let max_title_w = if insets.sidebar_header_spacer > 0.0 {
+            100.0
+        } else {
+            136.0
+        };
         div()
             .id("sidebar_vault_switcher")
             .flex()
             .items_center()
             .gap(px(4.0))
-            .max_w(px(136.0))
+            .min_w_0()
+            .max_w(px(max_title_w))
             .px(px(4.0))
             .py(px(2.0))
             .rounded(px(RADIUS_S))
@@ -279,6 +338,7 @@ pub fn render_sidebar(
             SidebarTab::Bookmarks => String::from("书签"),
         };
         div()
+            .min_w_0()
             .px(px(4.0))
             .text_size(px(12.5))
             .font_weight(FontWeight::SEMIBOLD)
@@ -330,7 +390,7 @@ pub fn render_sidebar(
         }),
     ));
 
-    let header = div()
+    let mut header = div()
         .flex()
         .items_center()
         .flex_none()
@@ -338,7 +398,19 @@ pub fn render_sidebar(
         .px(px(8.0))
         .gap(px(4.0))
         .border_b_1()
-        .border_color(t.border_subtle)
+        .border_color(t.border_subtle);
+    if insets.sidebar_header_spacer > 0.0 {
+        header = header.child(
+            div()
+                .flex_none()
+                .w(px(insets.sidebar_header_spacer))
+                .h_full()
+                .occlude()
+                .window_control_area(WindowControlArea::Drag)
+                .on_mouse_down(MouseButton::Left, super::tabbar::title_click()),
+        );
+    }
+    let header = header
         .child(left_title)
         .child(drag_spacer)
         .child(right_actions);

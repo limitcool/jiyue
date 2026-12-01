@@ -3,6 +3,32 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.5.1] - 2026-12-01
+
+### 中文
+
+**Windows 自定义安装路径与便携版发布、macOS 顶栏交通灯避让修复**
+- **Windows MSI 支持自定义安装路径**：
+  - 安装向导由极简模式切换为支持路径选择的 `WixUI_InstallDir` 流程（跳过协议页直接进入目录选择），可直接安装到任意盘符与目录；同时为 `INSTALLFOLDER` 启用 `Secure="yes"` 并补全许可证与第三方声明文件的卸载清理项。
+- **Windows 新增免安装便携版与原地自更新**：
+  - Release 同步构建并发布 `Jiyue-<version>-x64-portable.zip` 与 `Jiyue-<version>-arm64-portable.zip`，解压即可运行。
+  - 桌面端自动比对 `HKCU\Software\Jiyue\Install\InstallFolder` 与当前程序所在目录以识别便携版安装，检查更新时自动匹配并下载便携版压缩包，重启时原地解压覆盖升级。
+- **修复 macOS 左上角交通灯重叠问题**：
+  - 将主窗口原生交通灯在 `38px` 顶栏内垂直居中定位（`12, 11`），并在非全屏状态下于活动栏顶部预留空拖动槽、同时于侧边栏顶栏及收起侧边栏后的标签栏左侧自动避让安全间距，彻底解决红黄绿按钮遮挡应用 Logo、笔记库标题及活动栏右边框竖线穿灯问题。
+
+---
+
+### English
+
+**Custom Windows Install Path, Portable ZIP Releases & macOS Traffic-Light Layout Fix**
+- **Custom install directory in Windows MSI**:
+  - Switched the WiX v6 installer wizard from `WixUI_Minimal` to `WixUI_InstallDir` (with `LicenseAgreementDlg` skipped) so users can choose any installation drive and folder directly in the GUI, marked `INSTALLFOLDER` as `Secure="yes"`, and added `RemoveFile` entries for license and notice files on uninstall.
+- **Windows portable ZIP releases & in-place auto-update**:
+  - Enabled building and publishing `Jiyue-<version>-x64-portable.zip` and `Jiyue-<version>-arm64-portable.zip` alongside the MSI installers.
+  - Added automatic MSI-vs-portable detection (`HKCU\Software\Jiyue\Install\InstallFolder` vs. executable directory) so portable builds fetch `-portable.zip` updates and extract in-place on restart.
+- **macOS traffic-light overlap fix**:
+  - Centered macOS window traffic lights in the 38 px header (`(12, 11)`), reserved a frameless drag strip at the top of the activity bar, and added adaptive left drag spacers to the sidebar header and collapsed tab bar when not in fullscreen—eliminating overlap with the app logo, vault title, and activity bar right border.
+
 ## [0.5.0] - 2026-11-29
 
 ### 中文

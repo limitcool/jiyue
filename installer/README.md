@@ -88,7 +88,7 @@ to a developer PC. The tools it uses are on the runner: cargo, dotnet, Python an
 
 | File | Purpose |
 | --- | --- |
-| `Package.wxs` | The WiX package (per-user, features, shortcuts, registry, PATH, UI). |
+| `Package.wxs` | The WiX package (per-user, custom install directory UI, features, shortcuts, registry, PATH). |
 | `zh-CN.wxl` | Simplified Chinese strings of the product. |
 | `portable-README.txt` | README shipped in the portable zip (Chinese). |
 | `build.ps1` | Notices, build, sign (optional), MSI, validation, zip, summary. |
@@ -98,7 +98,7 @@ to a developer PC. The tools it uses are on the runner: cargo, dotnet, Python an
 
 ## What the MSI installs
 
-- Install folder: `%LOCALAPPDATA%\Programs\Jiyue` (per user, no admin). The folder can be changed on the command line with `INSTALLFOLDER=...`.
+- Install folder: `%LOCALAPPDATA%\Programs\Jiyue` by default (per user, no admin). The folder can be chosen in the installer's directory dialog (`InstallDirDlg`) or set on the command line with `INSTALLFOLDER=...`.
 - Always installed (feature `Core`): `jiyue.exe`, `LICENSE-MIT`, `LICENSE-APACHE`, `THIRD_PARTY_NOTICES.md`, a Start Menu shortcut "霁月" (vault `%USERPROFILE%\Documents\Jiyue`).
 - Optional features, off by default:
   - `DesktopShortcut`: a desktop shortcut.
@@ -108,7 +108,7 @@ to a developer PC. The tools it uses are on the runner: cargo, dotnet, Python an
 
 ### Choosing optional features
 
-The stock WiX UI used here (`WixUI_Minimal`) has no feature page, so the optional features are chosen on the command line:
+The WiX UI used here (`WixUI_InstallDir`, with `LicenseAgreementDlg` skipped so users go straight from welcome to directory selection) has no feature page, so the optional features are chosen on the command line:
 
 ```powershell
 msiexec /i Jiyue-0.1.0-x64.msi ADDLOCAL=Core,DesktopShortcut,MarkdownVerb
