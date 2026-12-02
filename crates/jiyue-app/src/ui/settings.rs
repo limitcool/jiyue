@@ -548,6 +548,7 @@ impl RustdianApp {
         installer_path: std::path::PathBuf,
         cx: &mut Context<Self>,
     ) {
+        self.prepare_exit(cx);
         if let Err(err) = crate::update::apply_update_and_restart(&installer_path) {
             self.toast(
                 crate::ui::ext::ToastKind::Error,
@@ -663,6 +664,7 @@ impl RustdianApp {
         let scroll_body = div()
             .id("settings_body")
             .flex_1()
+            .w_full()
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.settings.scroll)
@@ -931,6 +933,7 @@ fn theme_card(
     let mut preview = div()
         .relative()
         .w_full()
+        .min_w(px(72.0))
         .h(px(64.0))
         .rounded(px(RADIUS_M))
         .overflow_hidden()
@@ -977,7 +980,6 @@ fn theme_card(
         .flex_1()
         .min_w_0()
         .flex_col()
-        .items_center()
         .gap(px(5.0))
         .cursor_pointer()
         .on_mouse_down(
@@ -990,6 +992,9 @@ fn theme_card(
         .child(preview)
         .child(
             div()
+                .w_full()
+                .flex()
+                .justify_center()
                 .text_size(px(12.0))
                 .font_weight(if selected {
                     FontWeight::MEDIUM
@@ -1170,6 +1175,7 @@ fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     div()
         .flex()
         .flex_col()
+        .w_full()
         .child(
             section_title_icon(&t, Some("palette"), &crate::t!("settings-theme-section"))
                 .pt(px(4.0)),

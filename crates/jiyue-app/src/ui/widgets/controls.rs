@@ -741,6 +741,7 @@ pub fn setting_card(t: &ActiveTheme) -> Div {
     div()
         .flex()
         .flex_col()
+        .w_full()
         .rounded(px(RADIUS_L))
         .border_1()
         .border_color(t.border_subtle)
@@ -809,6 +810,7 @@ pub fn form_block(
     let mut row = div()
         .flex()
         .flex_col()
+        .w_full()
         .py(px(13.0))
         .font_family(crate::ui::fonts::ui_name())
         .child(header);
@@ -822,7 +824,7 @@ pub fn form_block(
                 .child(SharedString::from(description.to_string())),
         );
     }
-    row = row.child(div().pt(px(8.0)).child(content));
+    row = row.child(div().w_full().pt(px(8.0)).child(content));
     if !last {
         row = row.border_b_1().border_color(t.line_soft);
     }
@@ -841,6 +843,7 @@ pub fn form_row(
     let mut row = div()
         .flex()
         .flex_col()
+        .w_full()
         .py(px(13.0))
         .font_family(crate::ui::fonts::ui_name())
         .child(form_row_header(t, title, description, control));
@@ -863,10 +866,11 @@ pub fn form_row_with_extra(
     let mut row = div()
         .flex()
         .flex_col()
+        .w_full()
         .py(px(13.0))
         .font_family(crate::ui::fonts::ui_name())
         .child(form_row_header(t, title, description, control))
-        .child(div().pt(px(8.0)).child(extra));
+        .child(div().w_full().pt(px(8.0)).child(extra));
     if !last {
         row = row.border_b_1().border_color(t.line_soft);
     }

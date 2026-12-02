@@ -655,6 +655,71 @@ fn strip_inline_md(s: &str) -> String {
     s.replace("**", "").replace('`', "")
 }
 
+#[cfg(any(windows, test))]
+fn windows_zip_update_script() -> &'static str {
+    concat!(
+        "Start-Sleep -Milliseconds 600; ",
+        "Wait-Process -Id ([int]$env:JIYUE_PID) -Timeout 15 -ErrorAction SilentlyContinue; ",
+        "$tmpDir = Join-Path $env:TEMP ('jiyue-update-' + $PID); ",
+        "try { ",
+        "if (Test-Path -LiteralPath $tmpDir) { Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }; ",
+        "Expand-Archive -LiteralPath $env:JIYUE_ZIP -DestinationPath $tmpDir -Force -ErrorAction Stop; ",
+        "$copied = $false; ",
+        "$lastErr = ''; ",
+        "for ($i = 0; $i -lt 20; $i++) { ",
+        "try { ",
+        "Copy-Item -Path (Join-Path $tmpDir '*') -Destination $env:JIYUE_DIR -Recurse -Force -ErrorAction Stop; ",
+        "$copied = $true; break ",
+        "} catch { ",
+        "$lastErr = $_.Exception.Message; ",
+        "Start-Sleep -Milliseconds 500 ",
+        "} ",
+        "}; ",
+        "if (-not $copied -and $env:JIYUE_LOG) { ",
+        "('zip update copy failed: ' + $lastErr) | Out-File -LiteralPath $env:JIYUE_LOG -Encoding utf8 -Append ",
+        "} ",
+        "} catch { ",
+        "if ($env:JIYUE_LOG) { ",
+        "('zip update failed: ' + $_.Exception.Message) | Out-File -LiteralPath $env:JIYUE_LOG -Encoding utf8 -Append ",
+        "} ",
+        "} finally { ",
+        "Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue ",
+        "}; ",
+        "if (Test-Path -LiteralPath $env:JIYUE_EXE) { ",
+        "Start-Process -FilePath $env:JIYUE_EXE -WorkingDirectory $env:JIYUE_DIR ",
+        "}"
+    )
+}
+
+#[cfg(any(windows, test))]
+fn windows_msi_update_script() -> &'static str {
+    concat!(
+        "Start-Sleep -Milliseconds 600; ",
+        "Wait-Process -Id ([int]$env:JIYUE_PID) -Timeout 15 -ErrorAction SilentlyContinue; ",
+        "$msiArgs = @('/i', ('\"' + $env:JIYUE_MSI + '\"'), '/qn', '/norestart'); ",
+        "if ($env:JIYUE_LOG) { ",
+        "$msiArgs += @('/l*v', ('\"' + $env:JIYUE_LOG + '\"')) ",
+        "}; ",
+        "$proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs -Wait -PassThru -WindowStyle Hidden; ",
+        "if ($proc -and $proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010 -and $env:JIYUE_LOG) { ",
+        "('msiexec exit code: ' + $proc.ExitCode) | Out-File -LiteralPath $env:JIYUE_LOG -Encoding utf8 -Append ",
+        "}; ",
+        "$targetExe = $env:JIYUE_EXE; ",
+        "if (-not (Test-Path -LiteralPath $targetExe)) { ",
+        "try { ",
+        "$reg = Get-ItemProperty -Path 'HKCU:\\Software\\Jiyue\\Install' -Name 'InstallFolder' -ErrorAction Stop; ",
+        "if ($reg.InstallFolder) { ",
+        "$candidate = Join-Path $reg.InstallFolder 'jiyue.exe'; ",
+        "if (Test-Path -LiteralPath $candidate) { $targetExe = $candidate } ",
+        "} ",
+        "} catch {} ",
+        "}; ",
+        "if (Test-Path -LiteralPath $targetExe) { ",
+        "Start-Process -FilePath $targetExe -WorkingDirectory (Split-Path -Parent $targetExe) ",
+        "}"
+    )
+}
+
 /// Applies the update and restarts Jiyue.
 /// On Windows, triggers silent MSI installation or portable zip in-place extraction and relaunches the app.
 pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
@@ -665,6 +730,9 @@ pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
 
         let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let pid = std::process::id();
+        let cache_dir = update_cache_dir();
+        let _ = std::fs::create_dir_all(&cache_dir);
+        let log_path = cache_dir.join("update.log");
         let is_zip = installer_path
             .extension()
             .and_then(|s| s.to_str())
@@ -675,46 +743,32 @@ pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
             let install_dir = current_exe
                 .parent()
                 .ok_or_else(|| "无法确定当前程序所在目录".to_string())?;
-            let script = concat!(
-                "Start-Sleep -Milliseconds 600; ",
-                "Wait-Process -Id ([int]$env:JIYUE_PID) -Timeout 8 -ErrorAction SilentlyContinue; ",
-                "for ($i = 0; $i -lt 5; $i++) { ",
-                "try { Expand-Archive -LiteralPath $env:JIYUE_ZIP -DestinationPath $env:JIYUE_DIR -Force; break } ",
-                "catch { Start-Sleep -Milliseconds 400 } ",
-                "}; ",
-                "Start-Process -FilePath $env:JIYUE_EXE"
-            );
             cmd.args([
                 "-NoProfile",
                 "-NonInteractive",
                 "-WindowStyle",
                 "Hidden",
                 "-Command",
-                script,
+                windows_zip_update_script(),
             ])
             .env("JIYUE_PID", pid.to_string())
             .env("JIYUE_ZIP", installer_path.as_os_str())
             .env("JIYUE_DIR", install_dir.as_os_str())
-            .env("JIYUE_EXE", current_exe.as_os_str());
+            .env("JIYUE_EXE", current_exe.as_os_str())
+            .env("JIYUE_LOG", log_path.as_os_str());
         } else {
-            let script = concat!(
-                "Start-Sleep -Milliseconds 600; ",
-                "Wait-Process -Id ([int]$env:JIYUE_PID) -Timeout 8 -ErrorAction SilentlyContinue; ",
-                "$msiArgs = @('/i', ('\"' + $env:JIYUE_MSI + '\"'), '/qn', '/norestart'); ",
-                "Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs -Wait -WindowStyle Hidden; ",
-                "Start-Process -FilePath $env:JIYUE_EXE"
-            );
             cmd.args([
                 "-NoProfile",
                 "-NonInteractive",
                 "-WindowStyle",
                 "Hidden",
                 "-Command",
-                script,
+                windows_msi_update_script(),
             ])
             .env("JIYUE_PID", pid.to_string())
             .env("JIYUE_MSI", installer_path.as_os_str())
-            .env("JIYUE_EXE", current_exe.as_os_str());
+            .env("JIYUE_EXE", current_exe.as_os_str())
+            .env("JIYUE_LOG", log_path.as_os_str());
         }
 
         cmd.stdin(std::process::Stdio::null())
@@ -723,6 +777,11 @@ pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("启动静默升级进程失败: {e}"))?;
+        crate::single_instance::remove_lock_for_pid(
+            &crate::single_instance::default_lock_path(),
+            pid,
+            None,
+        );
         std::process::exit(0);
     }
 
@@ -732,6 +791,11 @@ pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
             .arg(installer_path)
             .spawn()
             .map_err(|e| format!("打开安装镜像失败: {e}"))?;
+        crate::single_instance::remove_lock_for_pid(
+            &crate::single_instance::default_lock_path(),
+            std::process::id(),
+            None,
+        );
         std::process::exit(0);
     }
 
@@ -751,6 +815,11 @@ pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
             std::process::Command::new(installer_path)
                 .spawn()
                 .map_err(|e| format!("启动新版本失败: {e}"))?;
+            crate::single_instance::remove_lock_for_pid(
+                &crate::single_instance::default_lock_path(),
+                std::process::id(),
+                None,
+            );
             std::process::exit(0);
         } else {
             return Err(format!(
@@ -998,5 +1067,25 @@ ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad *Jiyue-0.1.2-aa
             !info.download_url.contains("-setup"),
             "must not contain -setup"
         );
+    }
+
+    #[test]
+    fn windows_update_scripts_stage_and_relaunch_safely() {
+        let zip_script = windows_zip_update_script();
+        assert!(
+            zip_script
+                .contains("Expand-Archive -LiteralPath $env:JIYUE_ZIP -DestinationPath $tmpDir")
+        );
+        assert!(
+            zip_script
+                .contains("Copy-Item -Path (Join-Path $tmpDir '*') -Destination $env:JIYUE_DIR")
+        );
+        assert!(zip_script.contains("Remove-Item -LiteralPath $tmpDir"));
+        assert!(zip_script.contains("-WorkingDirectory $env:JIYUE_DIR"));
+
+        let msi_script = windows_msi_update_script();
+        assert!(msi_script.contains("-PassThru"));
+        assert!(msi_script.contains("InstallFolder"));
+        assert!(msi_script.contains("-WorkingDirectory (Split-Path -Parent $targetExe)"));
     }
 }

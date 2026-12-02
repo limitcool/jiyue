@@ -44,13 +44,18 @@ pub struct InstanceGuard {
 
 impl Drop for InstanceGuard {
     fn drop(&mut self) {
-        if let Ok(raw) = fs::read_to_string(&self.lock_path)
-            && let Ok(lock) = serde_json::from_str::<LockFile>(&raw)
-            && lock.pid == self.pid
-            && lock.token == self.token
-        {
-            let _ = fs::remove_file(&self.lock_path);
-        }
+        remove_lock_for_pid(&self.lock_path, self.pid, Some(&self.token));
+    }
+}
+
+/// Removes `lock_path` when its JSON payload matches `pid` (and `token` if provided).
+pub fn remove_lock_for_pid(lock_path: &Path, pid: u32, token: Option<&str>) {
+    if let Ok(raw) = fs::read_to_string(lock_path)
+        && let Ok(lock) = serde_json::from_str::<LockFile>(&raw)
+        && lock.pid == pid
+        && token.is_none_or(|expected| lock.token == expected)
+    {
+        let _ = fs::remove_file(lock_path);
     }
 }
 
