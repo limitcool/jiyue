@@ -43,7 +43,21 @@ runs:
         done
         set +f
 
-        sudo apt-get update
+        for attempt in 1 2 3; do
+          if sudo apt-get update \
+            -o Acquire::Languages=none \
+            -o Acquire::Retries=5 \
+            -o Acquire::http::No-Cache=true \
+            -o Acquire::By-Hash=yes; then
+            break
+          fi
+          if [ "$attempt" -eq 3 ]; then
+            echo "apt-get update failed after 3 attempts" >&2
+            exit 1
+          fi
+          sudo rm -rf /var/lib/apt/lists/*
+          sleep 5
+        done
         sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
           -o APT::Sandbox::User=root \
           -o APT::Keep-Downloaded-Packages=true \
