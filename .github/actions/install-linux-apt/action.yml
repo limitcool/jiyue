@@ -1,5 +1,5 @@
 name: Install Linux apt packages (cached)
-description: Install apt packages with offline .deb caching via actions/cache and automatic online fallback.
+description: Install apt packages while caching downloaded .deb archives via actions/cache.
 
 inputs:
   packages:
@@ -25,29 +25,17 @@ runs:
       uses: actions/cache@v6
       with:
         path: ~/.cache/apt-debs
-        key: apt-v1-${{ steps.meta.outputs.os_ver }}-${{ runner.arch }}-${{ steps.meta.outputs.pkg_hash }}-${{ steps.meta.outputs.img_ver }}
+        key: apt-v2-${{ steps.meta.outputs.os_ver }}-${{ runner.arch }}-${{ steps.meta.outputs.pkg_hash }}-${{ steps.meta.outputs.img_ver }}
 
     - name: Install packages
       shell: bash
       env:
         PACKAGES: ${{ inputs.packages }}
-        CACHE_HIT: ${{ steps.apt_cache.outputs.cache-hit }}
       run: |
         set -euo pipefail
         cache_dir="$HOME/.cache/apt-debs"
-        mkdir -p "$cache_dir"
-
-        if [ "$CACHE_HIT" = "true" ] && compgen -G "$cache_dir/*.deb" >/dev/null; then
-          echo "Installing cached apt packages offline from $cache_dir..."
-          if sudo env DEBIAN_FRONTEND=noninteractive dpkg -i --force-confold "$cache_dir"/*.deb; then
-            exit 0
-          fi
-          echo "Offline dpkg install needed dependency repair; falling back to online apt-get..."
-          rm -rf "$cache_dir"
-          mkdir -p "$cache_dir"
-        fi
-
         mkdir -p "$cache_dir/partial"
+
         set -f
         pkgs=()
         for p in $PACKAGES; do
@@ -56,7 +44,7 @@ runs:
         set +f
 
         sudo apt-get update
-        sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -f \
+        sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
           -o APT::Sandbox::User=root \
           -o APT::Keep-Downloaded-Packages=true \
           -o Dir::Cache::archives="$cache_dir" \

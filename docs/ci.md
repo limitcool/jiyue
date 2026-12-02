@@ -95,8 +95,8 @@ workflow; if not, `checks` fails and `publish` never runs. Then copy the jobs in
   `v*` tag builds inherit the pre-warmed caches from `main`.
 - Linux apt packages: all Linux jobs install system packages through the local composite action
   `.github/actions/install-linux-apt/action.yml`, which caches downloaded `.deb` archives via
-  `actions/cache@v6` (keyed by OS release, arch, package list hash, and runner `ImageVersion`) and installs
-  them offline with `dpkg -i` on cache hit (falling back to online `apt-get` if repair is needed).
+  `actions/cache@v6` (keyed by OS release, arch, package list hash, and runner `ImageVersion`) and lets
+  `apt-get` reuse them via `Dir::Cache::archives` while still resolving dependencies and conflicts safely.
 - Runner labels (checked against actions/runner-images, 2026-11-06): `windows-latest`, `windows-11-arm`
   (Windows 11 Arm64 with Visual Studio 2026, which includes the MSVC ARM64 tools and LLVM), `macos-latest`
   (Apple silicon), `macos-15-intel` (used only by `ci.yml` test matrix), `ubuntu-24.04`, `ubuntu-24.04-arm`
