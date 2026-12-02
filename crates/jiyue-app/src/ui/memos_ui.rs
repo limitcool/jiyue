@@ -30,8 +30,9 @@ use crate::ui::ext::{ExtEvent, ToastKind};
 use crate::ui::files_ui;
 use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{
-    BadgeKind, ButtonKind, IconBtnSize, badge, button, choice_chip, empty_state, icon_button_sized,
-    icon_toggle_button, section_title, segmented_full, setting_card, toggle,
+    BadgeKind, ButtonKind, IconBtnSize, badge, button, choice_chip, empty_state, form_block,
+    icon_button_sized, icon_toggle_button, section_title_icon, segmented_full, setting_card,
+    toggle,
 };
 use crate::ui::widgets::form_row;
 use crate::ui::widgets::line_input::{LineInput, LineInputEvent};
@@ -1786,7 +1787,6 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         .flex()
         .flex_wrap()
         .items_center()
-        .justify_end()
         .gap(px(6.0))
         .child(choice_chip(
             &t,
@@ -1830,8 +1830,8 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
 
     let scope_chips = div()
         .flex()
+        .flex_wrap()
         .items_center()
-        .justify_end()
         .gap(px(6.0))
         .child(choice_chip(
             &t,
@@ -1861,10 +1861,11 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         ));
 
     let is_stream = inbox_cfg.capture_mode == CaptureMode::StreamFile;
-    let mut local_card = setting_card(&t).child(form_row(
+    let mut local_card = setting_card(&t).child(form_block(
         &t,
-        "快速记录保存方式",
-        "发送随手记与待办时的默认本地 Markdown 落盘位置，无需外部服务即可使用",
+        &crate::t!("memos-capture-mode"),
+        &crate::t!("memos-capture-mode-desc"),
+        Some("checkbox"),
         mode_chips,
         false,
     ));
@@ -1876,19 +1877,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
             ("YYYY-MM", "按月 YYYY-MM"),
             ("YYYY", "按年 YYYY"),
         ];
-        let mut preset_row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(t.tx3)
-                    .child(SharedString::from(format!("当前写入：{preview}"))),
-            );
-        let mut chips = div().flex().items_center().gap(px(6.0));
+        let mut chips = div().flex().flex_wrap().items_center().gap(px(6.0));
         for (pattern, label) in stream_presets {
             let on = inbox_cfg.stream_file == pattern;
             chips = chips.child(choice_chip(
@@ -1908,7 +1897,19 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
                 }),
             ));
         }
-        preset_row = preset_row.child(chips);
+        let preset_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .child(chips)
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(t.tx3)
+                    .child(SharedString::from(format!("当前写入：{preview}"))),
+            );
 
         let stream_input_box = div()
             .w(px(180.0))
@@ -1925,10 +1926,11 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         ));
     }
 
-    local_card = local_card.child(form_row(
+    local_card = local_card.child(form_block(
         &t,
-        "待办面板扫描范围",
-        "默认仅扫描日记、随手记与待办三个核心目录，避免历史归档笔记刷屏",
+        &crate::t!("memos-todo-scope"),
+        &crate::t!("memos-todo-scope-desc"),
+        Some("list"),
         scope_chips,
         true,
     ));
@@ -1984,7 +1986,10 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     let mut root_col = div()
         .flex()
         .flex_col()
-        .child(section_title(&t, "本地工作流").pt(px(4.0)))
+        .child(
+            section_title_icon(&t, Some("checkbox"), &crate::t!("memos-local-workflow"))
+                .pt(px(4.0)),
+        )
         .child(local_card)
         .child(
             div()
@@ -1994,16 +1999,14 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
                 .pt(px(14.0))
                 .pb(px(6.0))
                 .child(
-                    div()
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.tx2)
-                        .child("Memos 远端增强（可选）"),
+                    section_title_icon(&t, Some("cloud"), &crate::t!("memos-remote-enhancement"))
+                        .pt(px(0.0))
+                        .pb(px(0.0)),
                 )
                 .child(if memos_cfg.enabled {
-                    badge(&t, "已启用", BadgeKind::Ok)
+                    badge(&t, &crate::t!("memos-badge-enabled"), BadgeKind::Ok)
                 } else {
-                    badge(&t, "未启用 · 纯本地模式", BadgeKind::Neutral)
+                    badge(&t, &crate::t!("memos-badge-local-only"), BadgeKind::Neutral)
                 }),
         )
         .child(memos_card);

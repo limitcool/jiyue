@@ -11,8 +11,21 @@ use crate::RustdianApp;
 use crate::theme::ActiveTheme;
 use crate::ui::keymap::{self, Category, Chord, Conflict, Keymap, RESERVED, SPECS, Spec};
 use crate::ui::widgets::{
-    ButtonKind, LineInput, LineInputEvent, button, confirm_dialog, kbd, section_title, setting_card,
+    ButtonKind, ButtonSize, LineInput, LineInputEvent, button, button_sized, confirm_dialog, kbd,
+    section_title_icon, setting_card,
 };
+
+fn category_icon(cat: Category) -> &'static str {
+    match cat {
+        Category::File => "file-text",
+        Category::Edit => "pencil",
+        Category::View => "eye",
+        Category::Search => "search",
+        Category::Ai => "sparkles",
+        Category::Sync => "cloud",
+        Category::Pane => "layout-columns",
+    }
+}
 
 /// A chord that is already used: waits for 替换 or 取消.
 #[derive(Clone)]
@@ -237,7 +250,7 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEl
             &t,
             &crate::t!("keymap-reset-all"),
             ButtonKind::Secondary,
-            None,
+            Some("refresh"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.keymap_ui.confirm_reset_all = true;
                 cx.notify();
@@ -264,7 +277,11 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEl
             continue;
         }
         shown += rows.len();
-        body = body.child(section_title(&t, cat.label()));
+        body = body.child(section_title_icon(
+            &t,
+            Some(category_icon(cat)),
+            cat.label(),
+        ));
         let last = rows.len() - 1;
         let mut card = setting_card(&t);
         for (i, s) in rows.iter().enumerate() {
@@ -283,7 +300,11 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEl
     }
 
     body = body
-        .child(section_title(&t, &crate::t!("keymap-reserved-title")))
+        .child(section_title_icon(
+            &t,
+            Some("shield"),
+            &crate::t!("keymap-reserved-title"),
+        ))
         .child(
             div()
                 .pb(px(8.0))
@@ -355,10 +376,11 @@ fn row(
     } else {
         crate::t!("keymap-edit")
     };
-    right = right.child(button(
+    right = right.child(button_sized(
         &t,
         &btn_label,
-        ButtonKind::Secondary,
+        ButtonKind::Ghost,
+        ButtonSize::Small,
         Some("pencil"),
         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
             if this.keymap_ui.capturing == Some(s.id) {
@@ -370,10 +392,11 @@ fn row(
         }),
     ));
     if !km.is_default(s.id) {
-        right = right.child(button(
+        right = right.child(button_sized(
             &t,
             &crate::t!("keymap-reset"),
-            ButtonKind::Secondary,
+            ButtonKind::Ghost,
+            ButtonSize::Small,
             None,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                 reset_row(this, s.id, cx);
@@ -382,7 +405,7 @@ fn row(
         ));
     }
 
-    let mut block = div().flex().flex_col().gap(px(4.0)).py(px(7.0)).child(
+    let mut block = div().flex().flex_col().gap(px(4.0)).py(px(9.0)).child(
         div()
             .flex()
             .items_center()

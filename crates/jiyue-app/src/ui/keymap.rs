@@ -265,6 +265,34 @@ pub const SPECS: &[Spec] = &[
         defaults: &[],
     },
     Spec {
+        id: "view.cycle_mode",
+        label: "循环切换视图模式",
+        category: Category::View,
+        when: When::Global,
+        defaults: &["ctrl-m"],
+    },
+    Spec {
+        id: "view.toggle_read",
+        label: "切换阅读/编辑模式",
+        category: Category::View,
+        when: When::Global,
+        defaults: &["ctrl-shift-m"],
+    },
+    Spec {
+        id: "view.toggle_zen",
+        label: "切换禅模式",
+        category: Category::View,
+        when: When::Global,
+        defaults: &["alt-z"],
+    },
+    Spec {
+        id: "view.cycle_ui_style",
+        label: "切换界面风格",
+        category: Category::View,
+        when: When::Global,
+        defaults: &[],
+    },
+    Spec {
         id: "view.graph",
         label: "打开知识图谱",
         category: Category::View,
@@ -277,6 +305,27 @@ pub const SPECS: &[Spec] = &[
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-t"],
+    },
+    Spec {
+        id: "view.zoom_in",
+        label: "放大字号",
+        category: Category::View,
+        when: When::Global,
+        defaults: &["ctrl-="],
+    },
+    Spec {
+        id: "view.zoom_out",
+        label: "缩小字号",
+        category: Category::View,
+        when: When::Global,
+        defaults: &["ctrl--"],
+    },
+    Spec {
+        id: "view.zoom_reset",
+        label: "重置字号",
+        category: Category::View,
+        when: When::Global,
+        defaults: &["ctrl-0"],
     },
     Spec {
         id: "view.history",
@@ -596,10 +645,24 @@ impl Chord {
         if text.is_empty() {
             return Err("快捷键为空".to_string());
         }
-        let sep = if text.contains('+') { '+' } else { '-' };
-        let parts: Vec<&str> = text.split(sep).map(str::trim).collect();
-        let Some((key_raw, mods)) = parts.split_last() else {
-            return Err("快捷键为空".to_string());
+        let (key_raw, mods): (&str, Vec<&str>) = if text == "-" {
+            ("-", Vec::new())
+        } else if text.contains('+') {
+            let parts: Vec<&str> = text.split('+').map(str::trim).collect();
+            let Some((k, m)) = parts.split_last() else {
+                return Err("快捷键为空".to_string());
+            };
+            (*k, m.to_vec())
+        } else if let Some(prefix) = text.strip_suffix("--")
+            && !prefix.is_empty()
+        {
+            ("-", prefix.split('-').map(str::trim).collect())
+        } else {
+            let parts: Vec<&str> = text.split('-').map(str::trim).collect();
+            let Some((k, m)) = parts.split_last() else {
+                return Err("快捷键为空".to_string());
+            };
+            (*k, m.to_vec())
         };
         let mut chord = Chord {
             ctrl: false,
@@ -1142,8 +1205,15 @@ pub fn action_for(id: &str) -> Option<AppCommand> {
         "view.settings" => Some(AppCommand::OpenSettings),
         "view.toggle_sidebar" => Some(AppCommand::ToggleSidebar),
         "view.toggle_right" => Some(AppCommand::ToggleRightPanel),
+        "view.cycle_mode" => Some(AppCommand::CycleViewMode),
+        "view.toggle_read" => Some(AppCommand::ToggleReadMode),
+        "view.toggle_zen" => Some(AppCommand::ToggleZenMode),
+        "view.cycle_ui_style" => Some(AppCommand::CycleUiStyle),
         "view.graph" => Some(AppCommand::OpenGraph),
         "view.theme" => Some(AppCommand::CycleTheme),
+        "view.zoom_in" => Some(AppCommand::ZoomIn),
+        "view.zoom_out" => Some(AppCommand::ZoomOut),
+        "view.zoom_reset" => Some(AppCommand::ZoomReset),
         "view.history" => ext(ExtCommand::History(history_ui::Command::Open)),
         "pane.split_right" => Some(AppCommand::SplitRight),
         "pane.split_down" => Some(AppCommand::SplitDown),
@@ -1199,8 +1269,15 @@ pub fn command_key(command: &AppCommand) -> Option<&'static str> {
         AppCommand::OpenSettings => Some("view.settings"),
         AppCommand::ToggleSidebar => Some("view.toggle_sidebar"),
         AppCommand::ToggleRightPanel => Some("view.toggle_right"),
+        AppCommand::CycleViewMode => Some("view.cycle_mode"),
+        AppCommand::ToggleReadMode => Some("view.toggle_read"),
+        AppCommand::ToggleZenMode => Some("view.toggle_zen"),
+        AppCommand::CycleUiStyle => Some("view.cycle_ui_style"),
         AppCommand::OpenGraph => Some("view.graph"),
         AppCommand::CycleTheme => Some("view.theme"),
+        AppCommand::ZoomIn => Some("view.zoom_in"),
+        AppCommand::ZoomOut => Some("view.zoom_out"),
+        AppCommand::ZoomReset => Some("view.zoom_reset"),
         AppCommand::SplitRight => Some("pane.split_right"),
         AppCommand::SplitDown => Some("pane.split_down"),
         AppCommand::CloseSplit => Some("pane.close_split"),
@@ -1238,6 +1315,11 @@ mod tests {
         assert_eq!(ch("Ctrl+,"), ch("ctrl-,"));
         assert_eq!(ch("ctrl-\\").key, "\\");
         assert_eq!(ch("Ctrl+\\"), ch("ctrl-\\"));
+        assert_eq!(ch("ctrl-=").key, "=");
+        assert_eq!(ch("ctrl--").key, "-");
+        assert_eq!(ch("Ctrl+-"), ch("ctrl--"));
+        assert_eq!(ch("ctrl--").format_for(false), "Ctrl+-");
+        assert_eq!(ch("ctrl-0").key, "0");
     }
 
     #[test]

@@ -1230,10 +1230,10 @@ impl RustdianApp {
             .flex_col()
             .gap(px(12.0))
             .rounded(px(RADIUS_L))
-            .bg(t.raised)
+            .bg(t.elevated)
             .border_1()
-            .border_color(t.line)
-            .shadow_lg()
+            .border_color(t.border_default)
+            .shadow(t.shadow_popover())
             // Without occlude, the canvas area below also gets the mouse-down: it takes focus back
             // from the search field and starts a pan. The card keeps its clicks to itself.
             .occlude()
@@ -1301,8 +1301,8 @@ impl RustdianApp {
             .rounded_full()
             .bg(with_alpha(t.raised, 0.92))
             .border_1()
-            .border_color(t.line)
-            .shadow_lg()
+            .border_color(t.border_default)
+            .shadow(t.shadow_popover())
             .occlude()
             .child(zoom_btn("graph_zoom_in", "plus").on_mouse_down(
                 MouseButton::Left,
@@ -1349,7 +1349,6 @@ impl RustdianApp {
         div()
             .relative()
             .size_full()
-            .bg(t.sheet)
             .overflow_hidden()
             .child(area)
             .child(card)

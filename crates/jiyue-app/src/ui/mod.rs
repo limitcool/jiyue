@@ -35,6 +35,7 @@ pub mod sidebar;
 pub mod split;
 pub mod split_model;
 pub mod statusbar;
+pub mod style_onboarding;
 pub mod sync_ui;
 pub mod tabbar;
 pub mod template_ui;

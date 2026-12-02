@@ -596,7 +596,7 @@ fn render_selection_capsule(
             .border_color(t.ac_line)
             .rounded(px(17.0))
             .overflow_hidden()
-            .shadow_lg()
+            .shadow(t.shadow_popover())
             .cursor_pointer()
             .hover(|s| s.bg(t.hover).border_color(t.ac))
             .child(icon("bulb", 14.0, t.ac))

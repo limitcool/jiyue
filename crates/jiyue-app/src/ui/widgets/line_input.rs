@@ -925,8 +925,9 @@ impl Render for LineInput {
             } else if focused && !disabled {
                 (t.elevated, t.border_focus)
             } else {
-                (t.elevated, t.border_default)
+                (t.input_bg, t.border_default)
             };
+            let border_hover = t.border_hover;
 
             row = row
                 .h(px(HEIGHT))
@@ -935,10 +936,13 @@ impl Render for LineInput {
                 .overflow_hidden()
                 .bg(bg)
                 .border_1()
-                .border_color(border_col);
+                .border_color(border_col)
+                .when(!focused && !disabled && !self.error, |d| {
+                    d.hover(move |s| s.border_color(border_hover))
+                });
 
-            if focused && !disabled && !self.error {
-                row = row.shadow_sm();
+            if focused && !disabled {
+                row = row.shadow(t.focus_ring(self.error));
             }
         }
         if !disabled {

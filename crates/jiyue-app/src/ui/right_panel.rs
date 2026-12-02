@@ -54,12 +54,14 @@ pub fn render_right_panel(
         RightPanelTab::Backlinks => 1,
         RightPanelTab::Graph => 2,
     };
+    let m = app.ui_style.metrics();
     let tab_bar = div()
         .flex_none()
         .px(px(10.0))
         .py(px(5.0))
-        .border_b_1()
-        .border_color(t.border_subtle)
+        .when(!m.soft_dividers, |d| {
+            d.border_b_1().border_color(t.border_subtle)
+        })
         .child(segmented_full(
             &t,
             &[
@@ -174,16 +176,25 @@ pub fn render_right_panel(
         RightPanelTab::Graph => render_local_graph(app, cx).into_any_element(),
     };
 
+    let m = app.ui_style.metrics();
     div()
         .flex()
         .flex_col()
         .w(px(super::RIGHT_PANEL_W))
         .flex_none()
-        .h_full()
+        .when(m.floating_sheet, |d| {
+            d.mr(px(6.0))
+                .mb(px(4.0))
+                .rounded(px(crate::theme::RADIUS_L))
+                .border_1()
+                .border_color(t.border_subtle)
+                .shadow(t.shadow_card())
+        })
+        .when(!m.floating_sheet, |d| {
+            d.h_full().border_l_1().border_color(t.border_subtle)
+        })
         .overflow_hidden()
         .bg(t.panel)
-        .border_l_1()
-        .border_color(t.border_subtle)
         .font_family(crate::ui::fonts::ui_name())
         .child(tab_bar)
         .child(body)

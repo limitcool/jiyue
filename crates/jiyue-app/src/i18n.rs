@@ -140,17 +140,31 @@ impl Default for I18nManager {
     }
 }
 
+/// Maps an environment locale value (e.g. `LANG` or `LC_ALL`) to a supported locale.
+fn locale_from_env_value(val: &str) -> Option<&'static str> {
+    let lower = val.trim().to_ascii_lowercase();
+    if lower.starts_with("zh") {
+        Some(LOCALE_ZH_CN)
+    } else if lower.starts_with("en")
+        || lower == "c"
+        || lower.starts_with("c.")
+        || lower == "posix"
+        || lower.starts_with("posix.")
+    {
+        Some(LOCALE_EN_US)
+    } else {
+        None
+    }
+}
+
 /// Detects the system language on Windows/macOS/Linux.
 fn detect_system_locale() -> String {
     // Check standard env vars first
     for var in &["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(val) = std::env::var(var) {
-            let lower = val.to_ascii_lowercase();
-            if lower.starts_with("zh") {
-                return LOCALE_ZH_CN.to_string();
-            } else if lower.starts_with("en") {
-                return LOCALE_EN_US.to_string();
-            }
+        if let Ok(val) = std::env::var(var)
+            && let Some(locale) = locale_from_env_value(&val)
+        {
+            return locale.to_string();
         }
     }
 
@@ -224,5 +238,18 @@ mod tests {
 
         // Fallback test
         assert_eq!(mgr.translate("non-existent-key", None), "non-existent-key");
+    }
+
+    #[test]
+    fn test_locale_from_env_value() {
+        assert_eq!(locale_from_env_value("zh_CN.UTF-8"), Some(LOCALE_ZH_CN));
+        assert_eq!(locale_from_env_value("zh-TW"), Some(LOCALE_ZH_CN));
+        assert_eq!(locale_from_env_value("en_US.UTF-8"), Some(LOCALE_EN_US));
+        assert_eq!(locale_from_env_value("C"), Some(LOCALE_EN_US));
+        assert_eq!(locale_from_env_value("C.UTF-8"), Some(LOCALE_EN_US));
+        assert_eq!(locale_from_env_value("POSIX"), Some(LOCALE_EN_US));
+        assert_eq!(locale_from_env_value("POSIX.UTF-8"), Some(LOCALE_EN_US));
+        assert_eq!(locale_from_env_value(""), None);
+        assert_eq!(locale_from_env_value("fr_FR.UTF-8"), None);
     }
 }

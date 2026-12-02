@@ -20,7 +20,7 @@ use super::widgets::controls::{ListAction, PickIndex};
 use super::widgets::overlay::{MenuItem, context_menu, menu_action};
 use super::{export_ui, folder_key, path_parts, template_ui};
 use crate::daily::{Date, weekday_name_zh};
-use crate::theme::{ActiveTheme, ICON_GAP_TIGHT, RADIUS_S};
+use crate::theme::{ActiveTheme, ICON_GAP_TIGHT, RADIUS_M, RADIUS_S};
 use crate::{AppCommand, RustdianApp};
 
 /// Commands of this module (sent as `ExtCommand::Crumb`, palette rows).
@@ -43,6 +43,7 @@ pub enum Act {
     SplitRight,
     SplitDown,
     CloseSplit,
+    ToggleZen,
     Reveal,
     CopyPath,
     NavBack,
@@ -83,6 +84,7 @@ pub fn row_specs() -> Vec<Option<(&'static str, &'static str, Act)>> {
         Some(("向右拆分", "layout-columns", Act::SplitRight)),
         Some(("向下拆分", "arrow-down", Act::SplitDown)),
         Some(("关闭分屏", "x", Act::CloseSplit)),
+        Some(("禅模式", "focus-2", Act::ToggleZen)),
         None,
         Some(("在资源管理器中显示", "folder-open", Act::Reveal)),
         Some(("复制文件路径", "copy", Act::CopyPath)),
@@ -259,6 +261,7 @@ fn run_act(app: &mut RustdianApp, act: Act, cx: &mut Context<RustdianApp>) {
         Act::SplitRight => app.run_command(AppCommand::SplitRight),
         Act::SplitDown => app.run_command(AppCommand::SplitDown),
         Act::CloseSplit => app.run_command(AppCommand::CloseSplit),
+        Act::ToggleZen => app.run_command(AppCommand::ToggleZenMode),
         Act::Reveal => run(app, Command::Reveal, cx),
         Act::CopyPath => run(app, Command::CopyPath, cx),
         Act::NavBack => app.run_command(AppCommand::NavBack),
@@ -368,24 +371,89 @@ pub fn render_crumb(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl In
         )
     };
 
-    let is_reading = app.view_mode == crate::session::ViewMode::Read;
+    let m = app.ui_style.metrics();
+    let mode_control: AnyElement = if m.header_mode_segment {
+        let cur = app.view_mode;
+        let seg_btn = |ic: &'static str, label: String, mode: crate::session::ViewMode| {
+            let on = cur == mode;
+            let fg = if on { t.ac } else { t.tx3 };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .h_full()
+                .px(px(7.0))
+                .rounded(px(RADIUS_S))
+                .text_size(px(11.5))
+                .font_weight(if on {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(fg)
+                .cursor_pointer()
+                .when(on, |d| d.bg(t.control_bg).shadow(t.shadow_control()))
+                .when(!on, |d| d.hover(|s| s.bg(t.hover).text_color(t.tx2)))
+                .child(icon(ic, 12.5, fg))
+                .child(SharedString::from(label))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_view_mode(mode);
+                        cx.notify();
+                    }),
+                )
+        };
+        div()
+            .flex()
+            .items_center()
+            .h(px(26.0))
+            .p(px(2.0))
+            .mr(px(4.0))
+            .gap(px(2.0))
+            .rounded(px(RADIUS_M))
+            .bg(t.input_bg)
+            .border_1()
+            .border_color(t.border_subtle)
+            .child(seg_btn(
+                "code",
+                crate::t!("mode-short-source"),
+                crate::session::ViewMode::Source,
+            ))
+            .child(seg_btn(
+                "eye",
+                crate::t!("mode-short-live"),
+                crate::session::ViewMode::Live,
+            ))
+            .child(seg_btn(
+                "book-2",
+                crate::t!("mode-short-read"),
+                crate::session::ViewMode::Read,
+            ))
+            .into_any_element()
+    } else {
+        let is_reading = app.view_mode == crate::session::ViewMode::Read;
+        action(
+            "book-2",
+            is_reading,
+            Box::new(|this, _| {
+                let next = if this.view_mode == crate::session::ViewMode::Read {
+                    crate::session::ViewMode::from_live_preview(this.live_preview)
+                } else {
+                    crate::session::ViewMode::Read
+                };
+                this.set_view_mode(next);
+            }),
+        )
+        .into_any_element()
+    };
+
     right = right.child(
         div()
             .flex()
             .items_center()
             .gap(px(2.0))
-            .child(action(
-                "book-2",
-                is_reading,
-                Box::new(|this, _| {
-                    let next = if this.view_mode == crate::session::ViewMode::Read {
-                        crate::session::ViewMode::from_live_preview(this.live_preview)
-                    } else {
-                        crate::session::ViewMode::Read
-                    };
-                    this.set_view_mode(next);
-                }),
-            ))
+            .child(mode_control)
             .child(action(
                 "bulb",
                 app.ext.ai.panel_open,
@@ -405,11 +473,34 @@ pub fn render_crumb(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl In
         .flex_none()
         .pl(px(18.0))
         .pr(px(10.0))
-        .bg(t.surface)
-        .border_b_1()
-        .border_color(t.border_subtle)
+        .when(!m.floating_sheet, |d| d.bg(t.surface))
+        .when(!m.soft_dividers, |d| {
+            d.border_b_1().border_color(t.border_subtle)
+        })
         .text_size(px(12.0))
         .text_color(t.tx3)
+        .when(m.hide_activity_bar && !app.left_sidebar_open, |d| {
+            d.child(
+                div()
+                    .id("crumb_expand_sidebar")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(24.0))
+                    .mr(px(2.0))
+                    .rounded(px(RADIUS_S))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(t.hover))
+                    .child(icon("layout-sidebar", 15.0, t.tx2))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.run_command(AppCommand::ToggleSidebar);
+                            cx.notify();
+                        }),
+                    ),
+            )
+        })
         .child(icon("folder-open", 16.0, t.tx3))
         .child(folder_row)
         .child(icon("chevron-right", 12.0, t.tx3))
@@ -634,7 +725,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_lists_the_fourteen_rows_in_order() {
+    fn menu_lists_the_fifteen_rows_in_order() {
         let labels: Vec<&str> = row_specs()
             .into_iter()
             .flatten()
@@ -651,6 +742,7 @@ mod tests {
                 "向右拆分",
                 "向下拆分",
                 "关闭分屏",
+                "禅模式",
                 "在资源管理器中显示",
                 "复制文件路径",
                 "后退",
@@ -667,8 +759,8 @@ mod tests {
         let mut acts: Vec<Act> = rows.iter().map(|(_, _, a)| *a).collect();
         acts.sort_by_key(|a| format!("{a:?}"));
         acts.dedup();
-        assert_eq!(acts.len(), 14, "each of the fourteen acts is in the menu");
-        assert_eq!(rows.len(), 14, "no act is listed twice");
+        assert_eq!(acts.len(), 15, "each of the fifteen acts is in the menu");
+        assert_eq!(rows.len(), 15, "no act is listed twice");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/icons");
         for (_, icon_name, _) in &rows {
             assert!(

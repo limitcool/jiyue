@@ -50,6 +50,16 @@ pub(crate) fn mac_titlebar_insets(
     is_fullscreen: bool,
     left_sidebar_open: bool,
 ) -> MacTitlebarInsets {
+    mac_titlebar_insets_for(is_macos, is_fullscreen, left_sidebar_open, false)
+}
+
+/// Computes top-left traffic-light avoidance insets taking `hide_activity_bar` into account.
+pub(crate) fn mac_titlebar_insets_for(
+    is_macos: bool,
+    is_fullscreen: bool,
+    left_sidebar_open: bool,
+    hide_activity_bar: bool,
+) -> MacTitlebarInsets {
     if !is_macos || is_fullscreen {
         return MacTitlebarInsets {
             reserve_activity_top: false,
@@ -57,13 +67,19 @@ pub(crate) fn mac_titlebar_insets(
             tabbar_spacer: 0.0,
         };
     }
-    // Activity bar occupies x = 0..ACTIVITY_BAR_WIDTH (42px); traffic lights extend to ~68px,
-    // so the adjacent column (sidebar when open, tabbar when collapsed) clears the remaining inset.
-    let remaining = (MAC_TRAFFIC_LIGHT_INSET - crate::theme::ACTIVITY_BAR_WIDTH).max(0.0);
+    let activity_w = if hide_activity_bar {
+        0.0
+    } else {
+        crate::theme::ACTIVITY_BAR_WIDTH
+    };
+    let remaining = (MAC_TRAFFIC_LIGHT_INSET - activity_w).max(0.0);
     MacTitlebarInsets {
-        reserve_activity_top: true,
-        // Sidebar header already has 8px left padding; add (remaining - 4px) = 34px so title starts at x = 84px.
-        sidebar_header_spacer: (remaining - 4.0).max(0.0),
+        reserve_activity_top: !hide_activity_bar,
+        sidebar_header_spacer: if left_sidebar_open {
+            (remaining - 4.0).max(0.0)
+        } else {
+            0.0
+        },
         tabbar_spacer: if left_sidebar_open { 0.0 } else { remaining },
     }
 }
@@ -133,6 +149,7 @@ impl gpui::Render for TabChip {
             .bg(t.elevated)
             .border_1()
             .border_color(t.border_default)
+            .shadow(t.shadow_popover())
             .text_size(px(12.5))
             .text_color(t.tx)
             .child(self.label.clone())
@@ -249,7 +266,13 @@ pub fn render_tabbar(
     cx: &mut Context<RustdianApp>,
 ) -> impl IntoElement + use<> {
     let t = app.theme;
-    let insets = mac_titlebar_insets(MAC_TITLEBAR, window.is_fullscreen(), app.left_sidebar_open);
+    let m = app.ui_style.metrics();
+    let insets = mac_titlebar_insets_for(
+        MAC_TITLEBAR,
+        window.is_fullscreen(),
+        app.left_sidebar_open,
+        m.hide_activity_bar,
+    );
     let ratio = app.layout.split.as_ref().map(|s| s.ratio);
     let count = if ratio.is_some() { 2 } else { 1 };
     let mut strips = div().flex().flex_row().flex_1().min_w_0().h_full();
@@ -288,9 +311,10 @@ pub fn render_tabbar(
         .flex_none()
         .w_full()
         .h(px(HEADER_HEIGHT))
-        .bg(t.panel)
-        .border_b_1()
-        .border_color(t.border_subtle);
+        .bg(if m.soft_dividers { t.canvas } else { t.panel })
+        .when(!m.soft_dividers, |d| {
+            d.border_b_1().border_color(t.border_subtle)
+        });
 
     if insets.tabbar_spacer > 0.0 {
         row = row.child(
@@ -605,6 +629,7 @@ fn tab_el(
         .tab_drag
         .is_some_and(|d| d.pane == pane && d.from == pos);
 
+    let m = app.ui_style.metrics();
     let mut tab = div()
         .id(ElementId::NamedInteger(
             SharedString::from(format!("tab{pane}")),
@@ -615,11 +640,12 @@ fn tab_el(
         .flex_none()
         .items_center()
         .gap(px(8.0))
-        .h(px(34.0))
+        .h(px(if m.soft_dividers { 28.0 } else { 34.0 }))
+        .when(m.soft_dividers, |d| d.mb(px(3.0)).rounded(px(RADIUS_M)))
+        .when(!m.soft_dividers, |d| d.rounded_t(px(RADIUS_M)))
         .max_w(px(176.0))
         .pl(px(12.0))
         .pr(px(10.0))
-        .rounded_t(px(RADIUS_M))
         .text_size(px(12.5))
         .whitespace_nowrap()
         .cursor_pointer()
@@ -638,21 +664,30 @@ fn tab_el(
     // The active clean tab always shows the x.
     let dirty = app.is_dirty(&note.path, cx);
     if on {
-        tab = tab
-            .bg(t.surface)
-            .border_l_1()
-            .border_r_1()
-            .border_color(t.border_subtle)
-            .font_weight(FontWeight::MEDIUM)
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(2.0))
-                    .bg(t.ac),
-            );
+        if m.soft_dividers {
+            tab = tab
+                .bg(t.control_bg)
+                .border_1()
+                .border_color(t.border_subtle)
+                .shadow(t.shadow_control())
+                .font_weight(FontWeight::MEDIUM);
+        } else {
+            tab = tab
+                .bg(t.surface)
+                .border_l_1()
+                .border_r_1()
+                .border_color(t.border_subtle)
+                .font_weight(FontWeight::MEDIUM)
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(2.0))
+                        .bg(t.ac),
+                );
+        }
     }
     if on || dirty {
         let group = SharedString::from(format!("tab-close-{pane}-{pos}"));
@@ -669,7 +704,7 @@ fn tab_el(
             .justify_center()
             .ml(px(6.0))
             .size(px(16.0))
-            .rounded(px(4.0))
+            .rounded(px(RADIUS_S))
             .hover(|s| s.bg(t.hover))
             .child(
                 div()
@@ -952,7 +987,9 @@ pub fn tab_key(app: &mut RustdianApp, forward: bool, moving: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{mac_titlebar_insets, overflow_hints, reveal_scroll, scroll_by};
+    use super::{
+        mac_titlebar_insets, mac_titlebar_insets_for, overflow_hints, reveal_scroll, scroll_by,
+    };
 
     #[test]
     fn reveal_keeps_the_margin_at_the_left_edge() {
@@ -1038,5 +1075,14 @@ mod tests {
         let collapsed_sidebar = mac_titlebar_insets(true, false, false);
         assert!(collapsed_sidebar.reserve_activity_top);
         assert!(collapsed_sidebar.tabbar_spacer > 0.0);
+
+        let minimal_open = mac_titlebar_insets_for(true, false, true, true);
+        assert!(!minimal_open.reserve_activity_top);
+        assert!(minimal_open.sidebar_header_spacer > open_sidebar.sidebar_header_spacer);
+        assert_eq!(minimal_open.tabbar_spacer, 0.0);
+
+        let minimal_collapsed = mac_titlebar_insets_for(true, false, false, true);
+        assert!(!minimal_collapsed.reserve_activity_top);
+        assert!(minimal_collapsed.tabbar_spacer > collapsed_sidebar.tabbar_spacer);
     }
 }

@@ -38,7 +38,7 @@ editor_font_size = 15.0
 # 代码字号，单位 px，范围 9 到 32。填 0 表示跟随正文字号（正文的 90%）。
 code_font_size = 0.0
 # 行高（相对字号的倍数），范围 1.0 到 2.5。
-line_height = 1.73
+line_height = 1.6
 
 [keys]
 "#;

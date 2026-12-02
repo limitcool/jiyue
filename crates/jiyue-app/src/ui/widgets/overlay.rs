@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use super::controls::{ButtonKind, ListAction, PickIndex, button, icon_button};
-use crate::theme::{ActiveTheme, ICON_GAP, ICON_SIZE, RADIUS_L, RADIUS_S};
+use crate::theme::{ActiveTheme, ICON_GAP, ICON_SIZE, RADIUS_L, RADIUS_M, RADIUS_S, RADIUS_XL};
 use crate::ui::icons::icon;
 
 /// Width of a context menu, in px.
@@ -233,9 +233,9 @@ pub fn modal(
         .px(px(16.0))
         .border_t_1()
         .border_color(t.line_soft)
-        .bg(t.hover)
-        // gpui clips children to the rectangle, so the footer rounds its own bottom corners.
-        .rounded_b(px(RADIUS_L));
+        .bg(t.panel)
+        // gpui clips children to the rectangle, so the footer paints concentric bottom corners.
+        .rounded_b(px(RADIUS_XL - 1.0));
     for button_el in footer {
         footer_row = footer_row.child(button_el);
     }
@@ -245,11 +245,11 @@ pub fn modal(
         .flex_col()
         .w(px(width))
         .max_h(px(560.0))
-        .bg(t.raised)
+        .bg(t.elevated)
         .border_1()
-        .border_color(t.line)
-        .rounded(px(RADIUS_L))
-        .shadow_lg()
+        .border_color(t.border_default)
+        .rounded(px(RADIUS_XL))
+        .shadow(t.shadow_modal())
         .overflow_hidden()
         .font_family(crate::ui::fonts::ui_name())
         .text_size(px(13.0))
@@ -397,7 +397,7 @@ pub fn context_menu(
         } else {
             row = row.cursor_pointer();
             if highlight == Some(i) {
-                row = row.bg(t.active);
+                row = row.bg(t.ac_soft);
             } else {
                 row = row.hover(|s| s.bg(t.hover));
             }
@@ -414,9 +414,9 @@ pub fn context_menu(
         .w(px(MENU_WIDTH))
         .rounded(px(RADIUS_L))
         .border_1()
-        .border_color(t.line)
-        .bg(t.raised)
-        .shadow_lg()
+        .border_color(t.border_default)
+        .bg(t.elevated)
+        .shadow(t.shadow_popover())
         .overflow_hidden()
         .font_family(crate::ui::fonts::ui_name())
         .text_size(px(13.0))
@@ -472,13 +472,13 @@ impl gpui::Render for TooltipView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         div()
-            .px(px(8.0))
-            .py(px(4.0))
-            .rounded(px(RADIUS_S))
-            .bg(t.raised)
+            .px(px(9.0))
+            .py(px(5.0))
+            .rounded(px(RADIUS_M))
+            .bg(t.elevated)
             .border_1()
-            .border_color(t.line)
-            .shadow_md()
+            .border_color(t.border_default)
+            .shadow(t.shadow_popover())
             .font_family(crate::ui::fonts::ui_name())
             .text_size(px(12.0))
             .text_color(t.tx)

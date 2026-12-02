@@ -10,9 +10,10 @@ use gpui::{
 
 use crate::daily::{Date, weekday_name_zh};
 use crate::theme::{ActiveTheme, RADIUS_M};
-use crate::ui::display_family;
 use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{ButtonKind, ButtonSize, button_sized};
+use crate::ui::widgets::overlay;
+use crate::ui::{display_family, folder_key};
 use crate::{AppCommand, RustdianApp, ViewportMode, t};
 
 /// Renders the VSCode-style welcome page.
@@ -81,7 +82,7 @@ pub fn render_welcome_page(
         .min_h_0()
         .h_full()
         .w_full()
-        .bg(t.sheet)
+        .when(!app.ui_style.metrics().floating_sheet, |d| d.bg(t.sheet))
         .overflow_y_scroll()
         .track_scroll(scroll)
         .child(
@@ -241,21 +242,24 @@ fn render_left_column(app: &RustdianApp, t: &ActiveTheme, cx: &mut Context<Rustd
     } else {
         // Collect latest notes (up to 5)
         for (idx, note) in app.vault.notes.iter().enumerate().take(5) {
-            let note_title = if note.title.trim().is_empty() {
-                t!("tab-untitled")
-            } else {
-                note.title.clone()
-            };
+            let (note_title, folder) =
+                recent_row_labels(&note.title, &note.path, &t!("tab-untitled"));
+            let full_path = note.path.clone();
 
-            let row = div()
+            let mut row = div()
+                .id(("welcome-recent-row", idx))
                 .flex()
                 .items_center()
                 .justify_between()
+                .gap(px(12.0))
+                .w_full()
+                .overflow_hidden()
                 .px(px(8.0))
                 .py(px(6.0))
                 .rounded(px(6.0))
                 .cursor_pointer()
                 .hover(|s| s.bg(t.hover))
+                .tooltip(overlay::tooltip(*t, full_path))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
@@ -268,22 +272,38 @@ fn render_left_column(app: &RustdianApp, t: &ActiveTheme, cx: &mut Context<Rustd
                         .flex()
                         .items_center()
                         .gap(px(8.0))
+                        .flex_1()
                         .min_w_0()
+                        .overflow_hidden()
                         .child(icon("file-text", 15.0, t.tx2))
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
                                 .text_size(px(13.0))
                                 .text_color(t.tx)
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(note_title),
                         ),
-                )
-                .child(
+                );
+
+            if !folder.is_empty() {
+                row = row.child(
                     div()
+                        .flex_none()
+                        .max_w(px(140.0))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
                         .text_size(px(11.5))
                         .text_color(t.tx3)
-                        .child(note.path.clone()),
+                        .child(folder),
                 );
+            }
+
             recent_list = recent_list.child(row);
         }
     }
@@ -433,6 +453,15 @@ fn shortcut_item(t: &ActiveTheme, name: &str, chord: &str) -> Div {
         )
 }
 
+fn recent_row_labels(title: &str, path: &str, untitled: &str) -> (String, String) {
+    let display_title = if title.trim().is_empty() {
+        untitled.to_string()
+    } else {
+        title.to_string()
+    };
+    (display_title, folder_key(path))
+}
+
 fn tip_card(t: &ActiveTheme, ic: &str, content: &str) -> Div {
     div()
         .flex()
@@ -452,4 +481,41 @@ fn tip_card(t: &ActiveTheme, ic: &str, content: &str) -> Div {
                 .text_color(t.tx2)
                 .child(SharedString::from(content.to_string())),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recent_row_labels;
+
+    #[test]
+    fn recent_row_labels_single_folder() {
+        let (title, folder) = recent_row_labels(
+            "Android Fragment生命周期解析",
+            "Android/Android Fragment生命周期解析.md",
+            "无标题",
+        );
+        assert_eq!(title, "Android Fragment生命周期解析");
+        assert_eq!(folder, "Android");
+    }
+
+    #[test]
+    fn recent_row_labels_nested_backslash_folder() {
+        let (title, folder) = recent_row_labels("生命周期", "工作\\Android\\生命周期.md", "无标题");
+        assert_eq!(title, "生命周期");
+        assert_eq!(folder, "工作/Android");
+    }
+
+    #[test]
+    fn recent_row_labels_root_note_has_empty_folder() {
+        let (title, folder) = recent_row_labels("README", "README.md", "无标题");
+        assert_eq!(title, "README");
+        assert_eq!(folder, "");
+    }
+
+    #[test]
+    fn recent_row_labels_blank_title_falls_back_to_untitled() {
+        let (title, folder) = recent_row_labels("   ", "notes/a.md", "无标题");
+        assert_eq!(title, "无标题");
+        assert_eq!(folder, "notes");
+    }
 }

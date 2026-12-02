@@ -255,10 +255,10 @@ fn render_qr_grid(t: &crate::theme::ActiveTheme, matrix: &[Vec<bool>]) -> AnyEle
         .justify_center()
         .p(px(12.0))
         .bg(gpui::white())
-        .rounded(px(12.0))
-        .shadow_md()
+        .rounded(px(crate::theme::RADIUS_XL))
+        .shadow(t.shadow_card())
         .border_1()
-        .border_color(t.line)
+        .border_color(t.border_default)
         .children(matrix.iter().map(|row| {
             div().flex().flex_row().children(row.iter().map(|&dark| {
                 div()

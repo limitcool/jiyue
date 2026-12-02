@@ -163,6 +163,10 @@ pub struct RustdianApp {
     /// Re-checks the configuration files when the window is activated again (focus).
     pub activation_sub: Option<gpui::Subscription>,
     pub theme: ActiveTheme,
+    pub ui_style: theme::UiStyle,
+    pub ui_style_onboarding_open: bool,
+    pub zen_mode: bool,
+    pub zen_prev_panels: Option<(bool, bool)>,
     pub vault: Vault,
     /// Settings value (外观/编辑器 toggle). `true` makes the rendered view the default.
     pub live_preview: bool,
@@ -227,6 +231,8 @@ pub struct RustdianApp {
     /// `Context`, so the queue is drained at the next render, which runs them with `cx`.
     /// Use `dispatch_ext` instead when a `Context` is at hand.
     pub pending_ext: Vec<ui::ext::ExtCommand>,
+    /// Deferred debounced persistence for appearance updates triggered from `run_command`.
+    pub pending_font_save: bool,
     /// Back and forward history of the visited notes (see `nav_history`).
     pub nav: ui::nav_history::NavHistory,
     /// `ExtEvent::Started` has been sent (once, at the first render).
@@ -324,6 +330,10 @@ impl RustdianApp {
             settings_watch_live: false,
             activation_sub: None,
             theme: ActiveTheme::from_kind(kind),
+            ui_style: theme::UiStyle::PaperFloat,
+            ui_style_onboarding_open: false,
+            zen_mode: false,
+            zen_prev_panels: None,
             vault,
             live_preview: true,
             view_mode: ViewMode::Live,
@@ -364,6 +374,7 @@ impl RustdianApp {
             open_widgets_demo: false,
             ext: Default::default(),
             pending_ext: Vec::new(),
+            pending_font_save: false,
             nav: ui::nav_history::NavHistory::default(),
             ext_started: false,
             ext_theme_seen: kind,
@@ -377,6 +388,9 @@ impl RustdianApp {
         // The interface preferences of the last run (the theme comes from `--theme` or the saved
         // value, see `parse_args`). Written back by `config_store::sync_ui` when they change.
         let ui = app.configs.ui_prefs_on_disk();
+        app.ui_style = theme::UiStyle::from_name(ui.ui_style_name()).unwrap_or_default();
+        theme::set_current_ui_style(app.ui_style);
+        app.ui_style_onboarding_open = !ui.has_chosen_ui_style() && open.is_none();
         app.live_preview = ui.live_preview;
         app.left_sidebar_open = ui.left_sidebar;
         app.right_sidebar_open = ui.right_sidebar;
@@ -427,7 +441,10 @@ impl RustdianApp {
             Some("widgets") => app.open_widgets_demo = true,
             _ => {}
         }
-        app.overlay_open = app.show_palette || app.settings.open || ui::ext::overlay_open(&app);
+        app.overlay_open = app.show_palette
+            || app.settings.open
+            || app.ui_style_onboarding_open
+            || ui::ext::overlay_open(&app);
         app.last_active_path = app.active_path().map(str::to_string);
         if let Some(path) = app.last_active_path.clone() {
             app.ensure_editor(&path, cx);
@@ -974,7 +991,10 @@ impl RustdianApp {
         }
 
         ui::palette::sync_open(self, cx);
-        let overlay = self.show_palette || self.settings.open || ui::ext::overlay_open(self);
+        let overlay = self.show_palette
+            || self.settings.open
+            || self.ui_style_onboarding_open
+            || ui::ext::overlay_open(self);
         if overlay != self.overlay_open {
             self.overlay_open = overlay;
             self.want_focus = true;
@@ -1023,7 +1043,10 @@ impl RustdianApp {
         if let Some(handle) = ui::files_ui::inline_focus_handle(self, cx) {
             return handle;
         }
-        let overlay = self.show_palette || self.settings.open || ui::ext::overlay_open(self);
+        let overlay = self.show_palette
+            || self.settings.open
+            || self.ui_style_onboarding_open
+            || ui::ext::overlay_open(self);
         if !overlay
             && self.view_mode.is_source()
             && let Some(editor) = self.active_path().and_then(|p| self.editor_for(p))
@@ -1229,7 +1252,14 @@ impl RustdianApp {
             return;
         }
         if key == "escape" {
-            let overlay = self.show_palette || self.settings.open || ui::ext::overlay_open(self);
+            if self.ui_style_onboarding_open {
+                self.run_command(AppCommand::ConfirmStyleOnboarding);
+                return;
+            }
+            let overlay = self.show_palette
+                || self.settings.open
+                || self.ui_style_onboarding_open
+                || ui::ext::overlay_open(self);
             self.show_palette = false;
             if !overlay && self.view_mode.is_source() {
                 self.view_mode = self.view_mode.on_escape();
@@ -1284,6 +1314,16 @@ pub enum AppCommand {
     DailyNext,
     ToggleSidebar,
     ToggleRightPanel,
+    CycleViewMode,
+    ToggleReadMode,
+    ToggleZenMode,
+    SetUiStyle(theme::UiStyle),
+    CycleUiStyle,
+    OpenStyleOnboarding,
+    ConfirmStyleOnboarding,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
     OpenNote(usize),
     /// 后退 / 前进: back and forward in the note history (`nav_history`).
     NavBack,
@@ -1332,6 +1372,9 @@ impl RustdianApp {
             AppCommand::OpenSettings => {
                 self.show_palette = false;
                 self.settings.open = true;
+                self.settings
+                    .scroll
+                    .set_offset(gpui::point(px(0.0), px(0.0)));
             }
             AppCommand::CloseSettings => self.settings.open = false,
             AppCommand::OpenToday => self.open_today(),
@@ -1346,6 +1389,59 @@ impl RustdianApp {
             AppCommand::NavForward => ui::nav_history::go(self, true),
             AppCommand::ToggleSidebar => self.left_sidebar_open = !self.left_sidebar_open,
             AppCommand::ToggleRightPanel => self.right_sidebar_open = !self.right_sidebar_open,
+            AppCommand::CycleViewMode => {
+                let next = self.view_mode.cycle();
+                self.set_view_mode(next);
+            }
+            AppCommand::ToggleReadMode => {
+                let next = if self.view_mode == ViewMode::Read {
+                    ViewMode::from_live_preview(self.live_preview)
+                } else {
+                    ViewMode::Read
+                };
+                self.set_view_mode(next);
+            }
+            AppCommand::ToggleZenMode => {
+                if self.zen_mode {
+                    self.zen_mode = false;
+                    if let Some((left, right)) = self.zen_prev_panels.take() {
+                        self.left_sidebar_open = left;
+                        self.right_sidebar_open = right;
+                    }
+                } else {
+                    self.zen_prev_panels = Some((self.left_sidebar_open, self.right_sidebar_open));
+                    self.zen_mode = true;
+                    self.left_sidebar_open = false;
+                    self.right_sidebar_open = false;
+                }
+                self.want_focus = true;
+            }
+            AppCommand::SetUiStyle(style) => {
+                self.ui_style = style;
+                theme::set_current_ui_style(style);
+            }
+            AppCommand::CycleUiStyle => {
+                let next = self.ui_style.next();
+                self.ui_style = next;
+                theme::set_current_ui_style(next);
+                self.toast(
+                    ui::ext::ToastKind::Info,
+                    crate::t!("toast-ui-style-switched", style = next.localized_name()),
+                );
+            }
+            AppCommand::OpenStyleOnboarding => {
+                self.show_palette = false;
+                self.settings.open = false;
+                self.ui_style_onboarding_open = true;
+            }
+            AppCommand::ConfirmStyleOnboarding => {
+                self.ui_style_onboarding_open = false;
+                config_store::sync_ui(self);
+                self.want_focus = true;
+            }
+            AppCommand::ZoomIn => ui::fonts_ui::zoom_editor_size_sync(self, Some(1.0)),
+            AppCommand::ZoomOut => ui::fonts_ui::zoom_editor_size_sync(self, Some(-1.0)),
+            AppCommand::ZoomReset => ui::fonts_ui::zoom_editor_size_sync(self, None),
             AppCommand::OpenNote(idx) => self.open_note_by_index(idx),
         }
     }
@@ -1399,39 +1495,208 @@ impl RustdianApp {
 impl Render for RustdianApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         theme::set_current_theme(self.theme.kind);
+        theme::set_current_ui_style(self.ui_style);
+        if self.pending_font_save {
+            self.pending_font_save = false;
+            ui::fonts_ui::schedule_save_public(self, cx);
+        }
         self.ensure_settings_watch(cx);
         self.drive_ext(cx);
         self.sync_editors(window, cx);
 
         let t = self.theme;
+        let m = self.ui_style.metrics();
         let this: &RustdianApp = self;
         let welcome = this.is_welcome_view();
 
-        let main_column = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .bg(t.surface)
-            .child(ui::tabbar::render_tabbar(this, window, cx))
-            .when(!welcome, |d| d.child(ui::crumb::render_crumb(this, cx)))
-            .child(
+        let body_slot: gpui::AnyElement = if self.zen_mode {
+            let mut pill_bg = t.raised;
+            pill_bg.a = 0.92;
+            let cur_mode = this.view_mode;
+            let zen_seg = |ic: &'static str, label: String, mode: ViewMode| {
+                let on = cur_mode == mode;
+                let fg = if on { t.ac } else { t.tx3 };
                 div()
                     .flex()
-                    .flex_row()
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .child(this.editor_area(cx))
-                    .when(
-                        this.right_sidebar_open
-                            && !welcome
-                            && this.viewport_mode == ViewportMode::Editor,
-                        |d| d.child(ui::right_panel::render_right_panel(this, cx)),
-                    ),
-            )
-            .child(ui::statusbar::render_statusbar(this, cx));
+                    .items_center()
+                    .gap(px(4.0))
+                    .h(px(22.0))
+                    .px(px(7.0))
+                    .rounded(px(theme::RADIUS_M))
+                    .text_size(px(11.5))
+                    .font_weight(if on {
+                        gpui::FontWeight::MEDIUM
+                    } else {
+                        gpui::FontWeight::NORMAL
+                    })
+                    .text_color(fg)
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(t.control_bg).shadow(t.shadow_control()))
+                    .when(!on, |d| d.hover(|s| s.bg(t.hover).text_color(t.tx2)))
+                    .child(ui::icons::icon(ic, 12.5, fg))
+                    .child(gpui::SharedString::from(label))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.set_view_mode(mode);
+                            cx.notify();
+                        }),
+                    )
+            };
+            let zen_controls = div()
+                .absolute()
+                .top(px(10.0))
+                .right(px(if cfg!(target_os = "macos") {
+                    16.0
+                } else {
+                    152.0
+                }))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .p(px(3.0))
+                .rounded(px(theme::RADIUS_L))
+                .bg(pill_bg)
+                .border_1()
+                .border_color(t.border_default)
+                .shadow(t.shadow_popover())
+                .child(zen_seg(
+                    "code",
+                    crate::t!("mode-short-source"),
+                    ViewMode::Source,
+                ))
+                .child(zen_seg("eye", crate::t!("mode-short-live"), ViewMode::Live))
+                .child(zen_seg(
+                    "book-2",
+                    crate::t!("mode-short-read"),
+                    ViewMode::Read,
+                ))
+                .child(div().w(px(1.0)).h(px(14.0)).bg(t.border_subtle))
+                .child(
+                    div()
+                        .id("zen_exit_btn")
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .rounded(px(theme::RADIUS_M))
+                        .cursor_pointer()
+                        .text_size(px(11.5))
+                        .text_color(t.tx2)
+                        .hover(|s| s.bg(t.hover).text_color(t.tx))
+                        .child(ui::icons::icon("focus-2", 13.0, t.tx2))
+                        .child(gpui::SharedString::from(crate::t!("zen-exit")))
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.run_command(AppCommand::ToggleZenMode);
+                                cx.notify();
+                            }),
+                        ),
+                );
+            let drag_bar = div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(32.0))
+                .window_control_area(gpui::WindowControlArea::Drag)
+                .when(!cfg!(windows), |d| {
+                    d.on_mouse_down(gpui::MouseButton::Left, ui::tabbar::title_click())
+                });
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .bg(t.canvas)
+                .p(px(12.0))
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .rounded(px(theme::RADIUS_L))
+                        .overflow_hidden()
+                        .bg(t.surface)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .shadow(t.shadow_card())
+                        .child(this.editor_area(cx)),
+                )
+                .child(drag_bar)
+                .child(zen_controls)
+                .into_any_element()
+        } else {
+            let sheet_core = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .bg(t.surface)
+                .when(m.floating_sheet, |d| {
+                    d.rounded(px(theme::RADIUS_L))
+                        .overflow_hidden()
+                        .mx(px(6.0))
+                        .mb(px(4.0))
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .shadow(t.shadow_card())
+                })
+                .when(!welcome, |d| d.child(ui::crumb::render_crumb(this, cx)))
+                .child(this.editor_area(cx));
+
+            let main_column = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .bg(if m.floating_sheet {
+                    t.canvas
+                } else {
+                    t.surface
+                })
+                .child(ui::tabbar::render_tabbar(this, window, cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .child(sheet_core)
+                        .when(
+                            this.right_sidebar_open
+                                && !welcome
+                                && this.viewport_mode == ViewportMode::Editor,
+                            |d| d.child(ui::right_panel::render_right_panel(this, cx)),
+                        ),
+                )
+                .child(ui::statusbar::render_statusbar(this, cx));
+
+            div()
+                .flex()
+                .flex_row()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .when(!m.hide_activity_bar, |d| {
+                    d.child(ui::sidebar::render_activity_bar(this, window, cx))
+                })
+                .when(self.left_sidebar_open, |d| {
+                    d.child(ui::sidebar::render_sidebar(this, window, cx))
+                })
+                .child(main_column)
+                .into_any_element()
+        };
 
         div()
             .relative()
@@ -1469,17 +1734,16 @@ impl Render for RustdianApp {
                     cx.notify();
                 }),
             )
-            .child(ui::sidebar::render_activity_bar(this, window, cx))
-            .when(self.left_sidebar_open, |d| {
-                d.child(ui::sidebar::render_sidebar(this, window, cx))
-            })
-            .child(main_column)
+            .child(body_slot)
             // The caption buttons float over the title bar's right end (see `ui/tabbar.rs`).
             .child(ui::tabbar::render_captions(this, window, cx))
             .when(self.show_palette, |d| {
                 d.child(this.render_palette_modal(cx))
             })
             .when(self.settings.open, |d| d.child(this.render_settings(cx)))
+            .when(self.ui_style_onboarding_open, |d| {
+                d.child(ui::style_onboarding::render_onboarding(this, cx))
+            })
             .when(self.keymap_ui.confirm_reset_all, |d| {
                 d.child(ui::keymap_ui::render_confirm(this, cx))
             })
@@ -1746,6 +2010,7 @@ fn open_chooser(cx: &mut App, kind: ThemeKind) {
             appears_transparent: true,
             traffic_light_position: None,
         }),
+        app_id: Some("jiyue".to_string()),
         window_min_size: Some(size(px(640.0), px(480.0))),
         window_decorations: cfg!(target_os = "linux").then_some(gpui::WindowDecorations::Client),
         ..Default::default()
@@ -1816,6 +2081,7 @@ fn main() {
                     traffic_light_position: cfg!(target_os = "macos")
                         .then_some(gpui::point(px(12.0), px(11.0))),
                 }),
+                app_id: Some("jiyue".to_string()),
                 window_min_size: Some(size(px(960.0), px(600.0))),
                 // Linux: the tab strip is the title bar, so the desktop's own bar is turned off.
                 // Windows and macOS keep their defaults (the native frame is kept or hidden by

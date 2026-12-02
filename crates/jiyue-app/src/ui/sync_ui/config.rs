@@ -120,6 +120,7 @@ pub fn debounce_index(secs: u64) -> usize {
 pub struct SyncPreset {
     pub id: &'static str,
     pub label: &'static str,
+    pub icon: &'static str,
     pub backend: Backend,
     pub endpoint: &'static str,
     pub region: &'static str,
@@ -132,6 +133,7 @@ pub const S3_PRESETS: &[SyncPreset] = &[
     SyncPreset {
         id: "r2",
         label: "Cloudflare R2",
+        icon: "bolt",
         backend: Backend::S3,
         endpoint: "https://<account-id>.r2.cloudflarestorage.com",
         region: "auto",
@@ -142,6 +144,7 @@ pub const S3_PRESETS: &[SyncPreset] = &[
     SyncPreset {
         id: "oss",
         label: "阿里云 OSS",
+        icon: "cloud",
         backend: Backend::S3,
         endpoint: "https://oss-cn-hangzhou.aliyuncs.com",
         region: "oss-cn-hangzhou",
@@ -152,6 +155,7 @@ pub const S3_PRESETS: &[SyncPreset] = &[
     SyncPreset {
         id: "cos",
         label: "腾讯云 COS",
+        icon: "cloud",
         backend: Backend::S3,
         endpoint: "https://cos.ap-shanghai.myqcloud.com",
         region: "ap-shanghai",
@@ -162,6 +166,7 @@ pub const S3_PRESETS: &[SyncPreset] = &[
     SyncPreset {
         id: "aws",
         label: "AWS S3",
+        icon: "database",
         backend: Backend::S3,
         endpoint: "https://s3.us-east-1.amazonaws.com",
         region: "us-east-1",
@@ -172,6 +177,7 @@ pub const S3_PRESETS: &[SyncPreset] = &[
     SyncPreset {
         id: "minio",
         label: "MinIO / RustFS",
+        icon: "server",
         backend: Backend::S3,
         endpoint: "http://127.0.0.1:9000",
         region: "us-east-1",
@@ -185,6 +191,7 @@ pub const WEBDAV_PRESETS: &[SyncPreset] = &[
     SyncPreset {
         id: "nutstore",
         label: "坚果云",
+        icon: "cloud",
         backend: Backend::WebDav,
         endpoint: "https://dav.jianguoyun.com/dav",
         region: "",
@@ -195,6 +202,7 @@ pub const WEBDAV_PRESETS: &[SyncPreset] = &[
     SyncPreset {
         id: "nextcloud",
         label: "Nextcloud",
+        icon: "cloud",
         backend: Backend::WebDav,
         endpoint: "https://cloud.example.com/remote.php/dav/files/<user>",
         region: "",
@@ -205,6 +213,7 @@ pub const WEBDAV_PRESETS: &[SyncPreset] = &[
     SyncPreset {
         id: "synology",
         label: "群晖 NAS",
+        icon: "server",
         backend: Backend::WebDav,
         endpoint: "https://nas.example.com:5006",
         region: "",
@@ -730,5 +739,18 @@ mod tests {
         assert_eq!(c.interval, Interval::M5);
         assert_eq!(c.save_debounce_secs, 10);
         assert!(c.s3_path_style);
+    }
+
+    #[test]
+    fn preset_icons_exist_in_assets() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/icons");
+        for preset in S3_PRESETS.iter().chain(WEBDAV_PRESETS.iter()) {
+            assert!(
+                dir.join(format!("{}.svg", preset.icon)).is_file(),
+                "missing preset icon {} for {}",
+                preset.icon,
+                preset.label
+            );
+        }
     }
 }

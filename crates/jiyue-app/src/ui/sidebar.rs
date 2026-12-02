@@ -15,7 +15,8 @@ use super::icons::icon;
 use super::widgets::controls::{IconBtnSize, icon_button_sized};
 use super::widgets::line_input::LineInput;
 use crate::theme::{
-    ACTIVITY_BAR_WIDTH, HEADER_HEIGHT, ICON_GAP, ICON_SIZE, RADIUS_S, ROW_HEIGHT, SIDEBAR_WIDTH,
+    ACTIVITY_BAR_WIDTH, HEADER_HEIGHT, ICON_GAP, ICON_SIZE, RADIUS_M, RADIUS_S, ROW_HEIGHT,
+    SIDEBAR_WIDTH,
 };
 use crate::{AppCommand, RustdianApp, ViewportMode};
 
@@ -40,10 +41,12 @@ pub fn render_activity_bar(
     cx: &mut Context<RustdianApp>,
 ) -> impl IntoElement + use<> {
     let t = app.theme;
-    let insets = super::tabbar::mac_titlebar_insets(
+    let m = app.ui_style.metrics();
+    let insets = super::tabbar::mac_titlebar_insets_for(
         cfg!(target_os = "macos"),
         window.is_fullscreen(),
         app.left_sidebar_open,
+        m.hide_activity_bar,
     );
 
     let rail_tab_btn = |icon_name: &'static str, tab: SidebarTab| {
@@ -60,10 +63,10 @@ pub fn render_activity_bar(
             .justify_center()
             .flex_none()
             .size(px(30.0))
-            .rounded(px(RADIUS_S))
+            .rounded(px(RADIUS_M))
             .cursor_pointer()
             .when(active, |d| {
-                d.bg(t.active).child(
+                d.bg(t.ac_soft).child(
                     div()
                         .absolute()
                         .left_0()
@@ -108,10 +111,10 @@ pub fn render_activity_bar(
         .justify_center()
         .flex_none()
         .size(px(30.0))
-        .rounded(px(RADIUS_S))
+        .rounded(px(RADIUS_M))
         .cursor_pointer()
         .when(graph_on, |d| {
-            d.bg(t.active).child(
+            d.bg(t.ac_soft).child(
                 div()
                     .absolute()
                     .left_0()
@@ -144,7 +147,7 @@ pub fn render_activity_bar(
             .justify_center()
             .flex_none()
             .size(px(30.0))
-            .rounded(px(RADIUS_S))
+            .rounded(px(RADIUS_M))
             .cursor_pointer()
             .hover(|s| s.bg(t.hover))
             .child(icon(icon_name, 16.0, t.tx3))
@@ -156,7 +159,7 @@ pub fn render_activity_bar(
         .items_center()
         .justify_center()
         .size(px(30.0))
-        .rounded(px(RADIUS_S))
+        .rounded(px(RADIUS_M))
         .cursor_pointer()
         .hover(|s| s.bg(t.hover))
         .child(logo_mark())
@@ -229,9 +232,10 @@ pub fn render_activity_bar(
                     .flex_none()
                     .w_full()
                     .h(px(HEADER_HEIGHT))
-                    .bg(t.panel)
-                    .border_b_1()
-                    .border_color(t.border_subtle)
+                    .bg(if m.soft_dividers { t.canvas } else { t.panel })
+                    .when(!m.soft_dividers, |d| {
+                        d.border_b_1().border_color(t.border_subtle)
+                    })
                     .occlude()
                     .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, super::tabbar::title_click()),
@@ -245,8 +249,9 @@ pub fn render_activity_bar(
                     .w_full()
                     .pt(px(8.0))
                     .bg(t.canvas)
-                    .border_r_1()
-                    .border_color(t.border_subtle)
+                    .when(!m.soft_dividers, |d| {
+                        d.border_r_1().border_color(t.border_subtle)
+                    })
                     .child(logo_btn)
                     .child(rail_tabs)
                     .child(rail_actions),
@@ -260,8 +265,9 @@ pub fn render_activity_bar(
             .w(px(ACTIVITY_BAR_WIDTH))
             .h_full()
             .bg(t.canvas)
-            .border_r_1()
-            .border_color(t.border_subtle)
+            .when(!m.soft_dividers, |d| {
+                d.border_r_1().border_color(t.border_subtle)
+            })
             .child(
                 div()
                     .flex()
@@ -277,6 +283,103 @@ pub fn render_activity_bar(
     }
 }
 
+/// Compact horizontal module bar shown inside the sidebar when the activity rail is hidden (`Minimal` style).
+fn minimal_nav_strip(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl IntoElement + use<> {
+    let t = app.theme;
+    let tab_btn = |icon_name: &'static str, tab: SidebarTab| {
+        let on = app.sidebar_tab == tab && app.viewport_mode == ViewportMode::Editor;
+        div()
+            .id(ElementId::Name(SharedString::from(format!(
+                "min_nav_{icon_name}"
+            ))))
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(24.0))
+            .rounded(px(RADIUS_S))
+            .cursor_pointer()
+            .when(on, |d| d.bg(t.ac_soft))
+            .when(!on, |d| d.hover(|s| s.bg(t.hover)))
+            .child(icon(icon_name, 14.0, if on { t.ac } else { t.tx3 }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.viewport_mode = ViewportMode::Editor;
+                    this.sidebar_tab = tab;
+                    crate::config_store::sync_ui(this);
+                    if tab == SidebarTab::Search {
+                        super::search_ui::focus_sidebar_input(this, cx);
+                    }
+                    cx.notify();
+                }),
+            )
+    };
+    let graph_on = app.viewport_mode == ViewportMode::GraphView;
+    let act_btn = |id: &'static str, icon_name: &'static str, active: bool| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(24.0))
+            .rounded(px(RADIUS_S))
+            .cursor_pointer()
+            .when(active, |d| d.bg(t.ac_soft))
+            .when(!active, |d| d.hover(|s| s.bg(t.hover)))
+            .child(icon(icon_name, 14.0, if active { t.ac } else { t.tx3 }))
+    };
+
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .flex_none()
+        .px(px(8.0))
+        .pb(px(6.0))
+        .pt(px(2.0))
+        .gap(px(1.0))
+        .child(tab_btn("folder", SidebarTab::Files))
+        .child(tab_btn("search", SidebarTab::Search))
+        .child(tab_btn("calendar", SidebarTab::Journal))
+        .child(tab_btn("checkbox", SidebarTab::Memos))
+        .child(tab_btn("bookmark", SidebarTab::Bookmarks))
+        .child(
+            act_btn("min_nav_graph", "affiliate", graph_on).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.viewport_mode = if this.viewport_mode == ViewportMode::GraphView {
+                        ViewportMode::Editor
+                    } else {
+                        ViewportMode::GraphView
+                    };
+                    cx.notify();
+                }),
+            ),
+        )
+        .child(act_btn("min_nav_trash", "trash", false).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                files_ui::open_trash_view(this, cx);
+            }),
+        ))
+        .child(act_btn("min_nav_theme", "palette", false).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.run_command(AppCommand::CycleTheme);
+                cx.notify();
+            }),
+        ))
+        .child(
+            act_btn("min_nav_settings", "settings", false).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.run_command(AppCommand::OpenSettings);
+                    cx.notify();
+                }),
+            ),
+        )
+}
+
 /// Renders the modular 236px left sidebar panel.
 pub fn render_sidebar(
     app: &RustdianApp,
@@ -284,11 +387,13 @@ pub fn render_sidebar(
     cx: &mut Context<RustdianApp>,
 ) -> impl IntoElement + use<> {
     let t = app.theme;
+    let m = app.ui_style.metrics();
     let tab = app.sidebar_tab;
-    let insets = super::tabbar::mac_titlebar_insets(
+    let insets = super::tabbar::mac_titlebar_insets_for(
         cfg!(target_os = "macos"),
         window.is_fullscreen(),
         app.left_sidebar_open,
+        m.hide_activity_bar,
     );
 
     let left_title = if tab == SidebarTab::Files {
@@ -397,8 +502,9 @@ pub fn render_sidebar(
         .h(px(HEADER_HEIGHT))
         .px(px(8.0))
         .gap(px(4.0))
-        .border_b_1()
-        .border_color(t.border_subtle);
+        .when(!m.soft_dividers, |d| {
+            d.border_b_1().border_color(t.border_subtle)
+        });
     if insets.sidebar_header_spacer > 0.0 {
         header = header.child(
             div()
@@ -555,14 +661,28 @@ pub fn render_sidebar(
         .flex_col()
         .w(px(SIDEBAR_WIDTH))
         .flex_none()
-        .h_full()
-        .bg(t.panel)
-        .border_r_1()
-        .border_color(t.border_subtle)
+        .when(m.floating_sidebar, |d| {
+            d.m(px(8.0))
+                .mr(px(2.0))
+                .rounded(px(crate::theme::RADIUS_L))
+                .overflow_hidden()
+                .bg(t.panel)
+                .border_1()
+                .border_color(t.border_subtle)
+                .shadow(t.shadow_card())
+        })
+        .when(!m.floating_sidebar, |d| {
+            d.h_full()
+                .bg(if m.soft_dividers { t.canvas } else { t.panel })
+                .when(!m.soft_dividers, |d2| {
+                    d2.border_r_1().border_color(t.border_subtle)
+                })
+        })
         .font_family(crate::ui::fonts::ui_name())
         .text_size(px(13.0))
         .text_color(t.tx2)
         .child(header)
+        .when(m.hide_activity_bar, |d| d.child(minimal_nav_strip(app, cx)))
         .children(super::vaults_ui::missing_banner(app, cx))
         .child(div().flex().flex_col().flex_1().min_h_0().child(body))
 }
@@ -1234,7 +1354,7 @@ fn render_tag_row(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.0))
+            .rounded(px(RADIUS_S))
             .hover(|s| s.bg(t.hover))
             .child(icon(
                 if item.expanded {

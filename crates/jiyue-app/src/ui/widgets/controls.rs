@@ -5,13 +5,14 @@
 //! that carry an index (segment, select option) take `Rc<dyn Fn(&usize, &mut Window, &mut App)>`,
 //! which `cx.listener` builds from a closure over `usize`.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Div, ElementId, FontWeight, IntoElement, MouseButton,
-    MouseDownEvent, SharedString, Transformation, Window, div, percentage, prelude::*, px,
-    relative, svg,
+    Animation, AnimationExt, AnyElement, App, Bounds, Div, ElementId, FontWeight, IntoElement,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, ScrollWheelEvent, SharedString, Stateful,
+    Transformation, Window, canvas, div, percentage, prelude::*, px, relative, svg,
 };
 
 use crate::theme::{
@@ -69,16 +70,11 @@ pub fn button_sized(
     icon_name: Option<&str>,
     on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    let (bg, fg, border, hover) = match kind {
-        ButtonKind::Primary => (t.ac, t.ac_on, t.ac, t.ac_hover),
-        ButtonKind::Secondary => (t.surface, t.tx, t.border_default, t.hover),
-        ButtonKind::Ghost => (
-            gpui::transparent_black().into(),
-            t.tx2,
-            gpui::transparent_black().into(),
-            t.hover,
-        ),
-        ButtonKind::Danger => (t.danger, t.ac_on, t.danger, t.danger),
+    let (fg, border, hover) = match kind {
+        ButtonKind::Primary => (t.ac_on, t.ac, t.ac_hover),
+        ButtonKind::Secondary => (t.tx, t.border_default, t.hover),
+        ButtonKind::Ghost => (t.tx2, gpui::transparent_black().into(), t.hover),
+        ButtonKind::Danger => (t.ac_on, t.danger, t.danger),
     };
 
     let (height, padding_x, font_sz, radius, icon_sz) = match size {
@@ -99,7 +95,6 @@ pub fn button_sized(
         .rounded(px(radius))
         .border_1()
         .border_color(border)
-        .bg(bg)
         .font_family(crate::ui::fonts::ui_name())
         .text_size(px(font_sz))
         .font_weight(FontWeight::MEDIUM)
@@ -111,12 +106,18 @@ pub fn button_sized(
         el = el.child(icon(name, icon_sz, fg));
     }
     el = el.child(SharedString::from(label.to_string()));
-    if matches!(kind, ButtonKind::Primary) {
-        el = el.shadow_sm();
-    }
+    let border_hover = t.border_hover;
+    let ac_hover = t.ac_hover;
+    let tx = t.tx;
     el = match kind {
-        ButtonKind::Primary | ButtonKind::Danger => el.hover(|s| s.opacity(0.9)),
-        _ => el.hover(move |s| s.bg(hover)),
+        ButtonKind::Primary => el.bg(t.ac).hover(move |s| s.bg(ac_hover)),
+        ButtonKind::Secondary => el
+            .bg(t.elevated)
+            .hover(move |s| s.bg(hover).border_color(border_hover)),
+        ButtonKind::Ghost => el
+            .bg(gpui::transparent_black())
+            .hover(move |s| s.bg(hover).text_color(tx)),
+        ButtonKind::Danger => el.bg(t.danger).hover(|s| s.opacity(0.90)),
     };
     el.on_mouse_down(MouseButton::Left, on_click)
 }
@@ -140,7 +141,7 @@ pub fn icon_button_sized(
     on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
     let (box_sz, icon_sz, radius) = match size {
-        IconBtnSize::Medium => (28.0, ICON_SIZE, RADIUS_S),
+        IconBtnSize::Medium => (28.0, ICON_SIZE, RADIUS_M),
         IconBtnSize::Small => (24.0, 14.0, RADIUS_S),
         IconBtnSize::Xs => (20.0, 12.0, RADIUS_S),
     };
@@ -176,7 +177,7 @@ pub fn icon_toggle_button(
     on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
     let (box_sz, icon_sz, radius) = match size {
-        IconBtnSize::Medium => (28.0, ICON_SIZE, RADIUS_S),
+        IconBtnSize::Medium => (28.0, ICON_SIZE, RADIUS_M),
         IconBtnSize::Small => (24.0, 14.0, RADIUS_S),
         IconBtnSize::Xs => (20.0, 12.0, RADIUS_S),
     };
@@ -192,9 +193,9 @@ pub fn icon_toggle_button(
         .on_mouse_down(MouseButton::Left, on_click);
 
     if selected {
-        el.bg(t.active)
+        el.bg(t.ac_soft)
             .border_1()
-            .border_color(t.ac)
+            .border_color(t.ac_line)
             .child(icon(icon_name, icon_sz, t.ac))
     } else {
         el.hover(|s| s.bg(t.hover))
@@ -214,11 +215,11 @@ pub fn choice_chip(
         .flex_none()
         .items_center()
         .justify_center()
-        .h(px(24.0))
+        .h(px(26.0))
         .px(px(10.0))
-        .rounded(px(RADIUS_PILL))
+        .rounded(px(RADIUS_M))
         .border_1()
-        .text_size(px(11.5))
+        .text_size(px(12.0))
         .cursor_pointer()
         .font_family(crate::ui::fonts::ui_name())
         .whitespace_nowrap()
@@ -227,18 +228,17 @@ pub fn choice_chip(
 
     if selected {
         el.bg(t.ac_soft)
-            .border_color(t.ac)
+            .border_color(t.ac_line)
             .text_color(t.ac)
             .font_weight(FontWeight::MEDIUM)
     } else {
-        el.bg(t.surface)
-            .border_color(t.border_subtle)
+        let hover = t.hover;
+        let border_hover = t.border_hover;
+        let tx = t.tx;
+        el.bg(t.elevated)
+            .border_color(t.border_default)
             .text_color(t.tx2)
-            .hover(|s| {
-                s.bg(t.hover)
-                    .border_color(t.border_default)
-                    .text_color(t.tx)
-            })
+            .hover(move |s| s.bg(hover).border_color(border_hover).text_color(tx))
     }
 }
 
@@ -249,6 +249,9 @@ pub fn action_chip(
     label: &str,
     on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
+    let border_hover = t.border_hover;
+    let hover = t.hover;
+    let tx = t.tx;
     let mut el = div()
         .flex()
         .flex_none()
@@ -258,18 +261,14 @@ pub fn action_chip(
         .px(px(8.0))
         .rounded(px(RADIUS_S))
         .border_1()
-        .border_color(t.border_subtle)
+        .border_color(t.border_default)
         .bg(t.elevated)
         .font_family(crate::ui::fonts::ui_name())
         .text_size(px(11.5))
         .text_color(t.tx2)
         .cursor_pointer()
         .whitespace_nowrap()
-        .hover(|s| {
-            s.bg(t.hover)
-                .border_color(t.border_default)
-                .text_color(t.tx)
-        });
+        .hover(move |s| s.bg(hover).border_color(border_hover).text_color(tx));
     if let Some(name) = icon_name {
         el = el.child(icon(name, ICON_XS, t.ac));
     }
@@ -362,27 +361,26 @@ pub fn checkbox_toggle(
         .on_mouse_down(MouseButton::Left, on_click)
 }
 
-/// Pill-shaped switch view element (36x20).
+/// Pill-shaped switch view element (40x22).
 pub fn toggle_view(t: &ActiveTheme, on: bool) -> Div {
-    let knob_left = if on { 18.0 } else { 2.0 };
+    let knob_left = if on { 20.0 } else { 2.0 };
     div()
         .relative()
         .flex_none()
-        .w(px(36.0))
-        .h(px(20.0))
+        .w(px(40.0))
+        .h(px(22.0))
         .rounded(px(RADIUS_PILL))
         .cursor_pointer()
         .bg(if on { t.ac } else { t.active })
-        .border_1()
-        .border_color(if on { t.ac } else { t.line })
         .child(
             div()
                 .absolute()
-                .top(px(1.0))
+                .top(px(2.0))
                 .left(px(knob_left))
-                .size(px(16.0))
+                .size(px(18.0))
                 .rounded_full()
-                .bg(t.raised),
+                .bg(gpui::rgb(0xFFFFFF))
+                .shadow(t.shadow_control()),
         )
 }
 
@@ -406,43 +404,36 @@ pub fn segmented(
     let mut control = div()
         .flex()
         .flex_none()
+        .items_center()
         .h(px(CONTROL_MD))
+        .p(px(2.0))
+        .gap(px(2.0))
         .rounded(px(RADIUS_M))
         .border_1()
-        .border_color(t.border_default)
-        .bg(t.panel)
-        .overflow_hidden()
+        .border_color(t.border_subtle)
+        .bg(t.input_bg)
         .font_family(crate::ui::fonts::ui_name());
     for (i, name) in options.iter().enumerate() {
         let on = i == selected;
         let mut seg = div()
             .flex()
             .items_center()
-            .px(px(12.0))
+            .px(px(11.0))
             .h_full()
+            .rounded(px(RADIUS_S))
             .text_size(px(12.5))
             .cursor_pointer()
-            .text_color(if on { t.tx } else { t.tx2 })
-            .font_weight(if on {
-                FontWeight::MEDIUM
-            } else {
-                FontWeight::NORMAL
-            })
+            .whitespace_nowrap()
             .child(SharedString::from(name.as_ref().to_string()));
-        let inner = (RADIUS_M - 1.0).max(2.0);
-        if i == 0 {
-            seg = seg.rounded_l(px(inner));
-        }
-        if i + 1 == options.len() {
-            seg = seg.rounded_r(px(inner));
-        }
         if on {
-            seg = seg.bg(t.elevated);
+            seg = seg
+                .bg(t.control_bg)
+                .text_color(t.tx)
+                .font_weight(FontWeight::MEDIUM)
+                .shadow(t.shadow_control());
         } else {
-            seg = seg.hover(|s| s.bg(t.hover));
-        }
-        if i > 0 {
-            seg = seg.border_l_1().border_color(t.border_subtle);
+            let tx = t.tx;
+            seg = seg.text_color(t.tx2).hover(move |s| s.text_color(tx));
         }
         let pick = on_select.clone();
         seg = seg.on_mouse_down(MouseButton::Left, move |_, window, cx| pick(&i, window, cx));
@@ -468,7 +459,7 @@ pub fn segmented_full(
         .rounded(px(RADIUS_M))
         .border_1()
         .border_color(t.border_subtle)
-        .bg(t.canvas)
+        .bg(t.input_bg)
         .font_family(crate::ui::fonts::ui_name());
     for (i, name) in options.iter().enumerate() {
         let on = i == selected;
@@ -485,10 +476,10 @@ pub fn segmented_full(
             .child(SharedString::from(name.as_ref().to_string()));
         if on {
             seg = seg
-                .bg(t.elevated)
+                .bg(t.control_bg)
                 .text_color(t.tx)
                 .font_weight(FontWeight::MEDIUM)
-                .shadow_xs();
+                .shadow(t.shadow_control());
         } else {
             seg = seg.text_color(t.tx2).hover(|s| s.text_color(t.tx));
         }
@@ -519,6 +510,7 @@ pub fn select(
     on_pick: PickIndex,
 ) -> Div {
     let current = options.get(selected).copied().unwrap_or("");
+    let border_hover = t.border_hover;
     let mut trigger = div()
         .flex()
         .items_center()
@@ -529,9 +521,16 @@ pub fn select(
         .px(px(10.0))
         .rounded(px(RADIUS_M))
         .border_1()
-        .border_color(if open { t.ac } else { t.border_default })
-        .bg(t.surface)
-        .hover(|s| s.bg(t.hover))
+        .border_color(if open {
+            t.border_focus
+        } else {
+            t.border_default
+        })
+        .bg(if open { t.elevated } else { t.input_bg })
+        .when(!open, |d| {
+            d.hover(move |s| s.bg(t.hover).border_color(border_hover))
+        })
+        .when(open, |d| d.shadow(t.focus_ring(false)))
         .font_family(crate::ui::fonts::ui_name())
         .text_size(px(13.0))
         .text_color(t.tx)
@@ -567,7 +566,7 @@ pub fn select(
             .border_1()
             .border_color(t.border_default)
             .bg(t.elevated)
-            .shadow_lg()
+            .shadow(t.shadow_popover())
             .occlude()
             .font_family(crate::ui::fonts::ui_name())
             .text_size(px(13.0))
@@ -644,32 +643,37 @@ pub fn kbd(t: &ActiveTheme, text: &str) -> Div {
         .items_center()
         .justify_center()
         .px(px(6.0))
-        .h(px(18.0))
+        .h(px(20.0))
         .rounded(px(RADIUS_S))
         .border_1()
-        .border_color(t.line)
-        .bg(t.hover)
-        .text_size(px(11.5))
+        .border_b_2()
+        .border_color(t.border_default)
+        .bg(t.elevated)
+        .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(t.tx2)
         .whitespace_nowrap()
         .child(SharedString::from(text.to_string()))
 }
 
-/// Small status label.
-pub fn badge(t: &ActiveTheme, text: &str, kind: BadgeKind) -> Div {
-    let (fg, bg) = match kind {
+fn badge_palette(t: &ActiveTheme, kind: BadgeKind) -> (gpui::Rgba, gpui::Rgba) {
+    match kind {
         BadgeKind::Neutral => (t.tx2, t.hover),
         BadgeKind::Accent => (t.ac, t.ac_soft),
         BadgeKind::Ok => (t.ok, t.ok_soft),
         BadgeKind::Warn => (t.warn, t.warn_soft),
         BadgeKind::Danger => (t.danger, t.danger_soft),
-    };
+    }
+}
+
+/// Small status label.
+pub fn badge(t: &ActiveTheme, text: &str, kind: BadgeKind) -> Div {
+    let (fg, bg) = badge_palette(t, kind);
     div()
         .flex_none()
-        .px(px(7.0))
-        .py(px(1.0))
-        .rounded(px(RADIUS_PILL))
+        .px(px(6.5))
+        .py(px(1.5))
+        .rounded(px(RADIUS_S))
         .bg(bg)
         .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
@@ -678,16 +682,58 @@ pub fn badge(t: &ActiveTheme, text: &str, kind: BadgeKind) -> Div {
         .child(SharedString::from(text.to_string()))
 }
 
-/// Small caption above a group of rows or a settings card.
-pub fn section_title(t: &ActiveTheme, text: &str) -> Div {
+/// Subtle semantic banner for settings tips, security notices, or passive status callouts.
+pub fn callout_banner(t: &ActiveTheme, icon_name: &str, text: &str, kind: BadgeKind) -> Div {
+    let (fg, bg) = badge_palette(t, kind);
     div()
+        .flex()
+        .items_start()
+        .gap(px(8.0))
+        .px(px(12.0))
+        .py(px(9.0))
+        .rounded(px(RADIUS_M))
+        .border_1()
+        .border_color(t.border_subtle)
+        .bg(bg)
+        .font_family(crate::ui::fonts::ui_name())
+        .child(
+            div()
+                .flex_none()
+                .mt(px(2.0))
+                .child(icon(icon_name, 14.0, fg)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(t.tx2)
+                .child(SharedString::from(text.to_string())),
+        )
+}
+
+/// Small caption above a group of rows or a settings card, with an optional leading icon.
+pub fn section_title_icon(t: &ActiveTheme, icon_name: Option<&str>, text: &str) -> Div {
+    let mut row = div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
         .pt(px(14.0))
         .pb(px(6.0))
         .font_family(crate::ui::fonts::ui_name())
         .text_size(px(12.0))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(t.tx2)
-        .child(SharedString::from(text.to_string()))
+        .text_color(t.tx2);
+    if let Some(name) = icon_name {
+        row = row.child(icon(name, 13.0, t.tx3));
+    }
+    row.child(SharedString::from(text.to_string()))
+}
+
+/// Small caption above a group of rows or a settings card.
+pub fn section_title(t: &ActiveTheme, text: &str) -> Div {
+    section_title_icon(t, None, text)
 }
 
 /// Elevated rounded card container for grouping settings rows on `t.surface`.
@@ -699,8 +745,8 @@ pub fn setting_card(t: &ActiveTheme) -> Div {
         .border_1()
         .border_color(t.border_subtle)
         .bg(t.elevated)
-        .px(px(16.0))
-        .py(px(2.0))
+        .px(px(18.0))
+        .py(px(4.0))
 }
 
 fn form_row_header(
@@ -714,7 +760,7 @@ fn form_row_header(
         .flex_1()
         .flex_col()
         .gap(px(2.0))
-        .min_w_0()
+        .min_w(px(170.0))
         .child(
             div()
                 .text_size(px(13.5))
@@ -725,6 +771,7 @@ fn form_row_header(
         .child(
             div()
                 .text_size(px(12.0))
+                .line_height(px(17.0))
                 .text_color(t.tx3)
                 .child(SharedString::from(description.to_string())),
         );
@@ -735,6 +782,51 @@ fn form_row_header(
         .gap(px(20.0))
         .child(left)
         .child(control)
+}
+
+/// Stacked form block: optional icon + title + description on top, multi-item control row below.
+/// Ideal for chip groups, style pickers, and multi-field blocks without squeezing the title column.
+pub fn form_block(
+    t: &ActiveTheme,
+    title: &str,
+    description: &str,
+    icon_name: Option<&str>,
+    content: impl IntoElement,
+    last: bool,
+) -> Div {
+    let mut header = div().flex().items_center().gap(px(6.0));
+    if let Some(name) = icon_name {
+        header = header.child(icon(name, 14.0, t.tx2));
+    }
+    header = header.child(
+        div()
+            .text_size(px(13.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(t.tx)
+            .child(SharedString::from(title.to_string())),
+    );
+
+    let mut row = div()
+        .flex()
+        .flex_col()
+        .py(px(13.0))
+        .font_family(crate::ui::fonts::ui_name())
+        .child(header);
+    if !description.is_empty() {
+        row = row.child(
+            div()
+                .pt(px(2.0))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(t.tx3)
+                .child(SharedString::from(description.to_string())),
+        );
+    }
+    row = row.child(div().pt(px(8.0)).child(content));
+    if !last {
+        row = row.border_b_1().border_color(t.line_soft);
+    }
+    row
 }
 
 /// Settings row: title and description on the left, `control` on the right, a thin separator
@@ -749,7 +841,7 @@ pub fn form_row(
     let mut row = div()
         .flex()
         .flex_col()
-        .py(px(10.0))
+        .py(px(13.0))
         .font_family(crate::ui::fonts::ui_name())
         .child(form_row_header(t, title, description, control));
     if !last {
@@ -771,7 +863,7 @@ pub fn form_row_with_extra(
     let mut row = div()
         .flex()
         .flex_col()
-        .py(px(10.0))
+        .py(px(13.0))
         .font_family(crate::ui::fonts::ui_name())
         .child(form_row_header(t, title, description, control))
         .child(div().pt(px(8.0)).child(extra));
@@ -785,28 +877,13 @@ pub fn form_row_with_extra(
 pub fn stepper(
     t: &ActiveTheme,
     value_el: impl IntoElement,
+    can_dec: bool,
+    can_inc: bool,
     on_dec: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     on_inc: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    let step_btn = |label: &'static str, border_side: bool| {
-        let b = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .w(px(28.0))
-            .h_full()
-            .cursor_pointer()
-            .text_size(px(14.5))
-            .text_color(t.tx2)
-            .hover(|s| s.bg(t.hover).text_color(t.tx))
-            .child(label);
-        if border_side {
-            b.border_r_1().border_color(t.border_subtle)
-        } else {
-            b.border_l_1().border_color(t.border_subtle)
-        }
-    };
+    let dec = step_btn(t, "−", true, can_dec, on_dec);
+    let inc = step_btn(t, "+", false, can_inc, on_inc);
 
     div()
         .flex()
@@ -819,9 +896,162 @@ pub fn stepper(
         .bg(t.surface)
         .overflow_hidden()
         .font_family(crate::ui::fonts::ui_name())
-        .child(step_btn("−", true).on_mouse_down(MouseButton::Left, on_dec))
+        .child(dec)
         .child(value_el)
-        .child(step_btn("+", false).on_mouse_down(MouseButton::Left, on_inc))
+        .child(inc)
+}
+
+fn step_btn(
+    t: &ActiveTheme,
+    label: &'static str,
+    border_right: bool,
+    enabled: bool,
+    on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    let mut b = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(28.0))
+        .h_full()
+        .text_size(px(14.5))
+        .child(label);
+    b = if border_right {
+        b.border_r_1().border_color(t.border_subtle)
+    } else {
+        b.border_l_1().border_color(t.border_subtle)
+    };
+    if enabled {
+        let hover_bg = t.hover;
+        let hover_tx = t.tx;
+        b.cursor_pointer()
+            .text_color(t.tx2)
+            .hover(move |s| s.bg(hover_bg).text_color(hover_tx))
+            .on_mouse_down(MouseButton::Left, on_click)
+    } else {
+        b.text_color(gpui::Rgba {
+            a: t.tx3.a * 0.4,
+            ..t.tx3
+        })
+    }
+}
+
+fn slider_fraction(x: Pixels, bounds: Option<Bounds<Pixels>>) -> Option<f32> {
+    let b = bounds?;
+    let w = f32::from(b.size.width).max(1.0);
+    Some(((f32::from(x) - f32::from(b.origin.x)) / w).clamp(0.0, 1.0))
+}
+
+/// Interactive horizontal slider with click-to-seek, drag, wheel nudging, and optional default tick.
+#[allow(clippy::too_many_arguments)]
+pub fn slider(
+    id: impl Into<ElementId>,
+    t: &ActiveTheme,
+    width: f32,
+    fraction: f32,
+    default_fraction: Option<f32>,
+    bounds_cell: Rc<Cell<Option<Bounds<Pixels>>>>,
+    on_change: impl Fn(&f32, &mut Window, &mut App) + 'static,
+    on_wheel: impl Fn(&i32, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let f = clamp_fraction(fraction);
+    let on_change = Rc::new(on_change);
+    let on_down = on_change.clone();
+    let on_move = on_change;
+    let down_cell = bounds_cell.clone();
+    let move_cell = bounds_cell.clone();
+    let paint_cell = bounds_cell;
+
+    let mut track = div()
+        .relative()
+        .w_full()
+        .h(px(4.0))
+        .rounded(px(RADIUS_PILL))
+        .bg(t.active);
+
+    if let Some(df) = default_fraction {
+        let df = clamp_fraction(df);
+        track = track.child(
+            div()
+                .absolute()
+                .top(px(-2.0))
+                .left(relative(df))
+                .ml(px(-1.0))
+                .w(px(2.0))
+                .h(px(8.0))
+                .rounded(px(1.0))
+                .bg(gpui::Rgba {
+                    a: t.tx3.a * 0.45,
+                    ..t.tx3
+                }),
+        );
+    }
+
+    track = track
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .w(relative(f))
+                .rounded(px(RADIUS_PILL))
+                .bg(t.ac),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(-5.0))
+                .left(relative(f))
+                .ml(px(-7.0))
+                .size(px(14.0))
+                .rounded_full()
+                .bg(gpui::rgb(0xFFFFFF))
+                .border_2()
+                .border_color(t.ac)
+                .shadow(t.shadow_control()),
+        );
+
+    div()
+        .id(id)
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .w(px(width))
+        .h(px(24.0))
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, move |ev: &MouseDownEvent, window, cx| {
+            if let Some(next) = slider_fraction(ev.position.x, down_cell.get()) {
+                on_down(&next, window, cx);
+            }
+            cx.stop_propagation();
+        })
+        .on_mouse_move(move |ev: &MouseMoveEvent, window, cx| {
+            if ev.pressed_button == Some(MouseButton::Left)
+                && let Some(next) = slider_fraction(ev.position.x, move_cell.get())
+            {
+                on_move(&next, window, cx);
+            }
+        })
+        .on_scroll_wheel(move |ev: &ScrollWheelEvent, window, cx| {
+            let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
+            if dy.abs() > 0.5 {
+                let dir = if dy > 0.0 { 1 } else { -1 };
+                on_wheel(&dir, window, cx);
+            }
+            cx.stop_propagation();
+        })
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, _, _| paint_cell.set(Some(bounds)),
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .child(track)
 }
 
 /// Determinate progress bar, 6px high. `fraction` is clamped to 0..=1.

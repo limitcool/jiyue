@@ -165,12 +165,12 @@ const READ_PARA_GAP: f32 = 12.0;
 /// Minimum gap kept on each side when the window is narrower than the column.
 const GUTTER: f32 = 16.0;
 const FONT_SIZE: f32 = 15.0;
-const LINE_HEIGHT: f32 = 26.0;
+const LINE_HEIGHT: f32 = 24.0;
 /// Font size of fenced and indented code lines (source view only).
 const CODE_FONT_SIZE: f32 = 13.5;
 /// Font size and row height of ATX heading lines, H1 to H6. Taller rows keep the glyphs apart.
 const HEADING_FONT_SIZE: [f32; 6] = [28.0, 22.0, 18.0, 16.0, 15.0, 15.0];
-const HEADING_LINE_HEIGHT: [f32; 6] = [44.0, 36.0, 30.0, 28.0, LINE_HEIGHT, LINE_HEIGHT];
+const HEADING_LINE_HEIGHT: [f32; 6] = [41.0, 33.0, 28.0, 26.0, LINE_HEIGHT, LINE_HEIGHT];
 /// Space above the first line and below the last one (scrollable).
 const PAD_TOP: f32 = 30.0;
 const PAD_BOTTOM: f32 = 80.0;
@@ -400,6 +400,8 @@ struct LineLayout {
     widget: Option<Box<Widget>>,
     /// Inline formulas drawn on this line (see `inline_math_pass`).
     inline: Vec<InlineShot>,
+    /// Leftward hanging punctuation offset for revealed ATX heading `# ` markers.
+    hang_x: f32,
     /// False for a placeholder: a unit outside the built window, whose height is an estimate and
     /// which has no pieces or widget yet (see `prepaint`).
     built: bool,
@@ -467,6 +469,12 @@ struct Widget {
     cells: Vec<CellHit>,
     /// Fill of the panel, when it is not the raised colour (callouts are tinted).
     panel_fill: Option<Rgba>,
+    /// Optional border width override (`None` = default 1px when `panel_fill` is None).
+    panel_border: Option<f32>,
+    /// Optional corner radius override (`None` = `PANEL_RADIUS`).
+    panel_radius: Option<f32>,
+    /// Render the copy button as a borderless pill in soft UI styles.
+    button_borderless: bool,
     /// Icons `(x, y, w, h)` with their name in `assets/icons` (`None`: a coloured dot), and colour.
     icons: Vec<Icon>,
     /// A foldable callout: its title row and fold key (for clicks).
@@ -541,7 +549,9 @@ impl LineLayout {
         }
         let disp = match self.wrapped.as_ref() {
             Some(wrapped) => {
-                match wrapped.closest_index_for_position(point(px(x), px(y)), px(self.line_h)) {
+                match wrapped
+                    .closest_index_for_position(point(px(x + self.hang_x), px(y)), px(self.line_h))
+                {
                     Ok(i) | Err(i) => i,
                 }
             }
@@ -558,7 +568,7 @@ impl LineLayout {
         }
         let wrapped = self.wrapped.as_ref()?;
         let disp = wrapped
-            .index_for_position(point(px(x), px(y)), px(self.line_h))
+            .index_for_position(point(px(x + self.hang_x), px(y)), px(self.line_h))
             .ok()?;
         Some(map::to_source(&self.pieces, disp, self.start + self.len))
     }
@@ -743,12 +753,12 @@ impl Layout {
             return (0.0, 0.0);
         };
         let Some(wrapped) = line.wrapped.as_ref() else {
-            return (0.0, line.top);
+            return (-line.hang_x, line.top);
         };
         let disp = map::to_display(&line.pieces, index);
         match wrapped.position_for_index(disp, px(line.line_h)) {
-            Some(p) => (f32::from(p.x), line.top + f32::from(p.y)),
-            None => (0.0, line.top),
+            Some(p) => (f32::from(p.x) - line.hang_x, line.top + f32::from(p.y)),
+            None => (-line.hang_x, line.top),
         }
     }
 
@@ -785,7 +795,7 @@ impl Layout {
             let row_a = row_of(ay - line.top, line.line_h);
             let row_b = row_of(by - line.top, line.line_h);
             for row in row_a..=row_b {
-                let x0 = if row == row_a { ax } else { 0.0 };
+                let x0 = if row == row_a { ax } else { -line.hang_x };
                 let mut x1 = if row == row_b { bx } else { self.wrap_width };
                 if newline && row == row_b {
                     x1 += NEWLINE_MARK_WIDTH;
@@ -998,7 +1008,7 @@ fn line_key(
     h.finish()
 }
 
-/// Hash of the colours and the theme kind (fonts differ between the paper and ink themes).
+/// Hash of the colours, theme kind and active UI style.
 fn theme_salt(t: &ActiveTheme) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1008,6 +1018,7 @@ fn theme_salt(t: &ActiveTheme) -> u64 {
         [c.r, c.g, c.b, c.a].map(f32::to_bits).hash(&mut h);
     }
     std::mem::discriminant(&t.kind).hash(&mut h);
+    (crate::theme::current_ui_style() as u8).hash(&mut h);
     h.finish()
 }
 
@@ -1050,6 +1061,7 @@ struct FrameKey {
     live: bool,
     read_only: bool,
     wrap_w: u32,
+    col_left_bits: u32,
     view_h_bits: u32,
     bounds_x_bits: u32,
     bounds_y_bits: u32,
@@ -1104,6 +1116,8 @@ struct LineCtx<'a> {
     folds: &'a HashMap<u64, bool>,
     /// Column width (f32 bits) and the vault generation the widgets are checked against.
     wrap_bits: u32,
+    col_left: f32,
+    hanging_hash: bool,
     vault_gen: Option<u64>,
 }
 
@@ -1157,6 +1171,7 @@ fn build_unit(
                     pieces: Vec::new(),
                     widget: Some(Box::new(w)),
                     inline: Vec::new(),
+                    hang_x: 0.0,
                     built: true,
                 };
             }
@@ -1242,6 +1257,22 @@ fn style_signatures(styles: Option<&Vec<Vec<Segment>>>, split: &[(usize, usize)]
         .collect()
 }
 
+/// Byte length of the leading ATX heading marker prefix (`# ` .. `###### `) in display text.
+fn hanging_hash_prefix_len(disp: &str) -> usize {
+    let bytes = disp.as_bytes();
+    let hashes = bytes.iter().take_while(|&&b| b == b'#').count();
+    if (1..=6).contains(&hashes) && bytes.get(hashes) == Some(&b' ') {
+        hashes + 1
+    } else {
+        0
+    }
+}
+
+/// Clamps leftward hanging punctuation offset so it never overflows the available left margin.
+fn clamp_hang_x(raw_width: f32, col_left: f32) -> f32 {
+    raw_width.max(0.0).min((col_left - 8.0).max(0.0))
+}
+
 /// Builds one logical line: its pieces (what is shown) and its shaped text. The shaped text comes
 /// from `cache` when the same display text was shaped before. `top` is set by the caller.
 fn build_line(
@@ -1284,6 +1315,16 @@ fn build_line(
         line_h
     };
     let disp = map::display_text(&pieces, ctx.text);
+    let prefix_len = if ctx.hanging_hash
+        && let Some(first_piece) = pieces.first()
+        && first_piece.replace.is_none()
+        && first_piece.style.heading > 0
+        && first_piece.style.has(SpanStyle::MARKER)
+    {
+        hanging_hash_prefix_len(&disp)
+    } else {
+        0
+    };
     let (rows, wrapped) = if disp.is_empty() {
         (1, None)
     } else {
@@ -1308,6 +1349,14 @@ fn build_line(
             }
         }
     };
+    let hang_x = if prefix_len > 0
+        && let Some(wl) = wrapped.as_ref()
+        && let Some(pos) = wl.position_for_index(prefix_len, px(line_h))
+    {
+        clamp_hang_x(f32::from(pos.x), ctx.col_left)
+    } else {
+        0.0
+    };
     LineLayout {
         start,
         len,
@@ -1318,6 +1367,7 @@ fn build_line(
         pieces,
         widget: None,
         inline,
+        hang_x,
         built: true,
     }
 }
@@ -1485,6 +1535,7 @@ fn placeholder(start: usize, len: usize, rows: usize, line_h: f32) -> LineLayout
         pieces: Vec::new(),
         widget: None,
         inline: Vec::new(),
+        hang_x: 0.0,
         built: false,
     }
 }
@@ -1606,6 +1657,7 @@ fn build_widget(
         pieces: Vec::new(),
         widget: Some(Box::new(widget)),
         inline: Vec::new(),
+        hang_x: 0.0,
         built: true,
     }
 }
@@ -1669,10 +1721,14 @@ fn code_widget(window: &Window, ctx: &LineCtx, start: usize, block: &str) -> (f3
     if let Some(wl) = shape_one(window, "复制", &copy, 12.0, None) {
         texts.push(plain_text(bx + 12.0, by + 4.0, wl, 16.0));
     }
+    let borderless = crate::theme::current_ui_style().metrics().borderless_blocks;
     (
         panel_h + CODE_GAP,
         Widget {
             panel: Some((0.0, 0.0, ctx.wrap_w, panel_h)),
+            panel_border: borderless.then_some(0.0),
+            panel_radius: borderless.then_some(10.0),
+            button_borderless: borderless,
             texts,
             button: Some(((bx, by, bw, bh), body_src)),
             ..Widget::default()
@@ -1756,24 +1812,36 @@ fn table_widget(window: &Window, ctx: &LineCtx, start: usize, len: usize) -> (f3
         rows_out.push((max_rows, wrapped));
     }
 
+    let borderless = crate::theme::current_ui_style().metrics().borderless_blocks;
+    let pad_y = if borderless {
+        TABLE_PAD_Y + 2.5
+    } else {
+        TABLE_PAD_Y
+    };
     let mut texts: Vec<WidgetText> = Vec::new();
     let mut fills: Vec<((f32, f32, f32, f32), Rgba)> = Vec::new();
     let mut cells: Vec<CellHit> = Vec::new();
     let mut y = 0.0f32;
     for (r, (max_rows, wrapped)) in rows_out.into_iter().enumerate() {
-        let row_h = max_rows as f32 * TABLE_LINE_H * fonts::current_metrics().k + 2.0 * TABLE_PAD_Y;
+        let row_h = max_rows as f32 * TABLE_LINE_H * fonts::current_metrics().k + 2.0 * pad_y;
         if r == 0 {
-            fills.push(((0.0, 0.0, total_w, row_h), t.hover));
+            fills.push((
+                (0.0, 0.0, total_w, row_h),
+                if borderless { t.raised } else { t.hover },
+            ));
         } else {
-            fills.push(((0.0, y, total_w, 1.0), t.line));
+            fills.push((
+                (0.0, y, total_w, 1.0),
+                if borderless { t.border_subtle } else { t.line },
+            ));
         }
         let mut x = 0.0f32;
         for (c, line) in wrapped.into_iter().enumerate() {
             let cw = widths[c];
-            if c > 0 {
+            if c > 0 && !borderless {
                 fills.push(((x, y, 1.0, row_h), t.line));
             }
-            let (tx, ty) = (x + TABLE_PAD_X, y + TABLE_PAD_Y);
+            let (tx, ty) = (x + TABLE_PAD_X, y + pad_y);
             let inner = (cw - 2.0 * TABLE_PAD_X).max(1.0);
             let (align, align_w) = match table::align_of(&grid, c) {
                 table::Align::Left => (TextAlign::Left, None),
@@ -1806,6 +1874,9 @@ fn table_widget(window: &Window, ctx: &LineCtx, start: usize, len: usize) -> (f3
         y + CODE_GAP,
         Widget {
             panel: Some((0.0, 0.0, total_w, y)),
+            panel_fill: borderless.then_some(Rgba { a: 0.0, ..t.sheet }),
+            panel_border: borderless.then_some(0.0),
+            panel_radius: borderless.then_some(10.0),
             fills,
             texts,
             cells,
@@ -1893,9 +1964,15 @@ fn callout_widget(
             t.tx3,
         ));
     }
+    let borderless = crate::theme::current_ui_style().metrics().borderless_blocks;
+    let pad_y = if borderless {
+        CALLOUT_PAD_Y + 3.0
+    } else {
+        CALLOUT_PAD_Y
+    };
     let mut y = CALLOUT_TITLE_H;
     if open {
-        y += CALLOUT_PAD_Y;
+        y += pad_y;
         let inner = (ctx.wrap_w - CALLOUT_TEXT_X - 12.0).max(1.0);
         for line in &c.body {
             let pieces = callout::body_pieces(ctx.text, line.clone());
@@ -1925,13 +2002,14 @@ fn callout_widget(
                 None => y += CALLOUT_BODY_LH * fonts::current_metrics().k,
             }
         }
-        y += CALLOUT_PAD_Y;
+        y += pad_y;
     }
     (
         y + CODE_GAP,
         Widget {
             panel: Some((0.0, 0.0, ctx.wrap_w, y)),
             panel_fill: Some(tint),
+            panel_radius: borderless.then_some(10.0),
             fills: vec![((0.0, 0.0, CALLOUT_BAR_W, y), tone)],
             texts,
             icons,
@@ -3592,6 +3670,9 @@ impl TextEditor {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if crate::ui::keymap::primary_held(&ev.modifiers) {
+            return;
+        }
         let delta = ev.delta.pixel_delta(px(fonts::current_metrics().line));
         self.scroll_y = (self.scroll_y - f32::from(delta.y)).max(0.0);
         self.hover_wikilink = None;
@@ -3752,6 +3833,12 @@ impl Element for TextElement {
         let wrap_w = (view_w - 2.0 * GUTTER).min(column).max(1.0);
         let wrap_bits = wrap_w.to_bits();
         let col_left = ((view_w - wrap_w) / 2.0).max(0.0);
+        let col_left_bits = col_left.to_bits();
+        let hanging_hash = live
+            && !read_only
+            && crate::theme::current_ui_style()
+                .metrics()
+                .hanging_heading_hash;
 
         // Shape every logical line at the wrap width, with its style runs. Headings and code
         // lines get their own font size and row height.
@@ -3772,6 +3859,7 @@ impl Element for TextElement {
                     && k.live == live
                     && k.read_only == read_only
                     && k.wrap_w == wrap_bits
+                    && k.col_left_bits == col_left_bits
                     && k.view_h_bits == view_h_bits
                     && k.bounds_x_bits == bounds_x_bits
                     && k.bounds_y_bits == bounds_y_bits
@@ -3899,6 +3987,7 @@ impl Element for TextElement {
                     let same_view = k.live == live
                         && k.read_only == read_only
                         && k.wrap_w == wrap_bits
+                        && k.col_left_bits == col_left_bits
                         && k.theme == theme_key
                         && k.notes == notes
                         && k.revealed.len() == revealed.len()
@@ -3960,6 +4049,8 @@ impl Element for TextElement {
                     callout_keys: &callout_keys,
                     folds: &folds,
                     wrap_bits,
+                    col_left,
+                    hanging_hash,
                     vault_gen,
                 };
                 phase!("ctx");
@@ -4204,6 +4295,7 @@ impl Element for TextElement {
                     live,
                     read_only,
                     wrap_w: wrap_bits,
+                    col_left_bits,
                     view_h_bits,
                     bounds_x_bits,
                     bounds_y_bits,
@@ -4259,13 +4351,13 @@ impl Element for TextElement {
                 if let Some((x, y, pw, ph)) = w.panel {
                     let bounds =
                         Bounds::new(point(px(ox + x), px(row_top + y)), size(px(pw), px(ph)));
-                    let (panel_bg, panel_edge) = match w.panel_fill {
-                        Some(tint) => (tint, 0.0),
-                        None => (theme.raised, 1.0),
-                    };
+                    let default_edge = if w.panel_fill.is_some() { 0.0 } else { 1.0 };
+                    let panel_bg = w.panel_fill.unwrap_or(theme.raised);
+                    let panel_edge = w.panel_border.unwrap_or(default_edge);
+                    let panel_radius = w.panel_radius.unwrap_or(PANEL_RADIUS);
                     decos.push(quad(
                         bounds,
-                        Corners::all(px(PANEL_RADIUS)),
+                        Corners::all(px(panel_radius)),
                         panel_bg,
                         Edges::all(px(panel_edge)),
                         theme.line,
@@ -4310,11 +4402,16 @@ impl Element for TextElement {
                 if let Some(((x, y, bw, bh), _)) = &w.button {
                     let bounds =
                         Bounds::new(point(px(ox + x), px(row_top + y)), size(px(*bw), px(*bh)));
+                    let (btn_bg, btn_edge, btn_radius) = if w.button_borderless {
+                        (theme.hover, 0.0, 6.0)
+                    } else {
+                        (theme.sheet, 1.0, 4.0)
+                    };
                     decos.push(quad(
                         bounds,
-                        Corners::all(px(4.0)),
-                        theme.sheet,
-                        Edges::all(px(1.0)),
+                        Corners::all(px(btn_radius)),
+                        btn_bg,
+                        Edges::all(px(btn_edge)),
                         theme.line,
                         BorderStyle::default(),
                     ));
@@ -4468,7 +4565,7 @@ impl Element for TextElement {
                 let region = frame_key.fold_regions[ridx];
                 let is_folded = section_folds.contains(&region.header_line);
                 let icon_size = 13.0;
-                let fx = -16.0;
+                let fx = -16.0 - line.hang_x;
                 let fy = line.top + (line.line_h - icon_size) / 2.0;
                 let chevron = if is_folded {
                     "icons/chevron-right.svg"
@@ -4631,7 +4728,7 @@ impl Element for TextElement {
             }
             if let Some(wrapped) = l.wrapped.clone() {
                 visible.push((
-                    point(px(ox), px(y)),
+                    point(px(ox - l.hang_x), px(y)),
                     wrapped,
                     l.line_h,
                     TextAlign::Left,
@@ -4910,7 +5007,6 @@ impl Render for TextEditor {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(self.theme.sheet)
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
             .cursor(if self.hand {
@@ -5160,11 +5256,11 @@ mod tests {
 
     #[test]
     fn vertical_row_centres() {
-        // Row 1 top is 26, so its centre is 39; down one row gives row 2 centre 65.
-        assert_eq!(row_centre_y(26.0, 1), 65.0);
-        assert_eq!(row_centre_y(26.0, -1), 13.0);
+        // Row 1 top is 24, so its centre is 36; down one row gives row 2 centre 60.
+        assert_eq!(row_centre_y(24.0, 1), 60.0);
+        assert_eq!(row_centre_y(24.0, -1), 12.0);
         assert_eq!(row_of(0.0, LINE_HEIGHT), 0);
-        assert_eq!(row_of(52.0, LINE_HEIGHT), 2);
+        assert_eq!(row_of(48.0, LINE_HEIGHT), 2);
         assert_eq!(row_of(40.0, 44.0), 1);
     }
 
@@ -5216,6 +5312,7 @@ mod tests {
             pieces: Vec::new(),
             widget: None,
             inline: Vec::new(),
+            hang_x: 0.0,
             built: true,
         }
     }
@@ -5252,6 +5349,7 @@ mod tests {
             pieces: Vec::new(),
             widget: None,
             inline: Vec::new(),
+            hang_x: 0.0,
             built: true,
         }
     }
@@ -5422,15 +5520,15 @@ ef";
     #[test]
     fn vertical_steps_cross_rows_of_different_heights() {
         let l = mixed_layout();
-        // Plain row centre 13, H2 centre 26 + 18 = 44, the two-row line starts at 62 with its
-        // rows centred at 75 and 101.
-        assert_eq!(l.adjacent_row_centre(13.0, 1), Some(44.0));
-        assert_eq!(l.adjacent_row_centre(44.0, 1), Some(75.0));
-        assert_eq!(l.adjacent_row_centre(75.0, 1), Some(101.0));
-        assert_eq!(l.adjacent_row_centre(101.0, 1), None);
-        assert_eq!(l.adjacent_row_centre(75.0, -1), Some(44.0));
-        assert_eq!(l.adjacent_row_centre(44.0, -1), Some(13.0));
-        assert_eq!(l.adjacent_row_centre(13.0, -1), None);
+        // Plain row (height 24) centre 12, H2 (26..62) centre 44, the two-row line starts at 62
+        // with its 24px rows centred at 74 and 98.
+        assert_eq!(l.adjacent_row_centre(12.0, 1), Some(44.0));
+        assert_eq!(l.adjacent_row_centre(44.0, 1), Some(74.0));
+        assert_eq!(l.adjacent_row_centre(74.0, 1), Some(98.0));
+        assert_eq!(l.adjacent_row_centre(98.0, 1), None);
+        assert_eq!(l.adjacent_row_centre(74.0, -1), Some(44.0));
+        assert_eq!(l.adjacent_row_centre(44.0, -1), Some(12.0));
+        assert_eq!(l.adjacent_row_centre(12.0, -1), None);
     }
 
     #[test]
@@ -5450,10 +5548,10 @@ ef";
         use md_style::SpanStyle as S;
         let seg = |style: S| Segment { range: 0..1, style };
         assert_eq!(line_metrics(&[]), (FONT_SIZE, LINE_HEIGHT));
-        assert_eq!(line_metrics(&[seg(S::heading(1))]), (28.0, 44.0));
-        assert_eq!(line_metrics(&[seg(S::heading(2))]), (22.0, 36.0));
-        assert_eq!(line_metrics(&[seg(S::heading(3))]), (18.0, 30.0));
-        assert_eq!(line_metrics(&[seg(S::heading(4))]), (16.0, 28.0));
+        assert_eq!(line_metrics(&[seg(S::heading(1))]), (28.0, 41.0));
+        assert_eq!(line_metrics(&[seg(S::heading(2))]), (22.0, 33.0));
+        assert_eq!(line_metrics(&[seg(S::heading(3))]), (18.0, 28.0));
+        assert_eq!(line_metrics(&[seg(S::heading(4))]), (16.0, 26.0));
         assert_eq!(line_metrics(&[seg(S::heading(6))]), (15.0, LINE_HEIGHT));
         assert_eq!(
             line_metrics(&[seg(S::of(S::CODE_BLOCK))]),
@@ -5609,5 +5707,28 @@ ef";
         assert!(link_span_at(&spans, t.find("Note").unwrap()));
         assert!(!link_span_at(&spans, t.find("see").unwrap()));
         assert!(!link_span_at(&spans, t.find("end").unwrap()));
+    }
+
+    #[test]
+    fn hanging_hash_prefix_and_clamp_behave_safely() {
+        assert_eq!(hanging_hash_prefix_len("# Title"), 2);
+        assert_eq!(hanging_hash_prefix_len("### Subheading"), 4);
+        assert_eq!(hanging_hash_prefix_len("###### H6"), 7);
+        assert_eq!(hanging_hash_prefix_len("####### NotHeading"), 0);
+        assert_eq!(hanging_hash_prefix_len("#NoSpace"), 0);
+        assert_eq!(hanging_hash_prefix_len("Plain text"), 0);
+
+        assert_eq!(clamp_hang_x(28.0, 120.0), 28.0);
+        assert_eq!(clamp_hang_x(28.0, 20.0), 12.0);
+        assert_eq!(clamp_hang_x(28.0, 6.0), 0.0);
+
+        let mut line = bare_line(0, 8, 0.0, 1, 36.0);
+        line.hang_x = 22.0;
+        let layout = Layout {
+            lines: vec![line],
+            ..Layout::default()
+        };
+        assert_eq!(layout.point_for_index(0), (-22.0, 0.0));
+        assert_eq!(layout.index_at(-22.0, 10.0, 8), 0);
     }
 }

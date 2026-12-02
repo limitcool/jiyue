@@ -4,7 +4,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, IntoElement, SharedString, div, prelude::*, px,
+    AnyElement, App, Context, Entity, FontWeight, IntoElement, MouseButton, SharedString, div,
+    prelude::*, px,
 };
 use jiyue_sync::store::ConnectionReport;
 
@@ -17,11 +18,13 @@ use super::service;
 use super::{Confirm, new_vault_id};
 use crate::RustdianApp;
 use crate::jobs::spawn_blocking;
-use crate::theme::ActiveTheme;
+use crate::theme::{ActiveTheme, RADIUS_M};
+use crate::ui::icons::icon;
 use crate::ui::text_input::TextEditor;
 use crate::ui::widgets::line_input::LineInput;
 use crate::ui::widgets::{
-    BadgeKind, ButtonKind, badge, button, form_row, section_title, segmented, setting_card, toggle,
+    BadgeKind, ButtonKind, badge, button, callout_banner, form_block, form_row, section_title_icon,
+    segmented, setting_card, toggle,
 };
 
 /// Entities of the form, created once in `init`. Cheap to clone.
@@ -397,57 +400,84 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     }
 
     let presets: &[SyncPreset] = if s3 { S3_PRESETS } else { WEBDAV_PRESETS };
-    let preset_row = div()
-        .flex()
-        .flex_wrap()
-        .gap(px(6.0))
-        .children(presets.iter().map(|preset| {
-            let preset = *preset;
-            button(
-                &t,
-                preset.label,
-                ButtonKind::Secondary,
-                None,
-                cx.listener(move |this, _, _, cx| {
-                    if let Some((mut cfg, _)) = read_form(this, cx) {
-                        cfg.apply_preset(&preset);
-                        this.ext.sync.draft = cfg;
-                        this.ext.sync.preset_hint = Some(preset.hint.to_owned());
-                        fill_inputs(this, cx);
-                        cx.notify();
-                    }
-                }),
-            )
-        }));
+    let preset_row =
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(8.0))
+            .mt(px(10.0))
+            .children(presets.iter().map(|preset| {
+                let preset = *preset;
+                let active = s.preset_hint.as_deref() == Some(preset.hint);
+                let fg = if active { t.ac } else { t.tx2 };
+                let ic_col = if active { t.ac } else { t.tx3 };
+                div()
+                    .id(SharedString::from(format!("sync_preset_{}", preset.id)))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .h(px(30.0))
+                    .px(px(10.0))
+                    .rounded(px(RADIUS_M))
+                    .border_1()
+                    .border_color(if active { t.ac } else { t.border_subtle })
+                    .bg(if active { t.ac_soft } else { t.elevated })
+                    .text_size(px(12.5))
+                    .font_weight(if active {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(fg)
+                    .cursor_pointer()
+                    .when(!active, |d| {
+                        d.hover(|h| {
+                            h.bg(t.hover)
+                                .border_color(t.border_default)
+                                .text_color(t.tx)
+                        })
+                    })
+                    .child(icon(preset.icon, 14.0, ic_col))
+                    .child(SharedString::from(preset.label))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            if let Some((mut cfg, _)) = read_form(this, cx) {
+                                cfg.apply_preset(&preset);
+                                this.ext.sync.draft = cfg;
+                                this.ext.sync.preset_hint = Some(preset.hint.to_owned());
+                                fill_inputs(this, cx);
+                                cx.notify();
+                            }
+                        }),
+                    )
+            }));
 
-    body = body.child(section_title(&t, &crate::t!("sync-connection")).pt(px(4.0)));
+    let mut preset_content = div().flex().flex_col().gap(px(8.0)).child(preset_row);
+    if let Some(hint) = s.preset_hint.as_deref() {
+        preset_content =
+            preset_content.child(callout_banner(&t, "info-circle", hint, BadgeKind::Accent));
+    }
+    let presets_block = form_block(
+        &t,
+        &crate::t!("sync-presets"),
+        &crate::t!("sync-presets-desc"),
+        Some("sparkles"),
+        preset_content,
+        false,
+    );
+
+    body = body
+        .child(section_title_icon(&t, Some("cloud"), &crate::t!("sync-connection")).pt(px(4.0)));
     let mut conn_card = setting_card(&t)
         .child(form_row(
             &t,
             &crate::t!("sync-backend"),
-            "选择云端对象存储 S3 或 WebDAV 协议",
+            &crate::t!("sync-backend-desc"),
             backend,
             false,
         ))
-        .child(form_row(
-            &t,
-            &crate::t!("sync-presets"),
-            &crate::t!("sync-presets-desc"),
-            preset_row,
-            false,
-        ));
-    if let Some(hint) = s.preset_hint.as_deref() {
-        conn_card = conn_card.child(
-            div()
-                .py(px(6.0))
-                .px(px(2.0))
-                .border_b_1()
-                .border_color(t.line_soft)
-                .text_size(px(12.0))
-                .text_color(t.tx2)
-                .child(SharedString::from(hint.to_owned())),
-        );
-    }
+        .child(presets_block);
     if s3 {
         conn_card = conn_card
             .child(form_row(
@@ -549,7 +579,11 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     }
     body = body.child(conn_card);
 
-    body = body.child(section_title(&t, &crate::t!("sync-e2ee-section")));
+    body = body.child(section_title_icon(
+        &t,
+        Some("shield"),
+        &crate::t!("sync-e2ee-section"),
+    ));
     let mut e2ee_card = setting_card(&t).child(form_row(
         &t,
         &crate::t!("sync-e2ee-enable"),
@@ -580,17 +614,20 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
                 ),
                 false,
             ))
-            .child(
-                div()
-                    .py(px(8.0))
-                    .text_size(px(12.0))
-                    .text_color(t.warn)
-                    .child(SharedString::from(crate::t!("sync-e2ee-warning"))),
-            );
+            .child(div().py(px(8.0)).child(callout_banner(
+                &t,
+                "alert-triangle",
+                &crate::t!("sync-e2ee-warning"),
+                BadgeKind::Warn,
+            )));
     }
     body = body.child(e2ee_card);
 
-    body = body.child(section_title(&t, &crate::t!("sync-auto-sync-section")));
+    body = body.child(section_title_icon(
+        &t,
+        Some("refresh"),
+        &crate::t!("sync-auto-sync-section"),
+    ));
     let auto_card = setting_card(&t)
         .child(form_row(
             &t,
@@ -702,7 +739,11 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         ));
     body = body.child(auto_card);
 
-    body = body.child(section_title(&t, &crate::t!("sync-ignore-rules")));
+    body = body.child(section_title_icon(
+        &t,
+        Some("sliders"),
+        &crate::t!("sync-ignore-rules"),
+    ));
     body = body.child(
         setting_card(&t)
             .py(px(12.0))
@@ -734,69 +775,79 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         !typed.is_empty() || !read_e2ee_typed(app, cx).trim().is_empty() || cfg != s.saved
     });
     body = body.child(
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .pt(px(12.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(t.tx3)
-                            .child(SharedString::from(last)),
-                    )
-                    .when(dirty, |d| {
-                        d.child(badge(&t, "有未保存修改", BadgeKind::Warn))
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(button(
-                        &t,
-                        &crate::t!("sync-test-connection"),
-                        ButtonKind::Secondary,
-                        None,
-                        cx.listener(|this, _, _, cx| {
-                            test_connection(this, cx);
+        div().pt(px(12.0)).child(
+            setting_card(&t)
+                .py(px(12.0))
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(t.tx3)
+                                .child(SharedString::from(last)),
+                        )
+                        .when(dirty, |d| {
+                            d.child(badge(
+                                &t,
+                                &crate::t!("sync-unsaved-changes"),
+                                BadgeKind::Warn,
+                            ))
                         }),
-                    ))
-                    .child(button(
-                        &t,
-                        &crate::t!("sync-sync-now"),
-                        ButtonKind::Secondary,
-                        None,
-                        cx.listener(|this, _, _, cx| {
-                            super::open_modal(this, super::Modal::Sync);
-                            super::start_run(this, super::service::RunKind::Manual, cx);
-                            cx.notify();
-                        }),
-                    ))
-                    .child(button(
-                        &t,
-                        &crate::t!("sync-save-settings"),
-                        ButtonKind::Primary,
-                        None,
-                        cx.listener(|this, _, _, cx| {
-                            save(this, cx);
-                        }),
-                    )),
-            )
-            .children(msg.map(|text| note_line(&t, msg_ok, &text))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(button(
+                            &t,
+                            &crate::t!("sync-test-connection"),
+                            ButtonKind::Secondary,
+                            Some("bolt"),
+                            cx.listener(|this, _, _, cx| {
+                                test_connection(this, cx);
+                            }),
+                        ))
+                        .child(button(
+                            &t,
+                            &crate::t!("sync-sync-now"),
+                            ButtonKind::Secondary,
+                            Some("refresh"),
+                            cx.listener(|this, _, _, cx| {
+                                super::open_modal(this, super::Modal::Sync);
+                                super::start_run(this, super::service::RunKind::Manual, cx);
+                                cx.notify();
+                            }),
+                        ))
+                        .child(button(
+                            &t,
+                            &crate::t!("sync-save-settings"),
+                            ButtonKind::Primary,
+                            Some("check"),
+                            cx.listener(|this, _, _, cx| {
+                                save(this, cx);
+                            }),
+                        )),
+                )
+                .children(msg.map(|text| note_line(&t, msg_ok, &text))),
+        ),
     );
 
     if let Some(card) = test_card(&t, &s.test) {
         body = body.child(card);
     }
 
-    body = body.child(section_title(&t, &crate::t!("sync-danger-zone")));
+    body = body.child(section_title_icon(
+        &t,
+        Some("alert-triangle"),
+        &crate::t!("sync-danger-zone"),
+    ));
     body = body.child(setting_card(&t).child(form_row(
         &t,
         &crate::t!("sync-reset-state"),

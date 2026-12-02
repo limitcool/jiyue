@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-use gpui::Rgba;
+use gpui::{BoxShadow, Hsla, Rgba, point, px};
 
 #[path = "theme_tokens.rs"]
 pub mod theme_tokens;
@@ -110,6 +110,129 @@ impl ThemeKind {
     }
 }
 
+/// Three selectable interface styles, orthogonal to `ThemeKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum UiStyle {
+    #[default]
+    PaperFloat,
+    Minimal,
+    Classic,
+}
+
+/// Pure visual chrome metrics derived from `UiStyle` so rendering has no scattered special cases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiChromeMetrics {
+    pub floating_sheet: bool,
+    pub floating_sidebar: bool,
+    pub hide_activity_bar: bool,
+    pub soft_dividers: bool,
+    pub bottom_mode_pill: bool,
+    pub header_mode_segment: bool,
+    pub borderless_blocks: bool,
+    pub hanging_heading_hash: bool,
+}
+
+impl UiStyle {
+    pub fn all() -> [UiStyle; 3] {
+        [UiStyle::PaperFloat, UiStyle::Minimal, UiStyle::Classic]
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UiStyle::PaperFloat => "paper_float",
+            UiStyle::Minimal => "minimal",
+            UiStyle::Classic => "classic",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "paper_float" => Some(UiStyle::PaperFloat),
+            "minimal" => Some(UiStyle::Minimal),
+            "classic" => Some(UiStyle::Classic),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let all = Self::all();
+        let pos = all.iter().position(|&s| s == self).unwrap_or(0);
+        all[(pos + 1) % all.len()]
+    }
+
+    pub fn localized_name(self) -> String {
+        match self {
+            UiStyle::PaperFloat => crate::t!("ui-style-paper-float"),
+            UiStyle::Minimal => crate::t!("ui-style-minimal"),
+            UiStyle::Classic => crate::t!("ui-style-classic"),
+        }
+    }
+
+    pub fn localized_desc(self) -> String {
+        match self {
+            UiStyle::PaperFloat => crate::t!("ui-style-paper-float-desc"),
+            UiStyle::Minimal => crate::t!("ui-style-minimal-desc"),
+            UiStyle::Classic => crate::t!("ui-style-classic-desc"),
+        }
+    }
+
+    pub const fn metrics(self) -> UiChromeMetrics {
+        match self {
+            UiStyle::PaperFloat => UiChromeMetrics {
+                floating_sheet: true,
+                floating_sidebar: false,
+                hide_activity_bar: false,
+                soft_dividers: true,
+                bottom_mode_pill: false,
+                header_mode_segment: true,
+                borderless_blocks: true,
+                hanging_heading_hash: true,
+            },
+            UiStyle::Minimal => UiChromeMetrics {
+                floating_sheet: true,
+                floating_sidebar: true,
+                hide_activity_bar: true,
+                soft_dividers: true,
+                bottom_mode_pill: false,
+                header_mode_segment: true,
+                borderless_blocks: true,
+                hanging_heading_hash: true,
+            },
+            UiStyle::Classic => UiChromeMetrics {
+                floating_sheet: false,
+                floating_sidebar: false,
+                hide_activity_bar: false,
+                soft_dividers: false,
+                bottom_mode_pill: true,
+                header_mode_segment: false,
+                borderless_blocks: false,
+                hanging_heading_hash: false,
+            },
+        }
+    }
+}
+
+static CURRENT_UI_STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Records the active UI style globally so live editor rendering stays in sync.
+pub fn set_current_ui_style(style: UiStyle) {
+    let code = match style {
+        UiStyle::PaperFloat => 0,
+        UiStyle::Minimal => 1,
+        UiStyle::Classic => 2,
+    };
+    CURRENT_UI_STYLE.store(code, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Returns the active UI style recorded by the window.
+pub fn current_ui_style() -> UiStyle {
+    match CURRENT_UI_STYLE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => UiStyle::Minimal,
+        2 => UiStyle::Classic,
+        _ => UiStyle::PaperFloat,
+    }
+}
+
 static CURRENT_THEME: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
 
 /// Records the active window theme globally so newly created controls stay in sync.
@@ -189,6 +312,12 @@ pub struct ActiveTheme {
     pub border_default: Rgba,
     pub border_strong: Rgba,
     pub border_focus: Rgba,
+    pub border_hover: Rgba,
+    pub input_bg: Rgba,
+    pub control_bg: Rgba,
+    pub ac_light: Rgba,
+    pub ac_ring: Rgba,
+    pub danger_ring: Rgba,
     pub fg_primary: Rgba,
     pub fg_secondary: Rgba,
     pub fg_muted: Rgba,
@@ -251,10 +380,44 @@ impl ActiveTheme {
             a: 0x47 as f32 / 255.0,
             ..ac
         };
+        let is_dark = kind.is_dark();
+        let danger = c(p.status_danger);
+        let input_bg = if is_dark {
+            over(
+                Rgba {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.28,
+                },
+                surface,
+            )
+        } else {
+            over(Rgba { a: 0.45, ..canvas }, surface)
+        };
+        let control_bg = elevated;
+        let border_hover = Rgba {
+            a: (border_default.a * 1.65).min(if is_dark { 0.28 } else { 0.32 }),
+            ..border_default
+        };
+        let ac_light = over(
+            Rgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 0.14,
+            },
+            ac,
+        );
+        let ac_ring = Rgba {
+            a: if is_dark { 0.34 } else { 0.24 },
+            ..ac
+        };
+        let danger_ring = Rgba { a: 0.24, ..danger };
 
         Self {
             kind,
-            mode: if kind.is_dark() {
+            mode: if is_dark {
                 ThemeMode::Dark
             } else {
                 ThemeMode::Light
@@ -296,6 +459,12 @@ impl ActiveTheme {
             border_default,
             border_strong,
             border_focus,
+            border_hover,
+            input_bg,
+            control_bg,
+            ac_light,
+            ac_ring,
+            danger_ring,
             fg_primary,
             fg_secondary,
             fg_muted,
@@ -359,6 +528,228 @@ impl ActiveTheme {
     #[inline]
     pub fn accent_color(&self) -> Rgba {
         self.ac
+    }
+
+    /// Theme-aware ambient shadow tint: warm brown ink on Paper, cool slate on Fog, black on dark themes.
+    fn shadow_ink(&self, alpha: f32) -> Hsla {
+        let base = match self.kind {
+            ThemeKind::Paper => Rgba {
+                r: 0.17,
+                g: 0.14,
+                b: 0.09,
+                a: alpha,
+            },
+            ThemeKind::Fog => Rgba {
+                r: 0.06,
+                g: 0.11,
+                b: 0.23,
+                a: alpha,
+            },
+            ThemeKind::Ink | ThemeKind::Moss | ThemeKind::Graphite => Rgba {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: alpha,
+            },
+        };
+        base.into()
+    }
+
+    /// Subtle elevation for buttons, chips, segmented active tabs, toggles, and keycaps.
+    pub fn shadow_control(&self) -> Vec<BoxShadow> {
+        if self.mode == ThemeMode::Dark {
+            vec![
+                BoxShadow {
+                    color: self.shadow_ink(0.35),
+                    offset: point(px(0.0), px(1.0)),
+                    blur_radius: px(2.5),
+                    spread_radius: px(0.0),
+                },
+                BoxShadow {
+                    color: Rgba {
+                        r: 1.0,
+                        g: 1.0,
+                        b: 1.0,
+                        a: 0.04,
+                    }
+                    .into(),
+                    offset: point(px(0.0), px(0.0)),
+                    blur_radius: px(0.0),
+                    spread_radius: px(0.5),
+                },
+            ]
+        } else {
+            vec![
+                BoxShadow {
+                    color: self.shadow_ink(0.06),
+                    offset: point(px(0.0), px(1.0)),
+                    blur_radius: px(2.0),
+                    spread_radius: px(0.0),
+                },
+                BoxShadow {
+                    color: self.shadow_ink(0.05),
+                    offset: point(px(0.0), px(0.5)),
+                    blur_radius: px(0.5),
+                    spread_radius: px(0.0),
+                },
+            ]
+        }
+    }
+
+    /// Accent-tinted lift for primary CTA buttons.
+    pub fn shadow_primary_btn(&self) -> Vec<BoxShadow> {
+        let (ink_a, ac_a, blur1, blur2) = if self.mode == ThemeMode::Dark {
+            (0.45, 0.20, 3.0, 8.0)
+        } else {
+            (0.12, 0.22, 2.0, 7.0)
+        };
+        vec![
+            BoxShadow {
+                color: self.shadow_ink(ink_a),
+                offset: point(px(0.0), px(1.0)),
+                blur_radius: px(blur1),
+                spread_radius: px(0.0),
+            },
+            BoxShadow {
+                color: Rgba { a: ac_a, ..self.ac }.into(),
+                offset: point(px(0.0), px(2.0)),
+                blur_radius: px(blur2),
+                spread_radius: px(0.0),
+            },
+        ]
+    }
+
+    /// Dual-layer soft shadow for cards, floating paper sheets, and floating sidebars.
+    pub fn shadow_card(&self) -> Vec<BoxShadow> {
+        if self.mode == ThemeMode::Dark {
+            vec![
+                BoxShadow {
+                    color: self.shadow_ink(0.32),
+                    offset: point(px(0.0), px(2.0)),
+                    blur_radius: px(6.0),
+                    spread_radius: px(0.0),
+                },
+                BoxShadow {
+                    color: self.shadow_ink(0.24),
+                    offset: point(px(0.0), px(8.0)),
+                    blur_radius: px(22.0),
+                    spread_radius: px(0.0),
+                },
+            ]
+        } else {
+            vec![
+                BoxShadow {
+                    color: self.shadow_ink(0.04),
+                    offset: point(px(0.0), px(1.0)),
+                    blur_radius: px(2.0),
+                    spread_radius: px(0.0),
+                },
+                BoxShadow {
+                    color: self.shadow_ink(0.06),
+                    offset: point(px(0.0), px(4.0)),
+                    blur_radius: px(14.0),
+                    spread_radius: px(0.0),
+                },
+            ]
+        }
+    }
+
+    /// Floating popover shadow for dropdowns, tooltips, context menus, and floating toolbars.
+    pub fn shadow_popover(&self) -> Vec<BoxShadow> {
+        if self.mode == ThemeMode::Dark {
+            vec![
+                BoxShadow {
+                    color: self.shadow_ink(0.45),
+                    offset: point(px(0.0), px(4.0)),
+                    blur_radius: px(10.0),
+                    spread_radius: px(0.0),
+                },
+                BoxShadow {
+                    color: self.shadow_ink(0.42),
+                    offset: point(px(0.0), px(14.0)),
+                    blur_radius: px(32.0),
+                    spread_radius: px(0.0),
+                },
+            ]
+        } else {
+            vec![
+                BoxShadow {
+                    color: self.shadow_ink(0.06),
+                    offset: point(px(0.0), px(2.0)),
+                    blur_radius: px(4.0),
+                    spread_radius: px(0.0),
+                },
+                BoxShadow {
+                    color: self.shadow_ink(0.11),
+                    offset: point(px(0.0), px(10.0)),
+                    blur_radius: px(26.0),
+                    spread_radius: px(0.0),
+                },
+            ]
+        }
+    }
+
+    /// Deep ambient shadow for modal dialogs and the command palette.
+    pub fn shadow_modal(&self) -> Vec<BoxShadow> {
+        if self.mode == ThemeMode::Dark {
+            vec![
+                BoxShadow {
+                    color: self.shadow_ink(0.52),
+                    offset: point(px(0.0), px(8.0)),
+                    blur_radius: px(16.0),
+                    spread_radius: px(0.0),
+                },
+                BoxShadow {
+                    color: self.shadow_ink(0.55),
+                    offset: point(px(0.0), px(24.0)),
+                    blur_radius: px(56.0),
+                    spread_radius: px(0.0),
+                },
+            ]
+        } else {
+            vec![
+                BoxShadow {
+                    color: self.shadow_ink(0.08),
+                    offset: point(px(0.0), px(4.0)),
+                    blur_radius: px(10.0),
+                    spread_radius: px(0.0),
+                },
+                BoxShadow {
+                    color: self.shadow_ink(0.16),
+                    offset: point(px(0.0), px(20.0)),
+                    blur_radius: px(48.0),
+                    spread_radius: px(0.0),
+                },
+            ]
+        }
+    }
+
+    /// Crisp 3px focus halo paired with a hairline contact shadow for focused inputs and selects.
+    pub fn focus_ring(&self, error: bool) -> Vec<BoxShadow> {
+        let ring = if error {
+            self.danger_ring
+        } else {
+            self.ac_ring
+        };
+        let contact_a = if self.mode == ThemeMode::Dark {
+            0.35
+        } else {
+            0.05
+        };
+        vec![
+            BoxShadow {
+                color: ring.into(),
+                offset: point(px(0.0), px(0.0)),
+                blur_radius: px(0.0),
+                spread_radius: px(3.0),
+            },
+            BoxShadow {
+                color: self.shadow_ink(contact_a),
+                offset: point(px(0.0), px(1.0)),
+                blur_radius: px(2.0),
+                spread_radius: px(0.0),
+            },
+        ]
     }
 }
 
@@ -462,6 +853,45 @@ mod tests {
             assert!(tx >= 7.0, "tx on sheet {:.2} < 7.0 for {:?}", tx, kind);
             assert!(tx2 >= 4.5, "tx2 on sheet {:.2} < 4.5 for {:?}", tx2, kind);
             assert!(ac >= 3.0, "ac on sheet {:.2} < 3.0 for {:?}", ac, kind);
+        }
+    }
+
+    #[test]
+    fn elevation_shadows_and_surface_tokens_are_valid() {
+        for kind in ThemeKind::all() {
+            let t = ActiveTheme::from_kind(kind);
+            assert!(
+                t.input_bg.a > 0.99,
+                "input_bg must be opaque for {:?}",
+                kind
+            );
+            assert!(
+                t.control_bg.a > 0.99,
+                "control_bg must be opaque for {:?}",
+                kind
+            );
+            assert!(
+                t.ac_light.a > 0.99,
+                "ac_light must be opaque for {:?}",
+                kind
+            );
+            assert!(
+                t.ac_ring.a > 0.1 && t.ac_ring.a < 0.6,
+                "ac_ring must be translucent for {:?}",
+                kind
+            );
+            assert!(
+                t.danger_ring.a > 0.1 && t.danger_ring.a < 0.6,
+                "danger_ring must be translucent for {:?}",
+                kind
+            );
+            assert!(!t.shadow_control().is_empty());
+            assert!(!t.shadow_primary_btn().is_empty());
+            assert!(!t.shadow_card().is_empty());
+            assert!(!t.shadow_popover().is_empty());
+            assert!(!t.shadow_modal().is_empty());
+            assert!(!t.focus_ring(false).is_empty());
+            assert!(!t.focus_ring(true).is_empty());
         }
     }
 }

@@ -307,7 +307,11 @@ pub fn filter_fonts(list: &[String], query: &str) -> Vec<String> {
 // ----- stepper rules -----------------------------------------------------------------------
 
 /// Body size presets of the segmented control, in px.
-pub const EDITOR_PRESETS: [f32; 6] = [12.0, 14.0, 16.0, 18.0, 20.0, 24.0];
+pub const EDITOR_PRESETS: [f32; 6] = [13.0, 14.0, 15.0, 16.0, 18.0, 20.0];
+/// Line height presets shown as quick chips.
+pub const LINE_HEIGHT_PRESETS: [f32; 4] = [1.4, 1.6, 1.75, 2.0];
+/// Grid step for the line height stepper.
+pub const LINE_HEIGHT_STEP: f32 = 0.05;
 /// Stepper bounds used by the settings page (narrower than the file's range on purpose).
 pub const STEP_EDITOR: (f32, f32) = (10.0, 36.0);
 pub const STEP_CODE: (f32, f32) = (9.0, 32.0);
@@ -322,6 +326,31 @@ pub fn step_float(current: f32, delta: f32, bounds: (f32, f32)) -> f32 {
         delta
     };
     let rounded = (next * 100.0).round() / 100.0;
+    rounded.clamp(bounds.0, bounds.1)
+}
+
+/// Steps onto the next multiple of `step`: if `current` is already on the grid, moves by one
+/// `step` in `direction`; otherwise snaps to the next grid tick in that direction (so legacy values
+/// like `1.73` step cleanly to `1.75` or `1.7`).
+pub fn step_grid(current: f32, step: f32, direction: i32, bounds: (f32, f32)) -> f32 {
+    if !current.is_finite() || step <= 0.0 || !step.is_finite() {
+        return bounds.0;
+    }
+    let ratio = current / step;
+    let nearest = ratio.round();
+    let on_grid = (ratio - nearest).abs() < 1e-3;
+    let units = if direction > 0 {
+        if on_grid { nearest + 1.0 } else { ratio.ceil() }
+    } else if direction < 0 {
+        if on_grid {
+            nearest - 1.0
+        } else {
+            ratio.floor()
+        }
+    } else {
+        nearest
+    };
+    let rounded = (units * step * 100.0).round() / 100.0;
     rounded.clamp(bounds.0, bounds.1)
 }
 
@@ -580,9 +609,9 @@ mod tests {
     fn default_metrics_reproduce_the_design_sizes() {
         let m = metrics(&resolve(&Appearance::default(), &[]));
         assert_eq!(m.font, 15.0);
-        assert_eq!(m.line, 26.0);
+        assert_eq!(m.line, 24.0);
         assert_eq!(m.heading, [28.0, 22.0, 18.0, 16.0, 15.0, 15.0]);
-        assert_eq!(m.heading_lh, [44.0, 36.0, 30.0, 28.0, 26.0, 26.0]);
+        assert_eq!(m.heading_lh, [41.0, 33.0, 28.0, 26.0, 24.0, 24.0]);
         assert!((m.code - 13.5).abs() < 1e-4);
         assert!((m.code_live - 13.0).abs() < 1e-4);
         assert_eq!(m.code_row, 20.0);
@@ -600,7 +629,7 @@ mod tests {
         assert!((m.heading[5] - 20.0).abs() < 1e-3);
         assert!(m.heading[0] > m.heading[1] && m.heading[1] > m.heading[2]);
         assert!(m.heading_lh[0] > m.line);
-        assert_eq!(m.line, 35.0, "20 * 1.73 rounds to 35");
+        assert_eq!(m.line, 32.0, "20 * 1.6 = 32");
     }
 
     #[test]
@@ -688,6 +717,17 @@ mod tests {
         }
         assert_eq!(lh, 2.0, "steps do not drift");
         assert_eq!(step_float(f32::NAN, 0.1, STEP_LINE), 1.2);
+    }
+
+    #[test]
+    fn grid_stepper_snaps_off_grid_and_clamps() {
+        assert_eq!(step_grid(1.73, LINE_HEIGHT_STEP, 1, STEP_LINE), 1.75);
+        assert_eq!(step_grid(1.73, LINE_HEIGHT_STEP, -1, STEP_LINE), 1.7);
+        assert_eq!(step_grid(1.6, LINE_HEIGHT_STEP, 1, STEP_LINE), 1.65);
+        assert_eq!(step_grid(1.6, LINE_HEIGHT_STEP, -1, STEP_LINE), 1.55);
+        assert_eq!(step_grid(1.2, LINE_HEIGHT_STEP, -1, STEP_LINE), 1.2);
+        assert_eq!(step_grid(2.2, LINE_HEIGHT_STEP, 1, STEP_LINE), 2.2);
+        assert_eq!(step_grid(f32::NAN, LINE_HEIGHT_STEP, 1, STEP_LINE), 1.2);
     }
 
     #[test]

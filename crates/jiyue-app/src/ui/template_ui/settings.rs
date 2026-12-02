@@ -20,7 +20,7 @@ pub fn folder_row(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         pure::CHINESE_FOLDER,
     ];
 
-    let mut chips = div().flex().items_center().justify_end().gap(px(6.0));
+    let mut chips = div().flex().flex_wrap().items_center().gap(px(6.0));
     for name in options {
         let on = name == current;
         chips = chips.child(choice_chip(

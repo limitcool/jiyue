@@ -9,12 +9,19 @@ pub const KNOWN_THEMES: [&str; 5] = ["ink", "fog", "paper", "moss", "graphite"];
 /// The theme used when nothing else says otherwise.
 pub const DEFAULT_THEME: &str = "ink";
 
+/// UI style names the app knows.
+pub const KNOWN_UI_STYLES: [&str; 3] = ["paper_float", "minimal", "classic"];
+/// The UI style used when nothing else says otherwise.
+pub const DEFAULT_UI_STYLE: &str = "paper_float";
+
 /// `[ui]` section of the user's `config.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiPrefs {
     /// Theme name: one of `KNOWN_THEMES`. Unknown names fall back to the default.
     pub theme: String,
+    /// Interface style name: one of `KNOWN_UI_STYLES`. Empty string means onboarding has not been confirmed yet.
+    pub ui_style: String,
     /// Interface language locale code (e.g., "zh-CN", "en-US", or empty/auto for system).
     pub locale: String,
     /// The rendered view is the default for notes (设置 > 编辑器 > 实时预览).
@@ -29,6 +36,7 @@ impl Default for UiPrefs {
     fn default() -> Self {
         Self {
             theme: DEFAULT_THEME.to_string(),
+            ui_style: String::new(),
             locale: String::new(),
             live_preview: true,
             left_sidebar: true,
@@ -46,11 +54,32 @@ impl UiPrefs {
             DEFAULT_THEME
         }
     }
+
+    /// True once the user has chosen (or confirmed) a known UI style.
+    pub fn has_chosen_ui_style(&self) -> bool {
+        is_known_ui_style(&self.ui_style)
+    }
+
+    /// The UI style name, or the default when unset or unknown.
+    pub fn ui_style_name(&self) -> &str {
+        if is_known_ui_style(&self.ui_style) {
+            &self.ui_style
+        } else {
+            DEFAULT_UI_STYLE
+        }
+    }
 }
 
 /// True for a name in `KNOWN_THEMES` (case-insensitive, as the command line accepts).
 pub fn is_known_theme(name: &str) -> bool {
     KNOWN_THEMES
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// True for a name in `KNOWN_UI_STYLES` (case-insensitive).
+pub fn is_known_ui_style(name: &str) -> bool {
+    KNOWN_UI_STYLES
         .iter()
         .any(|known| known.eq_ignore_ascii_case(name))
 }
@@ -196,6 +225,7 @@ mod tests {
     fn ui_prefs_round_trip_through_toml() {
         let prefs = UiPrefs {
             theme: "paper".into(),
+            ui_style: "minimal".into(),
             locale: "zh-CN".into(),
             live_preview: false,
             left_sidebar: false,
@@ -204,13 +234,35 @@ mod tests {
         let text = toml::to_string(&prefs).expect("serialise");
         let back: UiPrefs = toml::from_str(&text).expect("parse");
         assert_eq!(back, prefs);
+        assert!(back.has_chosen_ui_style());
+        assert_eq!(back.ui_style_name(), "minimal");
         // A partial table keeps the defaults of the missing keys (not `false`).
         let partial: UiPrefs = toml::from_str("left_sidebar = false").expect("partial");
         assert!(!partial.left_sidebar);
         assert!(partial.right_sidebar);
         assert!(partial.live_preview);
         assert_eq!(partial.theme, "ink");
+        assert!(partial.ui_style.is_empty());
+        assert!(!partial.has_chosen_ui_style());
+        assert_eq!(partial.ui_style_name(), "paper_float");
         assert!(partial.locale.is_empty());
+    }
+
+    #[test]
+    fn ui_style_fallback_and_validation() {
+        assert!(is_known_ui_style("paper_float"));
+        assert!(is_known_ui_style("MINIMAL"));
+        assert!(is_known_ui_style("classic"));
+        assert!(!is_known_ui_style("unknown"));
+        let mut prefs = UiPrefs::default();
+        assert!(!prefs.has_chosen_ui_style());
+        assert_eq!(prefs.ui_style_name(), "paper_float");
+        prefs.ui_style = "invalid".into();
+        assert!(!prefs.has_chosen_ui_style());
+        assert_eq!(prefs.ui_style_name(), "paper_float");
+        prefs.ui_style = "classic".into();
+        assert!(prefs.has_chosen_ui_style());
+        assert_eq!(prefs.ui_style_name(), "classic");
     }
 
     #[test]

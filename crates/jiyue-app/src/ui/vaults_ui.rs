@@ -27,8 +27,9 @@ use crate::ui::icons::icon;
 use crate::ui::settings::{CAT_LIBRARY, setting_row};
 use crate::ui::widgets::controls::PickIndex;
 use crate::ui::widgets::{
-    BadgeKind, ButtonKind, LineInput, LineInputEvent, MenuItem, badge, button, confirm_dialog,
-    context_menu, is_escape, modal, section_title, setting_card, tooltip,
+    BadgeKind, ButtonKind, ButtonSize, LineInput, LineInputEvent, MenuItem, badge, button,
+    button_sized, confirm_dialog, context_menu, is_escape, modal, section_title_icon, setting_card,
+    tooltip,
 };
 use crate::vaults::{self, Action, Facts, Mode, RecentRow, RecentStore};
 use jiyue_core::platform;
@@ -498,6 +499,27 @@ fn app_button(
     })
 }
 
+fn app_button_small(
+    me: &Entity<RustdianApp>,
+    t: &ActiveTheme,
+    label: &str,
+    kind: ButtonKind,
+    icon_name: &str,
+    act: impl Fn(&mut RustdianApp, &mut Context<RustdianApp>) + 'static,
+) -> Div {
+    let me = me.clone();
+    button_sized(
+        t,
+        label,
+        kind,
+        ButtonSize::Small,
+        Some(icon_name),
+        move |_, _, cx| {
+            me.update(cx, |app, cx| act(app, cx));
+        },
+    )
+}
+
 /// The 笔记库 page of the settings dialog.
 pub fn render_library_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     let t = app.theme;
@@ -526,9 +548,9 @@ pub fn render_library_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) 
     let actions = div()
         .flex()
         .flex_wrap()
-        .gap(px(8.0))
+        .gap(px(6.0))
         .py(px(12.0))
-        .child(app_button(
+        .child(app_button_small(
             &me,
             &t,
             &crate::t!("settings-vault-reveal"),
@@ -538,7 +560,7 @@ pub fn render_library_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) 
                 reveal_in_explorer(&app.vault.root_dir);
             },
         ))
-        .child(app_button(
+        .child(app_button_small(
             &me,
             &t,
             &crate::t!("settings-vault-copy-path"),
@@ -548,17 +570,17 @@ pub fn render_library_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) 
                 run(app, Command::CopyPath, cx);
             },
         ))
-        .child(app_button(
+        .child(app_button_small(
             &me,
             &t,
             &crate::t!("settings-vault-open-other"),
             ButtonKind::Secondary,
-            "folder-open",
+            "book-2",
             |app, cx| {
                 run(app, Command::OpenPicker, cx);
             },
         ))
-        .child(app_button(
+        .child(app_button_small(
             &me,
             &t,
             &crate::t!("settings-vault-new"),
@@ -568,12 +590,12 @@ pub fn render_library_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) 
                 run(app, Command::NewPicker, cx);
             },
         ))
-        .child(app_button(
+        .child(app_button_small(
             &me,
             &t,
             &crate::t!("settings-vault-rename-folder"),
             ButtonKind::Secondary,
-            "folder",
+            "pencil",
             |app, cx| {
                 run(app, Command::RenameFolder, cx);
             },
@@ -649,9 +671,21 @@ pub fn render_library_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) 
     div()
         .flex()
         .flex_col()
+        .child(
+            section_title_icon(
+                &t,
+                Some("book-2"),
+                &crate::t!("settings-vault-current-title"),
+            )
+            .pt(px(4.0)),
+        )
         .child(info_card)
         .child(actions)
-        .child(section_title(&t, &crate::t!("settings-vault-recent-title")))
+        .child(section_title_icon(
+            &t,
+            Some("clock"),
+            &crate::t!("settings-vault-recent-title"),
+        ))
         .child(list_card)
         .into_any_element()
 }
@@ -1227,7 +1261,11 @@ impl Render for VaultChooser {
                         },
                     )),
             )
-            .child(section_title(&t, &crate::t!("settings-vault-recent-title")))
+            .child(section_title_icon(
+                &t,
+                Some("clock"),
+                &crate::t!("settings-vault-recent-title"),
+            ))
             .child(
                 div()
                     .id("chooser-recent")

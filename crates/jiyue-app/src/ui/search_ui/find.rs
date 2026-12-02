@@ -419,11 +419,11 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         .gap(px(8.0))
         .w(px(BAR_WIDTH))
         .p(px(8.0))
-        .bg(t.raised)
+        .bg(t.elevated)
         .border_1()
-        .border_color(t.line)
-        .rounded(px(12.0))
-        .shadow_lg()
+        .border_color(t.border_default)
+        .rounded(px(crate::theme::RADIUS_XL))
+        .shadow(t.shadow_popover())
         .text_color(t.tx)
         .child(row_find);
 

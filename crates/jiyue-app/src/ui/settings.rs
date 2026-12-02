@@ -1,4 +1,4 @@
-//! Settings dialog (880x600, centred over a scrim).
+//! Settings dialog (920x640, centred over a scrim).
 
 use std::rc::Rc;
 
@@ -9,11 +9,12 @@ use gpui::{
 };
 
 use crate::daily::{self, DailySettings, Date};
-use crate::theme::{ActiveTheme, RADIUS_L, RADIUS_M, ThemeKind, ThemeMode};
+use crate::theme::{ActiveTheme, RADIUS_M, RADIUS_XL, ThemeKind, ThemeMode};
 use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{
-    ButtonKind, ButtonSize, button, button_sized, choice_chip, form_row, form_row_with_extra,
-    icon_button, progress_bar, section_title, select, setting_card, spinner, toggle_view,
+    BadgeKind, ButtonKind, ButtonSize, button, button_sized, callout_banner, choice_chip,
+    form_block, form_row, form_row_with_extra, icon_button, progress_bar, section_title_icon,
+    select, setting_card, spinner, toggle_view,
 };
 use crate::ui::{display_family, fonts};
 use crate::{AppCommand, RustdianApp};
@@ -35,14 +36,29 @@ pub const CAT_LIBRARY: usize = 7;
 const CATEGORIES: [(&str, &str); 9] = [
     ("编辑器", "pencil"),
     ("外观", "palette"),
-    ("目录与模板", "folder"),
-    ("同步", "link"),
-    ("AI", "bulb"),
+    ("目录与模板", "folder-open"),
+    ("同步", "cloud"),
+    ("AI", "sparkles"),
     ("随手记与待办", "checkbox"),
     ("快捷键", "keyboard"),
-    ("笔记库", "folder"),
+    ("笔记库", "book-2"),
     ("关于", "info-circle"),
 ];
+
+fn category_subtitle(idx: usize) -> String {
+    match idx {
+        0 => crate::t!("settings-cat-desc-editor"),
+        1 => crate::t!("settings-cat-desc-appearance"),
+        2 => crate::t!("settings-cat-desc-daily"),
+        3 => crate::t!("settings-cat-desc-sync"),
+        4 => crate::t!("settings-cat-desc-ai"),
+        5 => crate::t!("settings-cat-desc-memos"),
+        6 => crate::t!("settings-cat-desc-keymap"),
+        7 => crate::t!("settings-cat-desc-vaults"),
+        8 => crate::t!("settings-cat-desc-about"),
+        _ => String::new(),
+    }
+}
 
 /// Returns the localized label for a category.
 pub fn category_label(idx: usize) -> String {
@@ -565,59 +581,19 @@ impl RustdianApp {
         let mut nav = div()
             .flex()
             .flex_col()
-            .gap(px(2.0))
+            .gap(px(3.0))
             .w(px(204.0))
             .flex_none()
             .h_full()
-            .bg(t.chrome)
+            .bg(t.panel)
             .border_r_1()
             .border_color(t.border_subtle)
-            // The dialog clips only its rectangle: the nav paints its own left corners.
-            .rounded_l(px(RADIUS_L))
-            .pt(px(20.0))
-            .pb(px(14.0))
-            .pl(px(12.0))
-            .pr(px(10.0))
-            .child(
-                div()
-                    .px(px(8.0))
-                    .pb(px(12.0))
-                    .font_family(display_family(&t))
-                    .text_size(px(17.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.tx)
-                    .child(SharedString::from(crate::t!("settings-title"))),
-            );
+            .px(px(12.0))
+            .py(px(14.0));
         for (idx, (_name, ic)) in CATEGORIES.iter().enumerate() {
             let label = category_label(idx);
             nav = nav.child(nav_row(&t, idx, &label, ic, idx == category, cx));
         }
-        nav = nav
-            .child(div().flex_1())
-            .child(div().h(px(1.0)).w_full().my(px(6.0)).bg(t.border_subtle))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(9.0))
-                    .w_full()
-                    .h(px(34.0))
-                    .px(px(8.0))
-                    .rounded(px(6.0))
-                    .cursor_pointer()
-                    .text_size(px(13.0))
-                    .text_color(t.tx2)
-                    .hover(|s| s.bg(t.hover).text_color(t.tx))
-                    .child(icon("qrcode", 16.0, t.ac))
-                    .child("手机扫码同步")
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.settings.export_qr_open = true;
-                            cx.notify();
-                        }),
-                    ),
-            );
 
         let body: AnyElement = match category {
             0 => editor_section(self, cx).into_any_element(),
@@ -641,13 +617,47 @@ impl RustdianApp {
             }),
         );
 
-        let heading_row = div()
+        let header = div()
             .flex()
+            .flex_none()
             .items_center()
             .justify_between()
-            .pb(px(12.0))
-            .child(heading(&t, &title))
+            .h(px(52.0))
+            .px(px(22.0))
+            .bg(t.panel)
+            .rounded_t(px(RADIUS_XL - 1.0))
+            .border_b_1()
+            .border_color(t.border_subtle)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(icon("settings", 16.0, t.tx2))
+                    .child(
+                        div()
+                            .font_family(display_family(&t))
+                            .text_size(px(15.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.tx)
+                            .child(SharedString::from(crate::t!("settings-title"))),
+                    ),
+            )
             .child(close_btn);
+
+        let subtitle = category_subtitle(category);
+        let heading_row = div()
+            .flex()
+            .flex_col()
+            .gap(px(3.0))
+            .pb(px(14.0))
+            .mb(px(6.0))
+            .border_b_1()
+            .border_color(t.border_subtle)
+            .child(heading(&t, &title))
+            .when(!subtitle.is_empty(), |el| {
+                el.child(div().text_size(px(12.5)).text_color(t.tx3).child(subtitle))
+            });
 
         // The heading stays put; the section scrolls when it is taller than the pane.
         let scroll_body = div()
@@ -664,10 +674,8 @@ impl RustdianApp {
             .flex_1()
             .min_w_0()
             .h_full()
-            .bg(t.surface)
-            .rounded_r(px(RADIUS_L))
-            .px(px(28.0))
-            .pt(px(20.0))
+            .px(px(32.0))
+            .pt(px(22.0))
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -675,20 +683,80 @@ impl RustdianApp {
             .child(heading_row)
             .child(scroll_body);
 
+        let middle = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h_0()
+            .child(nav)
+            .child(main);
+
+        let footer = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .h(px(52.0))
+            .px(px(20.0))
+            .bg(t.panel)
+            .rounded_b(px(RADIUS_XL - 1.0))
+            .border_t_1()
+            .border_color(t.border_subtle)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(button_sized(
+                        &t,
+                        &crate::t!("settings-mobile-qr-sync"),
+                        ButtonKind::Ghost,
+                        ButtonSize::Small,
+                        Some("qrcode"),
+                        cx.listener(|this, _, _, cx| {
+                            this.settings.export_qr_open = true;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(div().w(px(1.0)).h(px(14.0)).bg(t.border_subtle))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .text_size(px(12.0))
+                            .text_color(t.tx3)
+                            .child(icon("check", 13.0, t.ok))
+                            .child(SharedString::from(crate::t!("settings-autosave-hint"))),
+                    ),
+            )
+            .child(button(
+                &t,
+                &crate::t!("settings-done"),
+                ButtonKind::Primary,
+                None,
+                cx.listener(|this, _, _, cx| {
+                    this.run_command(AppCommand::CloseSettings);
+                    cx.notify();
+                }),
+            ));
+
         let dialog = div()
             .flex()
-            .w(px(880.0))
-            .h(px(600.0))
-            .rounded(px(RADIUS_L))
+            .flex_col()
+            .w(px(920.0))
+            .h(px(640.0))
+            .rounded(px(RADIUS_XL))
             .overflow_hidden()
             .bg(t.surface)
             .border_1()
             .border_color(t.border_default)
-            .shadow_lg()
+            .shadow(t.shadow_modal())
             // Clicks inside the dialog must not reach the scrim, which closes it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(nav)
-            .child(main);
+            .child(header)
+            .child(middle)
+            .child(footer);
 
         div()
             .absolute()
@@ -724,7 +792,7 @@ impl RustdianApp {
 fn heading(t: &ActiveTheme, text: &str) -> Div {
     div()
         .font_family(display_family(t))
-        .text_size(px(20.0))
+        .text_size(px(17.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(t.tx)
         .child(SharedString::from(text.to_string()))
@@ -738,29 +806,47 @@ fn nav_row(
     on: bool,
     cx: &mut Context<RustdianApp>,
 ) -> Div {
-    let color = if on { t.ac } else { t.tx3 };
+    let is_light = t.mode == ThemeMode::Light;
+    let icon_color = if on {
+        if is_light { t.ac_on } else { t.ac }
+    } else {
+        t.tx3
+    };
+    let text_color = if on {
+        if is_light { t.ac_on } else { t.ac }
+    } else {
+        t.tx2
+    };
     let mut row = div()
         .flex()
         .items_center()
-        .gap(px(9.0))
+        .gap(px(10.0))
         .w_full()
-        .h(px(34.0))
-        .px(px(8.0))
-        .rounded(px(6.0))
+        .h(px(36.0))
+        .px(px(12.0))
+        .rounded(px(RADIUS_M))
         .cursor_pointer()
         .text_size(px(13.0))
-        .text_color(if on { t.tx } else { t.tx2 })
+        .text_color(text_color)
         .font_weight(if on {
             FontWeight::MEDIUM
         } else {
             FontWeight::NORMAL
         })
-        .child(icon(ic, 16.0, color))
-        .child(SharedString::from(name.to_string()));
+        .child(icon(ic, 16.0, icon_color))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(SharedString::from(name.to_string())),
+        );
     if on {
-        row = row.bg(t.active);
+        row = row.bg(if is_light { t.ac } else { t.elevated });
+        if !is_light {
+            row = row.child(div().size(px(6.0)).rounded_full().bg(t.ac));
+        }
     } else {
-        row = row.hover(|s| s.bg(t.hover));
+        row = row.hover(|s| s.bg(t.hover).text_color(t.tx));
     }
     row.on_mouse_down(
         MouseButton::Left,
@@ -777,7 +863,9 @@ fn nav_row(
                     crate::ui::attach_ui::settings::folder_name(&this.ext.attach.settings.folder);
                 inp.update(cx, |i, cx| i.set_text(&name, cx));
             }
-            this.settings.scroll.scroll_to_item(0);
+            this.settings
+                .scroll
+                .set_offset(gpui::point(px(0.0), px(0.0)));
             cx.notify();
         }),
     )
@@ -839,22 +927,19 @@ fn theme_card(
         }
     };
 
+    let border_hover = t.border_hover;
     let mut preview = div()
         .relative()
-        .w(px(100.0))
-        .h(px(68.0))
-        .rounded(px(9.0))
+        .w_full()
+        .h(px(64.0))
+        .rounded(px(RADIUS_M))
         .overflow_hidden()
         .bg(p.sheet)
-        .border_2()
-        .border_color(card_border)
-        .shadow_sm()
-        .hover(|h| {
-            if !selected {
-                h.border_color(t.line).shadow_md()
-            } else {
-                h
-            }
+        .when(selected, |d| d.border_2().border_color(t.ac))
+        .when(!selected, |d| {
+            d.border_1()
+                .border_color(card_border)
+                .hover(move |h| h.border_color(border_hover))
         })
         .child(
             div()
@@ -863,7 +948,7 @@ fn theme_card(
                 .top(px(0.0))
                 .bottom(px(0.0))
                 .w(px(27.0))
-                .rounded_l(px(7.0))
+                .rounded_l(px((RADIUS_M - 2.0).max(2.0)))
                 .bg(p.chrome),
         )
         .child(bar(35.0, 11.0, 32.0, 5.0, p.ac))
@@ -889,6 +974,8 @@ fn theme_card(
 
     div()
         .flex()
+        .flex_1()
+        .min_w_0()
         .flex_col()
         .items_center()
         .gap(px(5.0))
@@ -920,84 +1007,76 @@ fn theme_card(
 
 fn editor_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let t = app.theme;
-    div().flex().flex_col().child(
-        setting_card(&t)
-            .child(setting_row(
+    let card = setting_card(&t)
+        .child(setting_row(
+            &t,
+            &crate::t!("settings-live-preview"),
+            &crate::t!("settings-live-preview-desc"),
+            toggle_view(&t, app.live_preview).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.live_preview = !this.live_preview;
+                    cx.notify();
+                }),
+            ),
+            false,
+        ))
+        .child(setting_row(
+            &t,
+            &crate::t!("settings-autoname"),
+            &crate::t!("settings-autoname-desc"),
+            toggle_view(
                 &t,
-                &crate::t!("settings-live-preview"),
-                &crate::t!("settings-live-preview-desc"),
-                toggle_view(&t, app.live_preview).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.live_preview = !this.live_preview;
-                        cx.notify();
-                    }),
-                ),
-                false,
-            ))
-            .child(setting_row(
+                crate::ui::files_ui::autoname::load(&app.vault.root_dir).auto_name_from_heading,
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    crate::ui::files_ui::autoname::toggle(this);
+                    cx.notify();
+                }),
+            ),
+            false,
+        ))
+        .child(setting_row(
+            &t,
+            &crate::t!("settings-editor-attach-row"),
+            &crate::t!("settings-editor-attach-desc"),
+            button_sized(
                 &t,
-                &crate::t!("settings-autoname"),
-                &crate::t!("settings-autoname-desc"),
-                toggle_view(
-                    &t,
-                    crate::ui::files_ui::autoname::load(&app.vault.root_dir).auto_name_from_heading,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        crate::ui::files_ui::autoname::toggle(this);
-                        cx.notify();
-                    }),
-                ),
-                false,
-            ))
-            .child(setting_row(
-                &t,
-                "附件与图片粘贴",
-                "配置粘贴图片与拖入附件的保存位置与整理规则",
-                button_sized(
-                    &t,
-                    "配置规则…",
-                    ButtonKind::Secondary,
-                    ButtonSize::Small,
-                    Some("folder"),
-                    cx.listener(|this, _, _, cx| {
-                        crate::ui::attach_ui::open_settings(this, cx);
-                        cx.notify();
-                    }),
-                ),
-                true,
-            )),
-    )
+                &crate::t!("settings-editor-attach-btn"),
+                ButtonKind::Secondary,
+                ButtonSize::Small,
+                Some("sliders"),
+                cx.listener(|this, _, _, cx| {
+                    crate::ui::attach_ui::open_settings(this, cx);
+                    cx.notify();
+                }),
+            ),
+            true,
+        ));
+
+    div()
+        .flex()
+        .flex_col()
+        .child(card)
+        .child(note(&t, &crate::t!("settings-editor-shortcuts-hint")))
 }
 
 fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let t = app.theme;
-    let mut cards = div().flex().gap(px(10.0)).mt(px(10.0));
+    let mut cards = div().flex().w_full().gap(px(10.0));
     for kind in ThemeKind::all() {
         cards = cards.child(theme_card(&t, kind, t.kind, cx));
     }
-    let theme_block = div()
-        .flex()
-        .flex_col()
-        .py(px(12.0))
-        .border_b_1()
-        .border_color(t.line_soft)
-        .child(
-            div()
-                .text_size(px(13.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.tx)
-                .child(SharedString::from(crate::t!("settings-theme"))),
-        )
-        .child(
-            div()
-                .text_size(px(12.0))
-                .text_color(t.tx3)
-                .child(SharedString::from(crate::t!("settings-theme-desc"))),
-        )
-        .child(cards);
+    let theme_block = form_block(
+        &t,
+        &crate::t!("settings-theme"),
+        &crate::t!("settings-theme-desc"),
+        Some("palette"),
+        cards,
+        false,
+    );
 
     let left_toggle = toggle_view(&t, app.left_sidebar_open).on_mouse_down(
         MouseButton::Left,
@@ -1015,7 +1094,7 @@ fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     );
 
     let cur_locale = crate::i18n::configured_locale();
-    let mut lang_buttons = div().flex().flex_none().items_center().gap(px(6.0));
+    let mut lang_buttons = div().flex().flex_wrap().items_center().gap(px(6.0));
     for (code, label) in crate::i18n::SUPPORTED_LOCALES {
         let is_selected = cur_locale == code;
         let btn = choice_chip(
@@ -1031,15 +1110,46 @@ fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         lang_buttons = lang_buttons.child(btn);
     }
 
-    let lang_row = setting_row(
+    let lang_row = form_block(
         &t,
         &crate::t!("settings-language"),
         &crate::t!("settings-language-desc"),
+        Some("globe"),
         lang_buttons,
         false,
     );
 
+    let mut style_cards = div().flex().w_full().gap(px(10.0));
+    for style in crate::theme::UiStyle::all() {
+        style_cards = style_cards.child(crate::ui::style_onboarding::style_preview_card(
+            &t,
+            style,
+            app.ui_style == style,
+            true,
+            cx,
+        ));
+    }
+    let style_block = form_row_with_extra(
+        &t,
+        &crate::t!("settings-ui-style"),
+        &crate::t!("settings-ui-style-desc"),
+        button_sized(
+            &t,
+            &crate::t!("settings-open-style-guide"),
+            ButtonKind::Secondary,
+            ButtonSize::Small,
+            Some("sparkles"),
+            cx.listener(|this, _, _, cx| {
+                this.run_command(AppCommand::OpenStyleOnboarding);
+                cx.notify();
+            }),
+        ),
+        style_cards,
+        false,
+    );
+
     let theme_card_group = setting_card(&t)
+        .child(style_block)
         .child(theme_block)
         .child(lang_row)
         .child(setting_row(
@@ -1060,7 +1170,10 @@ fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     div()
         .flex()
         .flex_col()
-        .child(section_title(&t, &crate::t!("settings-theme-section")).pt(px(4.0)))
+        .child(
+            section_title_icon(&t, Some("palette"), &crate::t!("settings-theme-section"))
+                .pt(px(4.0)),
+        )
         .child(theme_card_group)
         .child(crate::ui::fonts_ui::render_section(app, cx))
 }
@@ -1090,12 +1203,7 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     }
 
     // 1. Daily folder row
-    let mut folder_presets = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .justify_end()
-        .gap(px(6.0));
+    let mut folder_presets = div().flex().flex_wrap().items_center().gap(px(6.0));
     let mut daily_candidates: Vec<String> =
         FOLDER_PRESETS.iter().map(|s| (*s).to_string()).collect();
     for f in &top_folders {
@@ -1141,12 +1249,7 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             inbox_candidates.push(f.clone());
         }
     }
-    let mut inbox_presets = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .justify_end()
-        .gap(px(6.0));
+    let mut inbox_presets = div().flex().flex_wrap().items_center().gap(px(6.0));
     for name in inbox_candidates {
         let on = name == inbox_cfg.folder;
         let name_click = name.clone();
@@ -1184,12 +1287,7 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             todo_candidates.push(f.clone());
         }
     }
-    let mut todo_presets = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .justify_end()
-        .gap(px(6.0));
+    let mut todo_presets = div().flex().flex_wrap().items_center().gap(px(6.0));
     for name in todo_candidates {
         let on = name == inbox_cfg.todo_folder;
         let name_click = name.clone();
@@ -1340,16 +1438,16 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         ))
         .child(form_row_with_extra(
             &t,
-            "随手记 / 收集箱目录",
-            "快速随手记流文件与闪念卡片存放的文件夹，新建笔记自动套用随手记模板",
+            &crate::t!("settings-daily-inbox-folder"),
+            &crate::t!("settings-daily-inbox-folder-desc"),
             inbox_input,
             inbox_presets,
             false,
         ))
         .child(form_row_with_extra(
             &t,
-            "待办清单目录",
-            "专题待办清单笔记存放的文件夹，新建笔记自动套用待办清单模板",
+            &crate::t!("settings-daily-todo-folder"),
+            &crate::t!("settings-daily-todo-folder-desc"),
             todo_input,
             todo_presets,
             false,
@@ -1357,8 +1455,8 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .child(crate::ui::template_ui::folder_row(app, cx))
         .child(form_row_with_extra(
             &t,
-            "附件与图片目录",
-            "粘贴截图或拖入文件/图片时的保存位置",
+            &crate::t!("settings-daily-attach-folder"),
+            &crate::t!("settings-daily-attach-folder-desc"),
             attach_control,
             attach_extra,
             true,
@@ -1411,7 +1509,7 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
 
     let init_templates_btn = button_sized(
         &t,
-        "生成标准模板到目录",
+        &crate::t!("settings-daily-init-templates-btn"),
         ButtonKind::Secondary,
         ButtonSize::Small,
         Some("sparkles"),
@@ -1437,8 +1535,8 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .child(crate::ui::template_ui::inbox_template_row(app, cx))
         .child(setting_row(
             &t,
-            "标准模板文件",
-            "在模板目录生成 日记模板.md / 待办清单.md / 随手记卡片.md（支持 {{date}} {{time}} {{weekday}} {{cursor}}，不覆盖已有文件）",
+            &crate::t!("settings-daily-standard-templates"),
+            &crate::t!("settings-daily-standard-templates-desc"),
             init_templates_btn,
             true,
         ));
@@ -1446,11 +1544,27 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     div()
         .flex()
         .flex_col()
-        .child(section_title(&t, "核心目录").pt(px(4.0)))
+        .child(
+            section_title_icon(
+                &t,
+                Some("folder-open"),
+                &crate::t!("settings-daily-section-dirs"),
+            )
+            .pt(px(4.0)),
+        )
         .child(dirs_card)
-        .child(section_title(&t, "统一模板与日期格式"))
+        .child(section_title_icon(
+            &t,
+            Some("file-text"),
+            &crate::t!("settings-daily-section-templates"),
+        ))
         .child(templates_card)
-        .child(note(&t, &crate::t!("settings-daily-note-hint")))
+        .child(div().pt(px(12.0)).child(callout_banner(
+            &t,
+            "info-circle",
+            &crate::t!("settings-daily-note-hint"),
+            BadgeKind::Neutral,
+        )))
 }
 
 fn about_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
@@ -1480,13 +1594,12 @@ fn about_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                                     .text_size(px(20.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(t.tx)
-                                    .child("霁月 Jiyue"),
+                                    .child(SharedString::from(crate::t!("settings-about-brand"))),
                             )
                             .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .text_color(t.tx3)
-                                    .child("基于 GPUI 的本地 Markdown 笔记应用"),
+                                div().text_size(px(12.5)).text_color(t.tx3).child(
+                                    SharedString::from(crate::t!("settings-about-subtitle")),
+                                ),
                             ),
                     ),
             )
@@ -1505,13 +1618,19 @@ fn about_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(12.0))
         .child(brand_card)
-        .child(update_block(app, cx))
-        .child(note(
+        .child(section_title_icon(
             &t,
-            "笔记保存在本地的纯文本 Markdown 文件中，无需联网即可使用。",
+            Some("refresh"),
+            &crate::t!("settings-about-updates"),
         ))
+        .child(update_block(app, cx))
+        .child(div().pt(px(12.0)).child(callout_banner(
+            &t,
+            "shield",
+            &crate::t!("settings-about-local-first"),
+            BadgeKind::Ok,
+        )))
 }
 
 fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
@@ -1534,11 +1653,25 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .gap(px(16.0))
                     .child(
                         div()
-                            .text_size(px(13.0))
-                            .text_color(t.tx2)
-                            .child(SharedString::from(crate::t!("update-channel"))),
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(t.tx)
+                                    .child(SharedString::from(crate::t!("update-channel"))),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(t.tx3)
+                                    .child(SharedString::from(crate::t!("update-channel-desc"))),
+                            ),
                     )
                     .child(btn),
             )

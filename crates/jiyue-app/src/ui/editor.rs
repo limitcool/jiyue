@@ -74,7 +74,19 @@ pub fn render_editor(
                 );
                 cx.notify();
             }),
-        );
+        )
+        .on_scroll_wheel(cx.listener(|this, ev: &gpui::ScrollWheelEvent, _, cx| {
+            if !crate::ui::keymap::primary_held(&ev.modifiers) {
+                return;
+            }
+            let dy = f32::from(ev.delta.pixel_delta(px(24.0)).y);
+            if dy.abs() > 0.5 {
+                let delta = if dy > 0.0 { 1.0 } else { -1.0 };
+                super::fonts_ui::zoom_editor_size(this, Some(delta), cx);
+                cx.stop_propagation();
+                cx.notify();
+            }
+        }));
     // Source and Live both edit the note in the text editor. Live hides the markers away from the
     // caret (the editor's live view); Source shows every marker. Read shows the rendered note.
     let editing = matches!(mode, ViewMode::Source | ViewMode::Live);
@@ -111,7 +123,8 @@ pub fn render_editor(
         );
     }
 
-    if !editing {
+    let m = app.ui_style.metrics();
+    if !editing && m.bottom_mode_pill {
         area = area.child(
             div()
                 .absolute()
@@ -132,13 +145,16 @@ pub fn render_editor(
             div()
                 .absolute()
                 .inset_0()
+                .when(m.floating_sheet, |d| {
+                    d.rounded(px((crate::theme::RADIUS_L - 1.0).max(2.0)))
+                })
                 .border_2()
                 .border_color(t.ac)
                 .bg(t.ac_soft),
         );
     }
 
-    if show_pill {
+    if show_pill && m.bottom_mode_pill {
         area = area.child(mode_pill(app, cx));
     }
     area
@@ -897,11 +913,12 @@ fn callout(
     line: &str,
     cx: &mut Context<RustdianApp>,
 ) -> AnyElement {
+    let borderless = crate::theme::current_ui_style().metrics().borderless_blocks;
     let block = div()
         .flex()
         .gap(px(11.0))
         .px(px(15.0))
-        .py(px(12.0))
+        .py(px(if borderless { 14.0 } else { 12.0 }))
         .mt(px(6.0))
         .mb(px(10.0))
         .rounded(px(10.0))
@@ -1037,6 +1054,7 @@ fn code_block(
         body = body.child(styled);
     }
 
+    let borderless = crate::theme::current_ui_style().metrics().borderless_blocks;
     let block = div()
         .flex()
         .flex_col()
@@ -1044,8 +1062,7 @@ fn code_block(
         .mb(px(16.0))
         .rounded(px(10.0))
         .bg(t.raised)
-        .border_1()
-        .border_color(t.line)
+        .when(!borderless, |d| d.border_1().border_color(t.line))
         .overflow_hidden()
         .child(
             div()
@@ -1055,8 +1072,7 @@ fn code_block(
                 .h(px(32.0))
                 .pl(px(14.0))
                 .pr(px(8.0))
-                .border_b_1()
-                .border_color(t.line_soft)
+                .when(!borderless, |d| d.border_b_1().border_color(t.line_soft))
                 .child(
                     div()
                         .font_family(fonts::code_name())
@@ -1146,15 +1162,16 @@ fn table(
     };
     let total: f32 = weights.iter().sum();
 
+    let borderless = crate::theme::current_ui_style().metrics().borderless_blocks;
     let mut table = div()
         .flex()
         .flex_col()
         .mt(px(8.0))
         .mb(px(8.0))
         .rounded(px(10.0))
-        .border_1()
-        .border_color(t.line)
-        .bg(t.raised)
+        .when(!borderless, |d| {
+            d.border_1().border_color(t.line).bg(t.raised)
+        })
         .overflow_hidden();
 
     for (ri, cells) in parsed.iter().enumerate() {
@@ -1163,9 +1180,15 @@ fn table(
             .flex()
             .items_center()
             .px(px(14.0))
-            .h(px(if header { 34.0 } else { 36.0 }))
+            .h(px(if header {
+                if borderless { 36.0 } else { 34.0 }
+            } else if borderless {
+                40.0
+            } else {
+                36.0
+            }))
             .when(header, |d| {
-                d.bg(t.hover)
+                d.bg(if borderless { t.raised } else { t.hover })
                     .text_size(px(12.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.tx2)
@@ -1174,7 +1197,11 @@ fn table(
                 d.text_size(px(13.5))
                     .text_color(t.tx)
                     .border_t_1()
-                    .border_color(t.line_soft)
+                    .border_color(if borderless {
+                        t.border_subtle
+                    } else {
+                        t.line_soft
+                    })
             });
         for (ci, cell) in cells.iter().enumerate() {
             let w = weights.get(ci).copied().unwrap_or(1.0) / total;
@@ -1250,8 +1277,8 @@ fn mode_pill(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl IntoEleme
                 .rounded_full()
                 .bg(bg)
                 .border_1()
-                .border_color(t.line)
-                .shadow_md()
+                .border_color(t.border_default)
+                .shadow(t.shadow_popover())
                 .child(item("code", crate::t!("status-source"), ViewMode::Source))
                 .child(item(
                     "eye",

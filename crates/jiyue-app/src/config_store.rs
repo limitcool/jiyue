@@ -267,6 +267,11 @@ impl ConfigStore {
         }
     }
 
+    /// Returns the baseline `ui_style` without reading disk when already initialized.
+    pub fn baseline_ui_style(&self) -> Option<&str> {
+        self.ui_baseline.as_ref().map(|b| b.ui_style.as_str())
+    }
+
     /// Writes the interface preferences that changed since the last check to `[ui]` of the user's
     /// `config.toml`. Only the changed keys are written, on top of what the file holds, so a value
     /// that was set for this run only (for example by `--theme`) is not saved unless it changes.
@@ -289,6 +294,9 @@ impl ConfigStore {
         let mut disk: UiPrefs = config::load_section(&path, UI_SECTION).value;
         if base.theme != now.theme {
             disk.theme = now.theme.clone();
+        }
+        if base.ui_style != now.ui_style {
+            disk.ui_style = now.ui_style.clone();
         }
         if base.locale != now.locale {
             disk.locale = now.locale.clone();
@@ -376,12 +384,27 @@ pub fn saved_locale() -> String {
 /// Writes the interface preferences of the running app, at most once per change (called at the
 /// start of every render). A failure is reported once as a toast.
 pub fn sync_ui(app: &mut crate::RustdianApp) {
+    let ui_style = if app.ui_style_onboarding_open {
+        match app.configs.baseline_ui_style() {
+            Some(s) => s.to_string(),
+            None => app.configs.ui_prefs_on_disk().ui_style,
+        }
+    } else {
+        app.ui_style.as_str().to_string()
+    };
+    let (left_sidebar, right_sidebar) = if app.zen_mode {
+        app.zen_prev_panels
+            .unwrap_or((app.left_sidebar_open, app.right_sidebar_open))
+    } else {
+        (app.left_sidebar_open, app.right_sidebar_open)
+    };
     let now = UiPrefs {
         theme: crate::vaults::theme_arg(app.theme.kind).to_string(),
+        ui_style,
         locale: crate::i18n::configured_locale(),
         live_preview: app.live_preview,
-        left_sidebar: app.left_sidebar_open,
-        right_sidebar: app.right_sidebar_open,
+        left_sidebar,
+        right_sidebar,
     };
     if let Err(message) = app.configs.sync_ui_prefs(&now) {
         app.toast(ToastKind::Error, message);

@@ -22,8 +22,8 @@ use crate::ui::ext::ToastKind;
 use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{PickIndex, choice_chip};
 use crate::ui::widgets::{
-    BadgeKind, ButtonKind, LineInput, badge, button, form_row, icon_button, removable_tag_chip,
-    section_title, segmented, setting_card, toggle,
+    BadgeKind, ButtonKind, LineInput, badge, button, callout_banner, form_block, form_row,
+    icon_button, removable_tag_chip, section_title_icon, segmented, setting_card, toggle,
 };
 
 /// Outcome of the connection test shown next to its button.
@@ -609,7 +609,11 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         );
     }
 
-    col = col.child(section_title(&t, &crate::t!("ai-providers")));
+    col = col.child(section_title_icon(
+        &t,
+        Some("sparkles"),
+        &crate::t!("ai-providers"),
+    ));
     if cfg.providers.is_empty() && s.test.is_none() {
         col = col.child(
             setting_card(&t).py(px(10.0)).child(
@@ -639,7 +643,7 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
             ),
         );
     }
-    col = col.child(div().pt(px(8.0)).child(button(
+    col = col.child(div().flex().items_center().pt(px(8.0)).child(button(
         &t,
         &crate::t!("ai-add-provider"),
         ButtonKind::Secondary,
@@ -707,151 +711,119 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     }
 
     let active_card = setting_card(&t)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .py(px(10.0))
-                .border_b_1()
-                .border_color(t.line_soft)
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx)
-                        .child(SharedString::from(crate::t!("ai-chat-service"))),
-                )
-                .child(chat_row),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .py(px(10.0))
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx)
-                        .child(SharedString::from(crate::t!("ai-embed-service"))),
-                )
-                .child(embed_row),
-        );
-    col = col.child(section_title(&t, "模型分配")).child(active_card);
+        .child(form_block(
+            &t,
+            &crate::t!("ai-chat-service"),
+            "",
+            Some("cpu"),
+            chat_row,
+            false,
+        ))
+        .child(form_block(
+            &t,
+            &crate::t!("ai-embed-service"),
+            "",
+            Some("database"),
+            embed_row,
+            true,
+        ));
+    col = col
+        .child(section_title_icon(
+            &t,
+            Some("cpu"),
+            &crate::t!("ai-model-assignment"),
+        ))
+        .child(active_card);
 
     // Exclusions.
     let exclusion_card = setting_card(&t)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .py(px(10.0))
-                .border_b_1()
-                .border_color(t.line_soft)
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx)
-                        .child(SharedString::from(crate::t!("ai-excluded-folders"))),
-                )
-                .child(exclusion_list(app, ListKind::Folder, cx)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .py(px(10.0))
-                .border_b_1()
-                .border_color(t.line_soft)
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx)
-                        .child(SharedString::from(crate::t!("ai-excluded-tags"))),
-                )
-                .child(exclusion_list(app, ListKind::Tag, cx)),
-        )
-        .child(
-            div()
-                .py(px(10.0))
-                .text_size(px(12.0))
-                .text_color(t.tx3)
-                .child(SharedString::from(crate::t!("ai-exclusions-desc"))),
-        );
+        .child(form_block(
+            &t,
+            &crate::t!("ai-excluded-folders"),
+            "",
+            Some("folder"),
+            exclusion_list(app, ListKind::Folder, cx),
+            false,
+        ))
+        .child(form_block(
+            &t,
+            &crate::t!("ai-excluded-tags"),
+            "",
+            Some("tag"),
+            exclusion_list(app, ListKind::Tag, cx),
+            true,
+        ));
     col = col
-        .child(section_title(&t, "隐私与排除范围"))
-        .child(exclusion_card);
+        .child(section_title_icon(
+            &t,
+            Some("shield"),
+            &crate::t!("ai-privacy-exclusions"),
+        ))
+        .child(exclusion_card)
+        .child(div().pt(px(8.0)).child(callout_banner(
+            &t,
+            "info-circle",
+            &crate::t!("ai-exclusions-desc"),
+            BadgeKind::Neutral,
+        )));
 
     // Index & Privacy.
     let (status, is_error) = status_text(app);
-    let index_card = setting_card(&t)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(16.0))
-                .py(px(10.0))
-                .border_b_1()
-                .border_color(t.line_soft)
-                .child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_w_0()
-                        .flex_col()
-                        .gap(px(3.0))
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(if is_error { t.danger } else { t.tx })
-                                .child(status),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(t.tx3)
-                                .child(SharedString::from(crate::t!("ai-index-desc"))),
-                        ),
-                )
-                .child(button(
-                    &t,
-                    &crate::t!("ai-rebuild-index"),
-                    ButtonKind::Secondary,
-                    Some("refresh"),
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| rebuild(this, cx)),
-                )),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(3.0))
-                .py(px(10.0))
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx)
-                        .child(SharedString::from(crate::t!("ai-privacy"))),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(t.tx3)
-                        .child(SharedString::from(crate::t!("ai-privacy-desc"))),
-                ),
-        );
+    let index_card = setting_card(&t).child(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.0))
+            .py(px(10.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if is_error { t.danger } else { t.tx })
+                            .child(status),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .text_color(t.tx3)
+                            .child(SharedString::from(crate::t!("ai-index-desc"))),
+                    ),
+            )
+            .child(button(
+                &t,
+                &crate::t!("ai-rebuild-index"),
+                ButtonKind::Secondary,
+                Some("refresh"),
+                cx.listener(|this, _: &MouseDownEvent, _, cx| rebuild(this, cx)),
+            )),
+    );
+    let privacy_hint = format!(
+        "{}：{}",
+        crate::t!("ai-privacy"),
+        crate::t!("ai-privacy-desc")
+    );
     col = col
-        .child(section_title(&t, &crate::t!("ai-vector-index")))
-        .child(index_card);
+        .child(section_title_icon(
+            &t,
+            Some("database"),
+            &crate::t!("ai-vector-index"),
+        ))
+        .child(index_card)
+        .child(div().pt(px(8.0)).child(callout_banner(
+            &t,
+            "shield",
+            &privacy_hint,
+            BadgeKind::Neutral,
+        )));
 
     col.font_family(crate::ui::fonts::ui_name())
         .into_any_element()

@@ -10,9 +10,8 @@ pub const EDITOR_SIZE_RANGE: (f32, f32) = (10.0, 36.0);
 /// Code font size in px. `0` means "follow the editor" (90 % of the editor size).
 pub const CODE_SIZE_FOLLOW: f32 = 0.0;
 pub const CODE_SIZE_RANGE: (f32, f32) = (9.0, 32.0);
-/// Line height as a multiplier of the font size. The default reproduces the historic 26 px rows
-/// at a 15 px font.
-pub const LINE_HEIGHT_DEFAULT: f32 = 1.73;
+/// Line height as a multiplier of the font size.
+pub const LINE_HEIGHT_DEFAULT: f32 = 1.6;
 pub const LINE_HEIGHT_RANGE: (f32, f32) = (1.0, 2.5);
 
 /// `[appearance]` section. Every key has a default; an empty font name means "the built-in font".

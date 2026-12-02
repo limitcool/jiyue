@@ -7,7 +7,7 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, div, prelude::*, px,
 };
 
-use crate::theme::{ActiveTheme, ThemeKind};
+use crate::theme::{ActiveTheme, RADIUS_S, RADIUS_XL, ThemeKind};
 use crate::ui::icons::icon;
 use crate::ui::widgets::{LineInput, LineInputEvent};
 use crate::{AppCommand, RustdianApp};
@@ -130,7 +130,35 @@ pub fn commands() -> Vec<PaletteCommand> {
             AppCommand::Ext(crate::ui::ext::ExtCommand::UnfoldAll),
         ),
         cmd("打开设置", "settings", "Ctrl ,", AppCommand::OpenSettings),
+        cmd(
+            "循环切换视图模式",
+            "eye",
+            "Ctrl M",
+            AppCommand::CycleViewMode,
+        ),
+        cmd(
+            "切换阅读/编辑模式",
+            "book-2",
+            "Ctrl Shift M",
+            AppCommand::ToggleReadMode,
+        ),
+        cmd("切换禅模式", "focus-2", "Alt Z", AppCommand::ToggleZenMode),
+        cmd(
+            "切换界面风格",
+            "layout-columns",
+            "",
+            AppCommand::CycleUiStyle,
+        ),
+        cmd(
+            "打开界面风格引导…",
+            "sparkles",
+            "",
+            AppCommand::OpenStyleOnboarding,
+        ),
         cmd("切换主题", "palette", "Ctrl T", AppCommand::CycleTheme),
+        cmd("放大正文字号", "text-size", "Ctrl =", AppCommand::ZoomIn),
+        cmd("缩小正文字号", "text-size", "Ctrl -", AppCommand::ZoomOut),
+        cmd("重置正文字号", "text-size", "Ctrl 0", AppCommand::ZoomReset),
         cmd(
             "主题：纸",
             "palette",
@@ -373,7 +401,11 @@ fn run_entry(app: &mut RustdianApp, entry: Entry) {
 /// Creates the palette's query field and subscribes to it. Called once from `RustdianApp::new`.
 /// Typing, Enter (Submit) and Escape (Cancel) reach the app through `LineInputEvent`.
 pub fn install(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
-    let input = cx.new(|cx| LineInput::new(cx, PLACEHOLDER));
+    let input = cx.new(|cx| {
+        let mut inp = LineInput::new(cx, PLACEHOLDER);
+        inp.set_borderless(true, cx);
+        inp
+    });
     let sub = cx.subscribe(
         &input,
         |this: &mut RustdianApp, _, ev: &LineInputEvent, cx| {
@@ -451,12 +483,14 @@ fn key_chip(t: &ActiveTheme) -> gpui::Div {
         .items_center()
         .justify_center()
         .px(px(6.0))
-        .h(px(18.0))
-        .rounded(px(5.0))
+        .h(px(20.0))
+        .rounded(px(RADIUS_S))
         .border_1()
-        .border_color(t.line)
-        .bg(t.hover)
-        .text_size(px(11.5))
+        .border_b_2()
+        .border_color(t.border_default)
+        .bg(t.control_bg)
+        .shadow(t.shadow_control())
+        .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(t.tx2)
         .whitespace_nowrap()
@@ -557,7 +591,7 @@ impl RustdianApp {
             .border_b_1()
             .border_color(t.line_soft)
             .child(icon("search", 18.0, t.tx3))
-            .child(div().flex_1().min_w_0().child(field))
+            .child(div().flex_1().min_w_0().h(px(32.0)).child(field))
             .child(key_text("Esc", &t));
 
         let list = div()
@@ -578,7 +612,8 @@ impl RustdianApp {
             .px(px(16.0))
             .border_t_1()
             .border_color(t.line_soft)
-            .bg(t.hover)
+            .bg(t.panel)
+            .rounded_b(px(RADIUS_XL - 1.0))
             .text_size(px(11.5))
             .text_color(t.tx3)
             .child(footer_hint(
@@ -598,11 +633,11 @@ impl RustdianApp {
             .flex()
             .flex_col()
             .w(px(580.0))
-            .bg(t.raised)
+            .bg(t.elevated)
             .border_1()
-            .border_color(t.line)
-            .rounded(px(14.0))
-            .shadow_lg()
+            .border_color(t.border_default)
+            .rounded(px(RADIUS_XL))
+            .shadow(t.shadow_modal())
             .overflow_hidden()
             .font_family(crate::ui::fonts::ui_name())
             .text_size(px(13.0))

@@ -7,6 +7,7 @@ use gpui::{
 use super::ext::{ExtCommand, PaletteCommand};
 use super::icons::icon;
 use super::text_input::InlineFormat;
+use crate::theme::{RADIUS_L, RADIUS_S};
 use crate::{AppCommand, RustdianApp};
 
 const MARGIN: f32 = 8.0;
@@ -112,11 +113,11 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
         .flex()
         .items_center()
         .gap(px(2.0))
-        .rounded(px(8.0))
+        .rounded(px(RADIUS_L))
         .border_1()
-        .border_color(t.line)
-        .bg(t.raised)
-        .shadow_md()
+        .border_color(t.border_default)
+        .bg(t.elevated)
+        .shadow(t.shadow_popover())
         .font_family(crate::ui::fonts::ui_name())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
 
@@ -132,7 +133,7 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(5.0))
+                .rounded(px(RADIUS_S))
                 .cursor_pointer()
                 .text_size(px(12.5))
                 .text_color(fg)
@@ -175,7 +176,7 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(5.0))
+        .rounded(px(RADIUS_S))
         .cursor_pointer()
         .hover(|s| s.bg(t.hover))
         .on_mouse_down(

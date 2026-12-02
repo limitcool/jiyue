@@ -52,6 +52,15 @@ impl ViewMode {
     pub fn is_source(self) -> bool {
         self == Self::Source
     }
+
+    /// Cycles view mode: Live -> Read -> Source -> Live.
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::Live => Self::Read,
+            Self::Read => Self::Source,
+            Self::Source => Self::Live,
+        }
+    }
 }
 
 /// When the `live_preview` setting changed since it was last seen, the mode follows it.

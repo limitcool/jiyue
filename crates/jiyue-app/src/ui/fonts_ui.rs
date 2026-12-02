@@ -1,13 +1,14 @@
-//! The font and size rows of the 外观 page: the three font pickers (searchable, each name drawn in
-//! its own face), the body size, line height and code size steppers, a live
-//! preview and the reset buttons. Changes apply at once; the file is written after a short pause
-//! (see `schedule_save`). The rules live in `ui/fonts.rs`.
+//! The font and size rows of the 外观 page: a top live preview, single-row sliders with inline
+//! numeric entry and per-row reset buttons, and three searchable font family pickers. Changes
+//! apply at once; the file is written after a short pause (see `schedule_save`).
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, IntoElement, MouseButton, ScrollHandle, SharedString,
-    Subscription, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, Div, Focusable, FontWeight, IntoElement, MouseButton,
+    MouseDownEvent, Pixels, ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 use jiyue_core::config::appearance::{
     Appearance, CODE_SIZE_FOLLOW, CODE_SIZE_RANGE, EDITOR_SIZE_DEFAULT, EDITOR_SIZE_RANGE,
@@ -15,12 +16,12 @@ use jiyue_core::config::appearance::{
 };
 
 use crate::RustdianApp;
-use crate::theme::{ActiveTheme, CONTROL_MD, RADIUS_M};
+use crate::theme::{ActiveTheme, CONTROL_MD, RADIUS_M, RADIUS_S};
 use crate::ui::ext::ToastKind;
 use crate::ui::fonts::{self, Slot};
 use crate::ui::widgets::controls::{
-    ButtonKind, ButtonSize, button_sized, choice_chip, form_row, form_row_with_extra,
-    section_title, setting_card, stepper,
+    ButtonKind, ButtonSize, IconBtnSize, button_sized, form_row, icon_button_sized,
+    section_title_icon, setting_card, slider, toggle,
 };
 use crate::ui::widgets::{LineInput, LineInputEvent};
 
@@ -50,6 +51,7 @@ pub struct NumberEdit {
     pub field: NumField,
     pub input: gpui::Entity<LineInput>,
     _sub: Subscription,
+    _blur_sub: Subscription,
 }
 
 /// State of the font rows. Lives in `SettingsState`.
@@ -57,6 +59,10 @@ pub struct NumberEdit {
 pub struct FontUi {
     pub picker: Option<Picker>,
     pub number: Option<NumberEdit>,
+    /// Cached track bounds for continuous click/drag sliders.
+    editor_slider: Rc<Cell<Option<Bounds<Pixels>>>>,
+    line_slider: Rc<Cell<Option<Bounds<Pixels>>>>,
+    code_slider: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Counts the changes; a pending write runs only when it is still the latest one.
     save_seq: u64,
 }
@@ -68,6 +74,34 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let cfg = fonts::appearance();
     let snapshot = fonts::current();
     let m = fonts::current_metrics();
+
+    let sizing_modified_count =
+        usize::from((cfg.editor_font_size - EDITOR_SIZE_DEFAULT).abs() > 0.005)
+            + usize::from((cfg.line_height - LINE_HEIGHT_DEFAULT).abs() > 0.005)
+            + usize::from(cfg.code_font_size != CODE_SIZE_FOLLOW);
+
+    let sizing_card = setting_card(&t)
+        .child(form_row(
+            &t,
+            &crate::t!("settings-editor-font-size"),
+            &crate::t!("settings-editor-font-size-desc"),
+            editor_size_control(app, cx, &cfg),
+            false,
+        ))
+        .child(form_row(
+            &t,
+            &crate::t!("settings-line-height"),
+            &crate::t!("settings-line-height-desc"),
+            line_height_control(app, cx, &cfg),
+            false,
+        ))
+        .child(form_row(
+            &t,
+            &crate::t!("settings-code-font-size"),
+            &crate::t!("settings-code-font-size-desc"),
+            code_size_control(app, cx, &cfg),
+            true,
+        ));
 
     let ui_row = font_row(
         app,
@@ -102,53 +136,63 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .child(editor_row)
         .child(code_row);
 
-    let sizing_card = setting_card(&t)
-        .child(form_row_with_extra(
+    let mut sizing_header =
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(section_title_icon(
+                &t,
+                Some("sliders"),
+                &crate::t!("settings-font-section-sizing"),
+            ));
+    if sizing_modified_count >= 2 {
+        sizing_header = sizing_header.child(div().pt(px(8.0)).child(button_sized(
             &t,
-            &crate::t!("settings-editor-font-size"),
-            &crate::t!("settings-editor-font-size-desc"),
-            size_control(app, cx, NumField::EditorSize, &cfg),
-            preset_row(app, cx, &cfg),
-            false,
-        ))
-        .child(form_row(
-            &t,
-            &crate::t!("settings-line-height"),
-            &crate::t!("settings-line-height-desc"),
-            number_stepper(app, cx, NumField::LineHeight, line_text(&cfg), -1, 1, false),
-            false,
-        ))
-        .child(form_row(
-            &t,
-            &crate::t!("settings-code-font-size"),
-            &crate::t!("settings-code-font-size-desc"),
-            code_size_control(app, cx, &cfg),
-            true,
-        ));
+            &crate::t!("settings-font-reset"),
+            ButtonKind::Ghost,
+            ButtonSize::Xs,
+            Some("refresh"),
+            cx.listener(|this, _, _, cx| {
+                edit(this, cx, |a| {
+                    a.editor_font_size = EDITOR_SIZE_DEFAULT;
+                    a.code_font_size = CODE_SIZE_FOLLOW;
+                    a.line_height = LINE_HEIGHT_DEFAULT;
+                });
+                this.settings.fonts.number = None;
+                cx.notify();
+            }),
+        )));
+    }
 
     div()
         .flex()
         .flex_col()
         .mt(px(4.0))
-        .child(section_title(
+        .child(sizing_header)
+        .child(preview(
             &t,
+            &snapshot.editor_family,
+            &snapshot.code_family,
+            &cfg,
+            &m,
+        ))
+        .child(sizing_card)
+        .child(section_title_icon(
+            &t,
+            Some("text-size"),
             &crate::t!("settings-font-section-family"),
         ))
         .child(family_card)
         .children(missing_lines(&t, &snapshot.missing))
         .children(missing_lines(&t, &snapshot.clamp_warnings))
-        .child(section_title(
-            &t,
-            &crate::t!("settings-font-section-sizing"),
-        ))
-        .child(sizing_card)
-        .child(preview(
-            &t,
-            &snapshot.editor_family,
-            &snapshot.code_family,
-            &m,
-        ))
-        .child(reset_row(app, cx))
+}
+
+fn row_reset_btn(
+    t: &ActiveTheme,
+    on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    icon_button_sized(t, "refresh", IconBtnSize::Small, on_click)
 }
 
 // ---------------------------------------------------------------------------
@@ -192,7 +236,7 @@ fn font_row(
         .items_center()
         .justify_between()
         .gap(px(8.0))
-        .w(px(240.0))
+        .w(px(228.0))
         .h(px(CONTROL_MD))
         .px(px(10.0))
         .rounded(px(RADIUS_M))
@@ -227,11 +271,27 @@ fn font_row(
             }),
         );
     }
-    let mut wrap = div().relative().flex_none().w(px(240.0)).child(trigger);
+    let mut wrap = div().relative().flex_none().w(px(228.0)).child(trigger);
     if open && let Some(panel) = picker_panel(app, cx, slot, value) {
         wrap = wrap.child(gpui::deferred(panel).with_priority(10));
     }
-    form_row(&t, &title, &desc, wrap, last)
+    let mut right = div().flex().flex_none().items_center().gap(px(6.0));
+    if !value.is_empty() {
+        right = right.child(row_reset_btn(
+            &t,
+            cx.listener(move |this, _, _, cx| {
+                edit(this, cx, |a| match slot {
+                    Slot::Ui => a.ui_font.clear(),
+                    Slot::Editor => a.editor_font.clear(),
+                    Slot::Code => a.code_font.clear(),
+                });
+                this.settings.fonts.picker = None;
+                cx.notify();
+            }),
+        ));
+    }
+    right = right.child(wrap);
+    form_row(&t, &title, &desc, right, last)
 }
 
 /// The searchable list under a font row: the default entry first, then the matches.
@@ -306,11 +366,11 @@ fn picker_panel(
             .top(px(CONTROL_MD + 4.0))
             .right_0()
             .w(px(280.0))
-            .rounded(px(RADIUS_M))
+            .rounded(px(crate::theme::RADIUS_L))
             .border_1()
             .border_color(t.border_default)
             .bg(t.elevated)
-            .shadow_lg()
+            .shadow(t.shadow_popover())
             .occlude()
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -487,45 +547,138 @@ fn fmt_num(v: f32) -> String {
     }
 }
 
-fn line_text(cfg: &Appearance) -> String {
-    format!("{:.2}", cfg.line_height)
+fn fmt_line_height(v: f32) -> String {
+    let rounded = (v * 100.0).round() / 100.0;
+    if (rounded * 10.0 - (rounded * 10.0).round()).abs() < 1e-3 {
+        format!("{rounded:.1}")
+    } else {
+        format!("{rounded:.2}")
+    }
 }
 
-fn size_control(
-    app: &RustdianApp,
-    cx: &mut Context<RustdianApp>,
-    field: NumField,
-    cfg: &Appearance,
-) -> Div {
-    number_stepper(
+fn line_text(cfg: &Appearance) -> String {
+    fmt_line_height(cfg.line_height)
+}
+
+fn range_fraction(value: f32, bounds: (f32, f32)) -> f32 {
+    let span = (bounds.1 - bounds.0).max(1e-4);
+    ((value - bounds.0) / span).clamp(0.0, 1.0)
+}
+
+fn editor_size_control(app: &RustdianApp, cx: &mut Context<RustdianApp>, cfg: &Appearance) -> Div {
+    let t = app.theme;
+    let bounds = fonts::STEP_EDITOR;
+    let modified = (cfg.editor_font_size - EDITOR_SIZE_DEFAULT).abs() > 0.005;
+
+    let mut row = div().flex().flex_none().items_center().gap(px(8.0));
+    if modified {
+        row = row.child(row_reset_btn(
+            &t,
+            cx.listener(|this, _, _, cx| {
+                this.settings.fonts.number = None;
+                edit(this, cx, |a| a.editor_font_size = EDITOR_SIZE_DEFAULT);
+                cx.notify();
+            }),
+        ));
+    }
+
+    let track = slider(
+        "editor_size_slider",
+        &t,
+        152.0,
+        range_fraction(cfg.editor_font_size, bounds),
+        Some(range_fraction(EDITOR_SIZE_DEFAULT, bounds)),
+        app.settings.fonts.editor_slider.clone(),
+        cx.listener(move |this, frac: &f32, _, cx| {
+            this.settings.fonts.number = None;
+            let next = (bounds.0 + *frac * (bounds.1 - bounds.0))
+                .round()
+                .clamp(bounds.0, bounds.1);
+            edit(this, cx, |a| a.editor_font_size = next);
+            cx.notify();
+        }),
+        cx.listener(move |this, dir: &i32, _, cx| {
+            this.settings.fonts.number = None;
+            edit(this, cx, |a| {
+                a.editor_font_size = fonts::step_float(a.editor_font_size, *dir as f32, bounds);
+            });
+            cx.notify();
+        }),
+    );
+
+    row.child(track).child(editable_value(
         app,
         cx,
-        field,
+        NumField::EditorSize,
         format!("{} px", fmt_num(cfg.editor_font_size)),
-        -1,
-        1,
-        false,
-    )
+    ))
+}
+
+fn line_height_control(app: &RustdianApp, cx: &mut Context<RustdianApp>, cfg: &Appearance) -> Div {
+    let t = app.theme;
+    let bounds = fonts::STEP_LINE;
+    let step = fonts::LINE_HEIGHT_STEP;
+    let modified = (cfg.line_height - LINE_HEIGHT_DEFAULT).abs() > 0.005;
+
+    let mut row = div().flex().flex_none().items_center().gap(px(8.0));
+    if modified {
+        row = row.child(row_reset_btn(
+            &t,
+            cx.listener(|this, _, _, cx| {
+                this.settings.fonts.number = None;
+                edit(this, cx, |a| a.line_height = LINE_HEIGHT_DEFAULT);
+                cx.notify();
+            }),
+        ));
+    }
+
+    let track = slider(
+        "line_height_slider",
+        &t,
+        152.0,
+        range_fraction(cfg.line_height, bounds),
+        Some(range_fraction(LINE_HEIGHT_DEFAULT, bounds)),
+        app.settings.fonts.line_slider.clone(),
+        cx.listener(move |this, frac: &f32, _, cx| {
+            this.settings.fonts.number = None;
+            let raw = bounds.0 + *frac * (bounds.1 - bounds.0);
+            let snapped = ((raw / step).round() * step * 100.0).round() / 100.0;
+            edit(this, cx, |a| {
+                a.line_height = snapped.clamp(bounds.0, bounds.1)
+            });
+            cx.notify();
+        }),
+        cx.listener(move |this, dir: &i32, _, cx| {
+            this.settings.fonts.number = None;
+            edit(this, cx, |a| {
+                a.line_height = fonts::step_grid(a.line_height, step, *dir, bounds);
+            });
+            cx.notify();
+        }),
+    );
+
+    row.child(track).child(editable_value(
+        app,
+        cx,
+        NumField::LineHeight,
+        line_text(cfg),
+    ))
 }
 
 fn code_size_control(app: &RustdianApp, cx: &mut Context<RustdianApp>, cfg: &Appearance) -> Div {
     let t = app.theme;
+    let bounds = fonts::STEP_CODE;
     let following = cfg.code_font_size == CODE_SIZE_FOLLOW;
-    let display_size = if following {
-        fonts::current().code_size
-    } else {
-        cfg.code_font_size
-    };
 
-    let follow_chip = choice_chip(
+    let switch = toggle(
         &t,
-        &crate::t!("settings-font-follow-toggle"),
         following,
         cx.listener(move |this, _, _, cx| {
+            this.settings.fonts.number = None;
             let resolved = fonts::current().code_size;
             edit(this, cx, |a| {
                 if a.code_font_size == CODE_SIZE_FOLLOW {
-                    a.code_font_size = fonts::step_float(resolved, 0.0, fonts::STEP_CODE);
+                    a.code_font_size = resolved.round().clamp(bounds.0, bounds.1);
                 } else {
                     a.code_font_size = CODE_SIZE_FOLLOW;
                 }
@@ -534,35 +687,103 @@ fn code_size_control(app: &RustdianApp, cx: &mut Context<RustdianApp>, cfg: &App
         }),
     );
 
-    let step = number_stepper(
-        app,
-        cx,
-        NumField::CodeSize,
-        format!("{} px", fmt_num(display_size)),
-        -1,
-        1,
-        following,
+    if following {
+        let display_size = fonts::current().code_size;
+        return div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(26.0))
+                    .px(px(9.0))
+                    .rounded(px(RADIUS_S))
+                    .border_1()
+                    .border_color(t.border_subtle)
+                    .bg(t.input_bg)
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.tx2)
+                    .whitespace_nowrap()
+                    .child(SharedString::from(crate::t!(
+                        "settings-font-code-auto",
+                        size = fmt_num(display_size)
+                    ))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(t.tx2)
+                            .whitespace_nowrap()
+                            .child(SharedString::from(crate::t!("settings-font-code-follow"))),
+                    )
+                    .child(switch),
+            );
+    }
+
+    let track = slider(
+        "code_size_slider",
+        &t,
+        112.0,
+        range_fraction(cfg.code_font_size, bounds),
+        None,
+        app.settings.fonts.code_slider.clone(),
+        cx.listener(move |this, frac: &f32, _, cx| {
+            this.settings.fonts.number = None;
+            let next = (bounds.0 + *frac * (bounds.1 - bounds.0))
+                .round()
+                .clamp(bounds.0, bounds.1);
+            edit(this, cx, |a| a.code_font_size = next);
+            cx.notify();
+        }),
+        cx.listener(move |this, dir: &i32, _, cx| {
+            this.settings.fonts.number = None;
+            edit(this, cx, |a| {
+                a.code_font_size = fonts::step_float(a.code_font_size, *dir as f32, bounds);
+            });
+            cx.notify();
+        }),
     );
 
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(8.0))
-        .child(follow_chip)
-        .child(step)
+        .gap(px(6.0))
+        .child(row_reset_btn(
+            &t,
+            cx.listener(|this, _, _, cx| {
+                this.settings.fonts.number = None;
+                edit(this, cx, |a| a.code_font_size = CODE_SIZE_FOLLOW);
+                cx.notify();
+            }),
+        ))
+        .child(track)
+        .child(editable_value(
+            app,
+            cx,
+            NumField::CodeSize,
+            format!("{} px", fmt_num(cfg.code_font_size)),
+        ))
+        .child(switch)
 }
 
-/// Integrated stepper: `− | value | +`. The value opens a compact inline input on click.
-fn number_stepper(
+/// Clickable numeric readout that switches inline into a compact text input.
+fn editable_value(
     app: &RustdianApp,
     cx: &mut Context<RustdianApp>,
     field: NumField,
     label: String,
-    down: i32,
-    up: i32,
-    muted: bool,
-) -> Div {
+) -> AnyElement {
     let t = app.theme;
     let editing = app
         .settings
@@ -570,24 +791,33 @@ fn number_stepper(
         .number
         .as_ref()
         .filter(|n| n.field == field);
-    let value: AnyElement = match editing {
+    match editing {
         Some(n) => div()
-            .w(px(72.0))
-            .h_full()
+            .flex()
+            .flex_none()
+            .items_center()
+            .w(px(64.0))
+            .h(px(26.0))
             .px(px(4.0))
+            .rounded(px(RADIUS_S))
+            .border_1()
+            .border_color(t.ac)
+            .bg(t.surface)
             .child(n.input.clone())
             .into_any_element(),
         None => div()
             .flex()
+            .flex_none()
             .items_center()
-            .justify_center()
-            .min_w(px(64.0))
-            .h_full()
-            .px(px(10.0))
+            .justify_end()
+            .min_w(px(54.0))
+            .h(px(26.0))
+            .px(px(6.0))
+            .rounded(px(RADIUS_S))
             .cursor_pointer()
             .text_size(px(12.5))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(if muted { t.tx2 } else { t.tx })
+            .text_color(t.tx)
             .hover(|s| s.bg(t.hover))
             .whitespace_nowrap()
             .child(SharedString::from(label))
@@ -599,38 +829,7 @@ fn number_stepper(
                 }),
             )
             .into_any_element(),
-    };
-    stepper(
-        &t,
-        value,
-        cx.listener(move |this, _, _, cx| {
-            step(this, field, down, cx);
-            cx.notify();
-        }),
-        cx.listener(move |this, _, _, cx| {
-            step(this, field, up, cx);
-            cx.notify();
-        }),
-    )
-}
-
-/// One step of a field. `delta` is the stepper's unit: sizes and the line height use `±1`, which
-/// the rules in `fonts::step_*` turn into the next value.
-fn step(app: &mut RustdianApp, field: NumField, delta: i32, cx: &mut Context<RustdianApp>) {
-    let body = fonts::appearance().editor_font_size;
-    edit(app, cx, |a| match field {
-        NumField::EditorSize => {
-            a.editor_font_size =
-                fonts::step_float(a.editor_font_size, delta as f32, fonts::STEP_EDITOR);
-        }
-        NumField::CodeSize => {
-            a.code_font_size =
-                fonts::step_code(a.code_font_size, body, delta as f32, fonts::STEP_CODE);
-        }
-        NumField::LineHeight => {
-            a.line_height = fonts::step_float(a.line_height, delta as f32 / 10.0, fonts::STEP_LINE);
-        }
-    });
+    }
 }
 
 /// Starts typing into a numeric field.
@@ -650,7 +849,7 @@ fn open_number(
                 fmt_num(cfg.code_font_size)
             }
         }
-        NumField::LineHeight => format!("{:.2}", cfg.line_height),
+        NumField::LineHeight => fmt_line_height(cfg.line_height),
     };
     app.settings.fonts.picker = None;
     let input = cx.new(|cx| LineInput::new(cx, "数值"));
@@ -659,6 +858,7 @@ fn open_number(
         i.set_theme(theme, cx);
         i.set_borderless(true, cx);
         i.set_text(&text, cx);
+        i.select_all(cx);
     });
     let sub = cx.subscribe(
         &input,
@@ -676,11 +876,29 @@ fn open_number(
             cx.notify();
         },
     );
+    let fh = input.read(cx).focus_handle(cx);
+    let blur_sub = cx.on_focus_out(&fh, window, move |this: &mut RustdianApp, _, _, cx| {
+        let text = this
+            .settings
+            .fonts
+            .number
+            .as_ref()
+            .filter(|n| n.field == field)
+            .map(|n| n.input.read(cx).text());
+        if let Some(text) = text {
+            if let Some(v) = fonts::parse_number(&text) {
+                apply_number(this, field, v, cx);
+            }
+            this.settings.fonts.number = None;
+            cx.notify();
+        }
+    });
     input.update(cx, |i, _| i.focus(window));
     app.settings.fonts.number = Some(NumberEdit {
         field,
         input,
         _sub: sub,
+        _blur_sub: blur_sub,
     });
 }
 
@@ -692,37 +910,14 @@ fn apply_number(app: &mut RustdianApp, field: NumField, v: f32, cx: &mut Context
             a.editor_font_size = v.clamp(EDITOR_SIZE_RANGE.0, EDITOR_SIZE_RANGE.1)
         }
         NumField::CodeSize => {
-            a.code_font_size = if v == 0.0 {
-                CODE_SIZE_FOLLOW
-            } else {
-                v.clamp(CODE_SIZE_RANGE.0, CODE_SIZE_RANGE.1)
-            };
+            a.code_font_size = v.clamp(CODE_SIZE_RANGE.0, CODE_SIZE_RANGE.1);
         }
         NumField::LineHeight => a.line_height = v,
     });
 }
 
-/// The quick presets of the body size, rendered inside the same row container.
-fn preset_row(app: &RustdianApp, cx: &mut Context<RustdianApp>, cfg: &Appearance) -> Div {
-    let t = app.theme;
-    let mut row = div().flex().flex_wrap().gap(px(6.0)).justify_end();
-    for &p in fonts::EDITOR_PRESETS.iter() {
-        let on = fonts::snap_preset(cfg.editor_font_size, &[p]).is_some();
-        row = row.child(choice_chip(
-            &t,
-            &fmt_num(p),
-            on,
-            cx.listener(move |this, _, _, cx| {
-                edit(this, cx, |a| a.editor_font_size = p);
-                cx.notify();
-            }),
-        ));
-    }
-    row
-}
-
 // ---------------------------------------------------------------------------
-// Preview, warnings and resets
+// Preview and warnings
 // ---------------------------------------------------------------------------
 
 fn missing_lines(t: &ActiveTheme, messages: &[String]) -> Vec<Div> {
@@ -739,18 +934,38 @@ fn missing_lines(t: &ActiveTheme, messages: &[String]) -> Vec<Div> {
 }
 
 /// A short sample in the chosen body and code faces and sizes.
-fn preview(t: &ActiveTheme, body: &str, code: &str, m: &fonts::Metrics) -> Div {
+fn preview(t: &ActiveTheme, body: &str, code: &str, cfg: &Appearance, m: &fonts::Metrics) -> Div {
     let h2 = m.heading[1];
+    let meta = crate::t!(
+        "settings-font-preview-meta",
+        body = fmt_num(m.font),
+        lh = fmt_line_height(cfg.line_height),
+        line = fmt_num(m.line),
+        code = fmt_num(m.code)
+    );
     setting_card(t)
-        .mt(px(14.0))
-        .py(px(14.0))
+        .mb(px(10.0))
+        .py(px(12.0))
         .gap(px(6.0))
         .child(
             div()
-                .text_size(px(11.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.tx3)
-                .child(SharedString::from(crate::t!("settings-font-preview-title"))),
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.tx3)
+                        .child(SharedString::from(crate::t!("settings-font-preview-title"))),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.tx3)
+                        .child(SharedString::from(meta)),
+                ),
         )
         .child(
             div()
@@ -773,55 +988,18 @@ fn preview(t: &ActiveTheme, body: &str, code: &str, m: &fonts::Metrics) -> Div {
         )
         .child(
             div()
+                .px(px(10.0))
+                .py(px(6.0))
+                .rounded(px(RADIUS_M))
+                .border_1()
+                .border_color(t.border_subtle)
+                .bg(t.input_bg)
                 .font_family(SharedString::from(code.to_string()))
                 .text_size(px(m.code))
                 .line_height(px(m.code_row))
                 .text_color(t.tx2)
-                .child("fn main() { println!(\"你好，世界\"); }"),
+                .child("fn main() { println!(\"你好，世界 · Jiyue\"); }"),
         )
-}
-
-/// Buttons that put the font names and the sizes back to their defaults.
-fn reset_row(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
-    let t = app.theme;
-    div()
-        .flex()
-        .items_center()
-        .justify_end()
-        .gap(px(8.0))
-        .pt(px(12.0))
-        .child(button_sized(
-            &t,
-            &crate::t!("settings-font-reset-family"),
-            ButtonKind::Secondary,
-            ButtonSize::Small,
-            Some("refresh"),
-            cx.listener(|this, _, _, cx| {
-                edit(this, cx, |a| {
-                    a.ui_font.clear();
-                    a.editor_font.clear();
-                    a.code_font.clear();
-                });
-                this.settings.fonts.picker = None;
-                cx.notify();
-            }),
-        ))
-        .child(button_sized(
-            &t,
-            &crate::t!("settings-font-reset-size"),
-            ButtonKind::Secondary,
-            ButtonSize::Small,
-            Some("refresh"),
-            cx.listener(|this, _, _, cx| {
-                edit(this, cx, |a| {
-                    a.editor_font_size = EDITOR_SIZE_DEFAULT;
-                    a.code_font_size = CODE_SIZE_FOLLOW;
-                    a.line_height = LINE_HEIGHT_DEFAULT;
-                });
-                this.settings.fonts.number = None;
-                cx.notify();
-            }),
-        ))
 }
 
 // ---------------------------------------------------------------------------
@@ -840,6 +1018,41 @@ pub fn edit(
     let (clean, _) = value.clamped();
     fonts::set_appearance(clean);
     schedule_save(app, cx);
+}
+
+pub fn schedule_save_public(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
+    schedule_save(app, cx);
+}
+
+/// Zooms the editor body font size synchronously (for `run_command` keybindings without `Context`).
+/// Sets `app.pending_font_save = true` so the next render schedules debounced disk persistence.
+pub fn zoom_editor_size_sync(app: &mut RustdianApp, delta: Option<f32>) {
+    let mut value = fonts::appearance();
+    let next = match delta {
+        Some(d) => fonts::step_float(value.editor_font_size, d, fonts::STEP_EDITOR),
+        None => EDITOR_SIZE_DEFAULT,
+    };
+    if (next - value.editor_font_size).abs() < 0.005 && delta.is_some() {
+        return;
+    }
+    value.editor_font_size = next;
+    let (clean, _) = value.clamped();
+    let applied = clean.editor_font_size;
+    fonts::set_appearance(clean);
+    app.pending_font_save = true;
+    app.toast(
+        ToastKind::Info,
+        crate::t!("toast-editor-font-size", size = fmt_num(applied)),
+    );
+}
+
+/// Zooms the editor body font size and immediately schedules debounced saving.
+pub fn zoom_editor_size(app: &mut RustdianApp, delta: Option<f32>, cx: &mut Context<RustdianApp>) {
+    zoom_editor_size_sync(app, delta);
+    if app.pending_font_save {
+        app.pending_font_save = false;
+        schedule_save(app, cx);
+    }
 }
 
 fn schedule_save(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
@@ -889,8 +1102,13 @@ mod tests {
     }
 
     #[test]
-    fn line_height_shows_two_decimals() {
+    fn line_height_shows_clean_decimals() {
         let cfg = Appearance::default();
-        assert_eq!(line_text(&cfg), "1.73");
+        assert_eq!(line_text(&cfg), "1.6");
+        let quarter = Appearance {
+            line_height: 1.75,
+            ..Appearance::default()
+        };
+        assert_eq!(line_text(&quarter), "1.75");
     }
 }
