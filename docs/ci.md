@@ -90,14 +90,19 @@ workflow; if not, `checks` fails and `publish` never runs. Then copy the jobs in
 - Cache keys: `Swatinem/rust-cache` keys on the runner OS, `CARGO_*` env vars, and `Cargo.lock` hash. In
   `ci.yml` the test jobs share one key per matrix entry (`shared-key: test-<name>`) and only `main` saves
   the cache (`save-if`); pull requests and tag runs restore it. `clippy`, `release.yml`, and `cache-warm.yml`
-  all use matching `shared-key` values (`clippy-ubuntu-24.04`, `windows-release-<arch>`,
+  all use matching `shared-key` values (`clippy-ubuntu-22.04`, `windows-release-<arch>`,
   `macos-release-<arch>`, `linux-release-<os>-<arch>`, `android-ffi`) and identical `CARGO_*` env vars so
   `v*` tag builds inherit the pre-warmed caches from `main`.
+- Linux apt packages: all Linux jobs install system packages through the local composite action
+  `.github/actions/install-linux-apt/action.yml`, which caches downloaded `.deb` archives via
+  `actions/cache@v6` (keyed by OS release, arch, package list hash, and runner `ImageVersion`) and installs
+  them offline with `dpkg -i` on cache hit (falling back to online `apt-get` if repair is needed).
 - Runner labels (checked against actions/runner-images, 2026-11-06): `windows-latest`, `windows-11-arm`
   (Windows 11 Arm64 with Visual Studio 2026, which includes the MSVC ARM64 tools and LLVM), `macos-latest`
   (Apple silicon), `macos-15-intel` (used only by `ci.yml` test matrix), `ubuntu-24.04`, `ubuntu-24.04-arm`
-  (used by `ci.yml`, `clippy`, and `android`), plus `ubuntu-22.04` and `ubuntu-22.04-arm` (used by both
-  `release.yml` and `cache-warm.yml` for Linux packaging so binaries remain compatible with `glibc >= 2.35`).
+  (used by `ci.yml` test matrix and `android`), plus `ubuntu-22.04` and `ubuntu-22.04-arm` (used by
+  `clippy` and by both `release.yml` and `cache-warm.yml` for Linux packaging so binaries remain compatible
+  with `glibc >= 2.35`).
 - `rust-toolchain.toml` sets only the channel. `release.yml` and `cache-warm.yml` cross-compile macOS x64
   (`x86_64-apple-darwin`) on `macos-latest` (Apple silicon) for faster builds and reliable `hdiutil` DMG
   packaging.

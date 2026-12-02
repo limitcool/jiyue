@@ -12,6 +12,7 @@ on:
       - rust-toolchain.toml
       - installer/.config/dotnet-tools.json
       - .github/workflows/cache-warm.yml
+      - .github/actions/install-linux-apt/action.yml
   workflow_dispatch:
     inputs:
       include_arm:
@@ -36,7 +37,7 @@ env:
     pkg-config cmake clang libclang-dev libfontconfig-dev libfreetype-dev
     libasound2-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev
     libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libzstd-dev
-    libvulkan-dev mesa-vulkan-drivers
+    libvulkan-dev
 
 jobs:
   prepare:
@@ -73,14 +74,14 @@ jobs:
 
   clippy-cache:
     name: Warm clippy cache
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_APT
+        uses: ./.github/actions/install-linux-apt
+        with:
+          packages: ${{ env.LINUX_APT }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
@@ -88,7 +89,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
-          shared-key: clippy-ubuntu-24.04
+          shared-key: clippy-ubuntu-22.04
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   windows:
@@ -180,9 +181,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_APT
+        uses: ./.github/actions/install-linux-apt
+        with:
+          packages: ${{ env.LINUX_APT }} desktop-file-utils appstream
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
@@ -219,9 +220,9 @@ jobs:
         with:
           shared-key: android-ffi
       - name: Install native build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build clang pkg-config
+        uses: ./.github/actions/install-linux-apt
+        with:
+          packages: cmake ninja-build clang pkg-config
       - name: Ensure Android NDK 27
         shell: bash
         run: |
