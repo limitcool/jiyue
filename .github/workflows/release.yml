@@ -393,51 +393,53 @@ jobs:
         run: cargo packager -p jiyue --release -f deb
 
       # Optional: AppImage. cargo-packager downloads linuxdeploy itself (its "continuous" release is unpinned).
-      # Repack with appimagetool to fix cargo-packager 0.11.8 packing AppRun with mode 0744 (fails under firejail)
-      # and to embed AppStream metadata (usr/share/metainfo/com.limitcool.jiyue.appdata.xml).
+      # Newer appimagetool builds reject cargo-packager 0.11.8's 0744 AppRun before creating an AppImage,
+      # so let cargo-packager populate jiyue.AppDir via linuxdeploy, then fix permissions, embed AppStream
+      # metadata (usr/share/metainfo/com.limitcool.jiyue.appdata.xml), validate, and pack with appimagetool.
       - name: Package the AppImage (optional)
         id: appimage
         continue-on-error: true
         shell: bash
         env:
           APPIMAGE_ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          cargo packager -p jiyue --release -f appimage
+          # cargo-packager 0.11.8 copies AppRun with mode 0744, which newer appimagetool rejects at the final step.
+          # Ignore that exit code here and verify that linuxdeploy populated jiyue.AppDir below.
+          cargo packager -p jiyue --release -f appimage || true
 
-          appimage=$(ls dist/*.AppImage | head -n 1)
-          if [ -z "${appimage:-}" ]; then
-            echo "No AppImage produced by cargo-packager" >&2
+          # Remove any unfixed AppImage so a failed repack never uploads a broken artifact.
+          rm -f dist/*.AppImage
+
+          appdir="$GITHUB_WORKSPACE/dist/.cargo-packager/appimage/jiyue.AppDir"
+          if [ ! -d "$appdir" ] || [ ! -f "$appdir/AppRun" ] || [ ! -f "$appdir/usr/bin/jiyue" ]; then
+            echo "AppDir was not populated by cargo-packager / linuxdeploy: $appdir" >&2
             exit 1
           fi
+
+          chmod 0755 "$appdir/AppRun"
+          chmod -R a+rX "$appdir"
+          install -Dm644 "$GITHUB_WORKSPACE/packaging/linux/com.limitcool.jiyue.appdata.xml" \
+            "$appdir/usr/share/metainfo/com.limitcool.jiyue.appdata.xml"
+
+          desktop-file-validate "$appdir"/*.desktop
+          appstreamcli validate-tree --no-net "$appdir"
 
           workdir=$(mktemp -d)
           trap 'rm -rf "$workdir"' EXIT
 
-          # Move the raw AppImage out of dist/ so a failed repack never uploads an unfixed artifact.
-          mv "$appimage" "$workdir/raw.AppImage"
-
           (
             cd "$workdir"
-            ./raw.AppImage --appimage-extract >/dev/null
-            chmod 0755 squashfs-root/AppRun
-            chmod -R a+rX squashfs-root
-            install -Dm644 "$GITHUB_WORKSPACE/packaging/linux/com.limitcool.jiyue.appdata.xml" \
-              squashfs-root/usr/share/metainfo/com.limitcool.jiyue.appdata.xml
-
-            desktop-file-validate squashfs-root/*.desktop
-            appstreamcli validate-tree --no-net squashfs-root
-
             curl -fsSL -o appimagetool \
               "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${APPIMAGE_ARCH}.AppImage"
             chmod +x appimagetool
-            ARCH="${APPIMAGE_ARCH}" ./appimagetool --no-appstream squashfs-root "$workdir/repacked.AppImage"
+            ARCH="${APPIMAGE_ARCH}" ./appimagetool --no-appstream "$appdir" "$workdir/repacked.AppImage"
           )
 
-          # Verify the repacked AppImage before moving it back into dist/.
+          # Verify the packed AppImage before moving it into dist/.
           (
             cd "$workdir"
-            rm -rf squashfs-root
             ./repacked.AppImage --appimage-extract >/dev/null
             mode=$(stat -c '%a' squashfs-root/AppRun)
             echo "Verified AppRun mode: $mode"
@@ -445,8 +447,9 @@ jobs:
             [ -f squashfs-root/usr/share/metainfo/com.limitcool.jiyue.appdata.xml ]
           )
 
-          mv "$workdir/repacked.AppImage" "$appimage"
-          chmod +x "$appimage"
+          out="dist/jiyue_${VERSION}_${APPIMAGE_ARCH}.AppImage"
+          mv "$workdir/repacked.AppImage" "$out"
+          chmod +x "$out"
 
       - uses: actions/upload-artifact@v7
         with:

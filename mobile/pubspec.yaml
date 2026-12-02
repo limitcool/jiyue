@@ -1,7 +1,7 @@
 name: jiyue_mobile
 description: "Jiyue Mobile (霁月) - Fast, elegant local-first Markdown notes with S3/WebDAV sync."
 publish_to: 'none'
-version: 0.5.2+15
+version: 0.5.3+16
 
 environment:
   sdk: ^3.7.2

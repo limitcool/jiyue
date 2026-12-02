@@ -3,6 +3,22 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.5.3] - 2026-12-02
+
+### 中文
+
+**Linux x86_64 AppImage 打包与发布流水线修复**
+- **修复新版 `appimagetool` 权限检查导致 `x86_64.AppImage` 缺失的问题**：`cargo-packager 0.11.8` 会以 `0744` 模式写入 `AppRun`，新版 `appimagetool` 会在打包前直接拒绝生成产物；现改为在 `cargo-packager` 通过 `linuxdeploy` 部署完 `jiyue.AppDir` 后直接修正权限（`AppRun` `0755` / 全目录 `a+rX`）、嵌入 `com.limitcool.jiyue.appdata.xml` 并调用 `appimagetool` 封包与二次校验，确保 `x86_64` 与 `aarch64` AppImage 稳定产出。
+- **CI 缓存与构建环境优化**：缓存 Linux APT 系统依赖并对齐 `clippy` 运行环境至 `ubuntu-22.04`。
+
+---
+
+### English
+
+**Linux x86_64 AppImage Packaging & Release Pipeline Fixes**
+- **Fix missing `x86_64.AppImage` with newer `appimagetool` permission checks**: Newer `appimagetool` builds reject `cargo-packager 0.11.8`'s `0744` `AppRun` before creating an AppImage. The release workflow now fixes permissions (`0755` on `AppRun` and `a+rX` across `jiyue.AppDir`), embeds `com.limitcool.jiyue.appdata.xml`, validates metadata, and packs/verifies directly from the `linuxdeploy`-populated `AppDir` so both `x86_64` and `aarch64` AppImages are produced reliably.
+- **CI caching & environment alignment**: Cached Linux APT packages and aligned `clippy` runner to `ubuntu-22.04`.
+
 ## [0.5.2] - 2026-12-02
 
 ### 中文
