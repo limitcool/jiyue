@@ -1157,7 +1157,11 @@ impl Render for VaultChooser {
                     .child(SharedString::from(row.name.clone())),
             );
             if row.missing {
-                name = name.child(badge(&t, "文件夹不存在", BadgeKind::Warn));
+                name = name.child(badge(
+                    &t,
+                    &crate::t!("settings-vault-badge-missing"),
+                    BadgeKind::Warn,
+                ));
             }
             let left = div()
                 .flex()
@@ -1218,12 +1222,12 @@ impl Render for VaultChooser {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(22.0))
                     .text_color(t.tx)
-                    .child("霁月 Jiyue"),
+                    .child(SharedString::from(crate::t!("chooser-title"))),
             )
             .child(
                 div()
                     .text_color(t.tx2)
-                    .child("选择一个笔记库开始。笔记就是文件夹里的 Markdown 文件。"),
+                    .child(SharedString::from(crate::t!("chooser-subtitle"))),
             )
             .child(
                 div()
@@ -1233,7 +1237,7 @@ impl Render for VaultChooser {
                     .child(choose_button(
                         &me,
                         &t,
-                        "打开笔记库…",
+                        &crate::t!("chooser-open-vault"),
                         ButtonKind::Primary,
                         "folder-open",
                         |_, cx| {
@@ -1253,7 +1257,7 @@ impl Render for VaultChooser {
                     .child(choose_button(
                         &me,
                         &t,
-                        "使用示例笔记库",
+                        &crate::t!("chooser-sample-vault"),
                         ButtonKind::Secondary,
                         "file-plus",
                         |this, cx| {

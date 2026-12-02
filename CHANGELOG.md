@@ -3,6 +3,22 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.5.4] - 2026-12-02
+
+### 中文
+
+**Linux 无合成器 X11 黑屏修复与首次启动界面英文国际化完善**
+- **修复无合成器 X11 环境下窗口纯黑的问题**：通过 `[patch.crates-io]` 引入 `gpui 0.2.2` X11 修复补丁（检测 `_NET_WM_CM_S*` 是否存在活跃合成器；无合成器时自动回退至 24-bit root visual，有合成器时保持 32-bit 透明 visual），修复无合成器窗口管理器（IceWM / i3 / dwm 等）与无头 `Xvfb` 环境下渲染黑屏问题。
+- **补全首次启动笔记库选择界面（`VaultChooser`）双语文案**：将标题、副标题、操作按钮与缺失文件夹徽章全部接入 `i18n`（`zh-CN` / `en-US`），确保英文及 `C.UTF-8` 环境下无中文硬编码残留。
+
+---
+
+### English
+
+**Linux Compositeless X11 Black-Window Fix & First-Run Vault Chooser i18n**
+- **Fix black windows under compositeless X11 environments**: Patched `gpui 0.2.2` via `[patch.crates-io]` to check `_NET_WM_CM_S*` for an active compositor and fall back to the 24-bit root visual when none is running (while keeping 32-bit transparent visuals under compositors), fixing black rendering on compositeless WMs (IceWM, i3, dwm) and headless `Xvfb`.
+- **Complete `VaultChooser` English/Chinese localization**: Moved the remaining hardcoded Chinese title, subtitle, buttons, and missing-folder badge onto `i18n` keys so `en-US` and `C.UTF-8` locales render purely in English.
+
 ## [0.5.3] - 2026-12-02
 
 ### 中文

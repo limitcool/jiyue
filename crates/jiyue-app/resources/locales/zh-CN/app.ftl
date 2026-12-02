@@ -448,6 +448,10 @@ settings-vault-badge-current = 当前
 settings-vault-badge-missing = 文件夹不存在
 settings-vault-open = 打开
 settings-vault-remove = 移除
+chooser-title = 霁月 Jiyue
+chooser-subtitle = 选择一个笔记库开始。笔记就是文件夹里的 Markdown 文件。
+chooser-open-vault = 打开笔记库…
+chooser-sample-vault = 使用示例笔记库
 
 # Memos / 待办看板
 sidebar-memos = 随手记与待办

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.5.3"
+version = "0.5.4"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 authors = ["limitcool"]
@@ -19,3 +19,6 @@ toml = "0.8"
 toml_edit = "0.22"
 serde_path_to_error = "0.1"
 zeroize = "1"
+
+[patch.crates-io]
+gpui = { git = "https://github.com/limitcool/gpui-0.2.2-x11-fix.git", rev = "5e93e65ce3ca34f9bb6a3061cd215b8da8f71dc7" }

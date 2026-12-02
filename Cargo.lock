@@ -2120,15 +2120,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "font-types"
-version = "0.12.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
-dependencies = [
- "bytemuck",
-]
-
-[[package]]
 name = "fontconfig-parser"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2505,8 +2496,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "979b45cfa6ec723b6f42330915a1b3769b930d02b2d505f9697f8ca602bee707"
+source = "git+https://github.com/limitcool/gpui-0.2.2-x11-fix.git?rev=5e93e65ce3ca34f9bb6a3061cd215b8da8f71dc7#5e93e65ce3ca34f9bb6a3061cd215b8da8f71dc7"
 dependencies = [
  "anyhow",
  "as-raw-xcb-connection",
@@ -3400,7 +3390,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "fluent-bundle",
  "futures-channel",
@@ -3438,7 +3428,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-ai"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "reqwest",
  "serde",
@@ -3449,7 +3439,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-core"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "notify",
  "serde",
@@ -3462,7 +3452,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-diagram"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "blake3",
  "fontdb 0.23.0",
@@ -3477,7 +3467,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-export"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "jiyue-core",
  "jiyue-md",
@@ -3488,7 +3478,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-ffi"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "jiyue-core",
  "jiyue-md",
@@ -3500,7 +3490,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-history"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "blake3",
  "lz4_flex",
@@ -3511,7 +3501,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-math"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "blake3",
  "image",
@@ -3522,7 +3512,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-mcp"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "blake3",
  "jiyue-core",
@@ -3534,7 +3524,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-md"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "blake3",
  "imagesize 0.15.0",
@@ -3545,7 +3535,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-memos"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "reqwest",
  "serde",
@@ -3556,7 +3546,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-search"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "serde",
  "tantivy",
@@ -3564,7 +3554,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-sync"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "argon2",
  "blake3",
@@ -3730,7 +3720,7 @@ version = "3.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2250132fbda62040ccba5ede9336add3257c76fe004f016d929926bf7530e9b6"
 dependencies = [
- "skrifa 0.39.0",
+ "skrifa",
 ]
 
 [[package]]
@@ -5472,18 +5462,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5eaa2941a4c05443ee3a7b26ab076a553c343ad5995230cc2b1d3e993bdc6345"
 dependencies = [
  "bytemuck",
- "font-types 0.10.1",
-]
-
-[[package]]
-name = "read-fonts"
-version = "0.41.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
-dependencies = [
- "bytemuck",
- "font-types 0.12.7",
- "once_cell",
+ "font-types",
 ]
 
 [[package]]
@@ -6370,17 +6349,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c9eb0b904a04d09bd68c65d946617b8ff733009999050f3b851c32fb3cfb60e"
 dependencies = [
  "bytemuck",
- "read-fonts 0.36.0",
-]
-
-[[package]]
-name = "skrifa"
-version = "0.44.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
-dependencies = [
- "bytemuck",
- "read-fonts 0.41.0",
+ "read-fonts",
 ]
 
 [[package]]
@@ -6682,7 +6651,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa 0.44.0",
+ "skrifa",
  "yazi",
  "zeno",
 ]

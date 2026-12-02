@@ -454,6 +454,10 @@ settings-vault-badge-current = Current
 settings-vault-badge-missing = Folder Missing
 settings-vault-open = Open
 settings-vault-remove = Remove
+chooser-title = Jiyue
+chooser-subtitle = Choose a vault to get started. Notes are plain Markdown files stored in a folder.
+chooser-open-vault = Open Vault…
+chooser-sample-vault = Use Sample Vault
 
 # Memos / Todo Dashboard
 sidebar-memos = Capture & Todos
