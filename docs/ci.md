@@ -91,7 +91,7 @@ workflow; if not, `checks` fails and `publish` never runs. Then copy the jobs in
   `ci.yml` the test jobs share one key per matrix entry (`shared-key: test-<name>`) and only `main` saves
   the cache (`save-if`); pull requests and tag runs restore it. `clippy`, `release.yml`, and `cache-warm.yml`
   all use matching `shared-key` values (`clippy-ubuntu-22.04`, `windows-release-<arch>`,
-  `macos-release-<arch>`, `linux-release-<os>-<arch>`, `android-ffi`) and identical `CARGO_*` env vars so
+  `macos-release-universal`, `linux-release-<os>-<arch>`, `android-ffi`) and identical `CARGO_*` env vars so
   `v*` tag builds inherit the pre-warmed caches from `main`.
 - Linux apt packages: all Linux jobs install system packages through the local composite action
   `.github/actions/install-linux-apt/action.yml`, which caches downloaded `.deb` archives via
@@ -103,9 +103,10 @@ workflow; if not, `checks` fails and `publish` never runs. Then copy the jobs in
   (used by `ci.yml` test matrix and `android`), plus `ubuntu-22.04` and `ubuntu-22.04-arm` (used by
   `clippy` and by both `release.yml` and `cache-warm.yml` for Linux packaging so binaries remain compatible
   with `glibc >= 2.35`).
-- `rust-toolchain.toml` sets only the channel. `release.yml` and `cache-warm.yml` cross-compile macOS x64
-  (`x86_64-apple-darwin`) on `macos-latest` (Apple silicon) for faster builds and reliable `hdiutil` DMG
-  packaging.
+- `rust-toolchain.toml` sets only the channel. `release.yml` and `cache-warm.yml` build macOS arm64 and
+  cross-compile macOS x64 (`x86_64-apple-darwin`) sequentially on a single `macos-latest` (Apple silicon)
+  runner to cut `macos-latest` queue contention in half while keeping fast builds and reliable `hdiutil`
+  DMG packaging.
 
 ## Required secrets (all optional)
 

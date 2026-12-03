@@ -73,7 +73,6 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       windows_matrix: ${{ steps.matrix.outputs.windows_matrix }}
-      macos_matrix: ${{ steps.matrix.outputs.macos_matrix }}
       linux_matrix: ${{ steps.matrix.outputs.linux_matrix }}
     steps:
       - uses: actions/checkout@v7
@@ -120,11 +119,8 @@ jobs:
             windows='[{"os":"windows-latest","arch":"x64"}]'
             linux='[{"os":"ubuntu-22.04","arch":"x86_64"}]'
           fi
-          # macOS: build both arm64 and x64 on Apple Silicon (`macos-latest`) for faster cross-compilation.
-          macos='[{"os":"macos-latest","arch":"arm64","target":""},{"os":"macos-latest","arch":"x64","target":"x86_64-apple-darwin"}]'
           echo "repository.private=${REPO_PRIVATE:-<unset>}, ARM64 entries: $want_arm ($reason)"
           echo "windows_matrix={\"include\":$windows}" >> "$GITHUB_OUTPUT"
-          echo "macos_matrix={\"include\":$macos}" >> "$GITHUB_OUTPUT"
           echo "linux_matrix={\"include\":$linux}" >> "$GITHUB_OUTPUT"
 
   windows:
@@ -201,15 +197,13 @@ jobs:
           if-no-files-found: error
 
   macos:
-    # Two entries: arm64 and x64 (cross-compiled via x86_64-apple-darwin on macos-latest).
+    # Build both arm64 and x64 (cross-compiled via x86_64-apple-darwin) sequentially on a single
+    # macos-latest runner to halve macOS arm64 runner queue contention.
     # cargo-packager names the dmg from the product name and the target architecture:
     # Jiyue_<version>_aarch64.dmg (arm64) and Jiyue_<version>_x64.dmg (x86_64).
-    name: macOS app and dmg (${{ matrix.arch }})
+    name: macOS app and dmg (arm64 & x64)
     needs: prepare
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare.outputs.macos_matrix) }}
+    runs-on: macos-latest
     timeout-minutes: 60
     env:
       # Optional Developer ID signing and notarization. Unsigned when the secrets are missing.
@@ -229,14 +223,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
-          shared-key: macos-release-${{ matrix.arch }}
+          shared-key: macos-release-universal
 
       - name: Cache cargo-packager binary
         id: packager_cache
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/cargo-packager
-          key: cargo-packager-${{ matrix.os }}-${{ runner.arch }}-${{ env.CARGO_PACKAGER_VERSION }}
+          key: cargo-packager-macos-latest-${{ runner.arch }}-${{ env.CARGO_PACKAGER_VERSION }}
 
       - name: Install cargo-packager (pinned)
         if: steps.packager_cache.outputs.cache-hit != 'true'
@@ -245,18 +239,8 @@ jobs:
             cargo install --locked --version "$CARGO_PACKAGER_VERSION" cargo-packager
           fi
 
-      - name: Release build
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -n "${{ matrix.target }}" ]; then
-            rustup target add "${{ matrix.target }}"
-            cargo build --release -p jiyue --locked --target "${{ matrix.target }}"
-            mkdir -p target/release
-            cp "target/${{ matrix.target }}/release/jiyue" target/release/jiyue
-          else
-            cargo build --release -p jiyue --locked
-          fi
+      - name: Build release (arm64)
+        run: cargo build --release -p jiyue --locked
 
       - name: Third-party notices
         run: python3 scripts/gen-notices.py
@@ -270,7 +254,7 @@ jobs:
           grep -n '^signing-identity' crates/jiyue-app/Cargo.toml | sed 's/"[^"]*"$/"<set>"/'
 
       # Two steps, not one with empty variables: cargo-packager treats an empty APPLE_CERTIFICATE as set.
-      - name: Package Jiyue.app and Jiyue.dmg (signed and notarized)
+      - name: Package arm64 Jiyue.app and Jiyue.dmg (signed and notarized)
         if: env.MACOS_CERT_P12_BASE64 != '' && env.APPLE_APP_PASSWORD != ''
         shell: bash
         env:
@@ -282,64 +266,113 @@ jobs:
         run: |
           set -euo pipefail
           sudo mdutil -a -i off >/dev/null 2>&1 || true
-          cmd=(cargo packager -p jiyue --release -f app,dmg)
-          if [ -n "${{ matrix.target }}" ]; then
-            cmd+=(--target "${{ matrix.target }}")
-          fi
           for attempt in 1 2 3; do
-            if "${cmd[@]}"; then
+            if cargo packager -p jiyue --release -f app,dmg; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
-              echo "cargo packager failed after 3 attempts" >&2
+              echo "cargo packager (arm64) failed after 3 attempts" >&2
               exit 1
             fi
             hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
             rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
             sleep 4
           done
-          if [ "${{ matrix.arch }}" = "x64" ]; then
-            file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q x86_64
-            ls dist/Jiyue_*_x64.dmg >/dev/null
-          else
-            file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q arm64
-            ls dist/Jiyue_*_aarch64.dmg >/dev/null
-          fi
+          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q arm64
+          ls dist/Jiyue_*_aarch64.dmg >/dev/null
+          mkdir -p dist-out
+          mv dist/Jiyue_*_aarch64.dmg dist-out/
+          rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
 
-      - name: Package Jiyue.app and Jiyue.dmg (unsigned)
+      - name: Package arm64 Jiyue.app and Jiyue.dmg (unsigned)
         if: env.MACOS_CERT_P12_BASE64 == '' || env.APPLE_APP_PASSWORD == ''
         shell: bash
         run: |
           set -euo pipefail
           sudo mdutil -a -i off >/dev/null 2>&1 || true
-          cmd=(cargo packager -p jiyue --release -f app,dmg)
-          if [ -n "${{ matrix.target }}" ]; then
-            cmd+=(--target "${{ matrix.target }}")
-          fi
           for attempt in 1 2 3; do
-            if "${cmd[@]}"; then
+            if cargo packager -p jiyue --release -f app,dmg; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
-              echo "cargo packager failed after 3 attempts" >&2
+              echo "cargo packager (arm64) failed after 3 attempts" >&2
               exit 1
             fi
             hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
             rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
             sleep 4
           done
-          if [ "${{ matrix.arch }}" = "x64" ]; then
-            file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q x86_64
-            ls dist/Jiyue_*_x64.dmg >/dev/null
-          else
-            file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q arm64
-            ls dist/Jiyue_*_aarch64.dmg >/dev/null
-          fi
+          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q arm64
+          ls dist/Jiyue_*_aarch64.dmg >/dev/null
+          mkdir -p dist-out
+          mv dist/Jiyue_*_aarch64.dmg dist-out/
+          rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
+
+      - name: Build release (x64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-apple-darwin
+          cargo build --release -p jiyue --locked --target x86_64-apple-darwin
+          mkdir -p target/release
+          cp target/x86_64-apple-darwin/release/jiyue target/release/jiyue
+
+      - name: Package x64 Jiyue.app and Jiyue.dmg (signed and notarized)
+        if: env.MACOS_CERT_P12_BASE64 != '' && env.APPLE_APP_PASSWORD != ''
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+          for attempt in 1 2 3; do
+            if cargo packager -p jiyue --release -f app,dmg --target x86_64-apple-darwin; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "cargo packager (x64) failed after 3 attempts" >&2
+              exit 1
+            fi
+            hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
+            rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
+            sleep 4
+          done
+          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q x86_64
+          ls dist/Jiyue_*_x64.dmg >/dev/null
+          mkdir -p dist-out
+          mv dist/Jiyue_*_x64.dmg dist-out/
+
+      - name: Package x64 Jiyue.app and Jiyue.dmg (unsigned)
+        if: env.MACOS_CERT_P12_BASE64 == '' || env.APPLE_APP_PASSWORD == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+          for attempt in 1 2 3; do
+            if cargo packager -p jiyue --release -f app,dmg --target x86_64-apple-darwin; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "cargo packager (x64) failed after 3 attempts" >&2
+              exit 1
+            fi
+            hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
+            rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
+            sleep 4
+          done
+          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q x86_64
+          ls dist/Jiyue_*_x64.dmg >/dev/null
+          mkdir -p dist-out
+          mv dist/Jiyue_*_x64.dmg dist-out/
 
       - uses: actions/upload-artifact@v7
         with:
-          name: release-macos-${{ matrix.arch }}
-          path: dist/*.dmg
+          name: release-macos
+          path: dist-out/*.dmg
           if-no-files-found: error
 
   linux:
