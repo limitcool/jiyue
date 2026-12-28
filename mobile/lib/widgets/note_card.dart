@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/note.dart';
+import '../models/note_folder.dart';
 import '../theme/jiyue_theme.dart';
 import 'jiyue_controls.dart';
 import 'jiyue_icon.dart';
@@ -9,16 +10,19 @@ class NoteCard extends StatelessWidget {
   final NoteSummary note;
   final JiyueThemeColors colors;
   final VoidCallback onTap;
+  final bool showFolderBadge;
 
   const NoteCard({
     super.key,
     required this.note,
     required this.colors,
     required this.onTap,
+    this.showFolderBadge = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final folder = showFolderBadge ? noteFolderOf(note.path) : '';
     final modified = DateTime.fromMillisecondsSinceEpoch(note.modifiedMs);
     final isToday = DateTime.now().difference(modified).inDays == 0;
     final timeStr = isToday
@@ -86,14 +90,55 @@ class NoteCard extends StatelessWidget {
               ),
             ),
           ],
-          if (note.tags.isNotEmpty) ...[
+          if (folder.isNotEmpty || note.tags.isNotEmpty) ...[
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,
               runSpacing: 4,
-              children: note.tags.take(3).map((tag) {
-                return JiyueTagChip(colors: colors, label: tag);
-              }).toList(),
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (folder.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.hover,
+                      borderRadius: BorderRadius.circular(JiyueTokens.radiusSm),
+                      border: Border.all(
+                        color: colors.borderSubtle,
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        JiyueIcon(
+                          'folder',
+                          color: colors.textMuted,
+                          size: 11,
+                        ),
+                        const SizedBox(width: 4),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            folder,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: JiyueTokens.fontXs,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ...note.tags.take(3).map((tag) {
+                  return JiyueTagChip(colors: colors, label: tag);
+                }),
+              ],
             ),
           ],
         ],

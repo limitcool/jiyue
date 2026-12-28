@@ -3,6 +3,34 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.5.6] - 2026-12-28
+
+### 中文
+
+**WebDAV 同步兼容修复、安卓端按文件夹浏览及正式版合入主题卡修复**
+- **修复 WebDAV 同步解析非 UTF-8 `content-disposition` 响应头报错（#5）**：在 `jiyue-sync` 的 HTTP 传输层新增 `SanitizingTransport`，在响应进入 OpenDAL 元数据解析前自动移除含非 ASCII / 非 UTF-8 字节的 `content-disposition` 头（保留合法 ASCII 头与 `etag`、`content-type` 等核心元数据），桌面端与 Android 移动端同步生效。
+- **修复安卓端笔记库不按文件夹展示（#7）并新增目录侧边栏（#8）**：
+  - 默认按文件夹层级展示 Obsidian 风格多级目录（显示子文件夹卡片与递归篇数 + 当前目录直属笔记），支持面包屑跳转根目录与任意上级目录、Android 系统返回键逐级回退（`PopScope`）。
+  - 新增 Obsidian 风格左侧可折叠目录树侧边栏（`FolderDrawer`，支持左上角按钮及边缘滑动打开），可直接展开多级文件夹、快速跳转目录、点击直达笔记并支持底部一键切换笔记库与新建笔记。
+  - 提供「文件夹 / 平铺」模式切换；搜索、筛选或平铺模式下自动为子目录笔记显示所属文件夹徽章。
+  - 修复 `JiyueSectionHeader` 长标题窄屏溢出问题（补齐 `Expanded` 与单行省略号）。
+- **补齐移动端 SVG 图标资产**：同步桌面端 `cloud` / `cpu` / `database` / `globe` / `server` / `shield` / `sliders` 7 个图标至 `mobile/assets/icons/`，修复资产一致性测试。
+- **正式发布 v0.5.5 累积修复（#3）**：此前 `v0.5.5` 因 macOS arm64 runner 排队超时被标为 Pre-release 导致 `/releases/latest` 未推送给 `v0.5.4` 用户；本版本已启用单机 `macos-latest` 顺序构建双架构，正式包含「设置 → 外观 → 主题」预览卡布局修复与 Windows 自更新重启链路加固。
+
+---
+
+### English
+
+**WebDAV Header Compatibility Fix, Mobile Folder Navigation & Stable Rollout of Theme Card Fix**
+- **Fix WebDAV sync failing on non-UTF-8 `content-disposition` headers (#5)**: Added `SanitizingTransport` in `jiyue-sync` to strip `content-disposition` response headers containing non-ASCII / invalid UTF-8 bytes before OpenDAL parses response metadata (keeping valid ASCII headers and metadata such as `etag` and `content-type`), fixing both desktop and Android sync.
+- **Fix Android vault view not grouping notes by folder (#7) & add sidebar folder drawer (#8)**:
+  - Added folder-hierarchy browsing by default for nested vaults (subfolder cards with recursive note counts plus direct notes), clickable breadcrumbs, and `PopScope` system-back navigation up one folder level.
+  - Added an Obsidian-style slide-out `FolderDrawer` (opened via the top-left sidebar button or edge swipe) with an expandable multi-level folder/note tree, quick folder jumps, direct note opening, and vault-switcher/new-note actions.
+  - Added a Folder / Flat toggle; search, filtered, and flat views show a folder badge on nested notes.
+  - Prevented narrow-screen overflow in `JiyueSectionHeader` with `Expanded` and ellipsis truncation.
+- **Sync missing mobile SVG icons**: Copied `cloud`, `cpu`, `database`, `globe`, `server`, `shield`, and `sliders` icons into `mobile/assets/icons/` so mobile and desktop icon sets match.
+- **Ship v0.5.5 fixes as a full stable release (#3)**: Because `v0.5.5` was marked as a Pre-release after a macOS arm64 runner queue timeout, `v0.5.4` users could not receive it via `/releases/latest`. With single-runner sequential macOS builds in place, `v0.5.6` formally ships the Settings theme card fix and Windows auto-update hardening.
+
 ## [0.5.5] - 2026-12-02
 
 ### 中文

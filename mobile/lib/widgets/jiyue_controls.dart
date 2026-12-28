@@ -732,15 +732,22 @@ class JiyueSectionHeader extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: JiyueTokens.fontSm,
-              fontWeight: FontWeight.w600,
-              color: colors.textMuted,
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: JiyueTokens.fontSm,
+                fontWeight: FontWeight.w600,
+                color: colors.textMuted,
+              ),
             ),
           ),
-          if (trailing != null) trailing!,
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            trailing!,
+          ],
         ],
       ),
     );

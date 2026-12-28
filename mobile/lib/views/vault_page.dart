@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import '../bridge/vault_service.dart';
 import '../models/note.dart';
+import '../models/note_folder.dart';
 import '../services/platform_bridge.dart';
 import '../theme/jiyue_theme.dart';
 import '../theme/theme_provider.dart';
 import '../widgets/bottom_bar.dart';
 import '../widgets/daily_card.dart';
+import '../widgets/folder_drawer.dart';
 import '../widgets/jiyue_controls.dart';
 import '../widgets/jiyue_icon.dart';
 import '../widgets/note_card.dart';
@@ -35,6 +37,7 @@ class _VaultPageState extends State<VaultPage> {
   static const String _kAllFilter = '全部';
   static const String _kBookmarkedFilter = '已收藏';
 
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
 
@@ -43,6 +46,9 @@ class _VaultPageState extends State<VaultPage> {
   Set<String>? _contentSearchPaths;
   String _selectedFilter = _kAllFilter;
   String _searchQuery = '';
+  String _currentFolder = '';
+  bool _groupByFolder = true;
+  bool _drawerOpen = false;
   bool _syncing = false;
   String? _lastVaultId;
 
@@ -110,6 +116,7 @@ class _VaultPageState extends State<VaultPage> {
     if (currentId != _lastVaultId) {
       _lastVaultId = currentId;
       _selectedFilter = _kAllFilter;
+      _currentFolder = '';
       _contentSearchPaths = null;
     }
     _refreshNotes();
@@ -360,14 +367,97 @@ class _VaultPageState extends State<VaultPage> {
       return matchesSearch && matchesFilter;
     }).toList();
 
-    return Scaffold(
-      backgroundColor: colors.canvas,
-      appBar: AppBar(
-        backgroundColor: colors.panel,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        elevation: 0,
-        titleSpacing: 16,
+    final hasFolders = hasAnyFolders(_notes);
+    final isFolderMode =
+        hasFolders &&
+        _groupByFolder &&
+        q.isEmpty &&
+        activeFilter == _kAllFilter;
+    final folderListing = isFolderMode
+        ? buildFolderListing(filteredNotes, _currentFolder)
+        : null;
+    final sectionTitle = isFolderMode && _currentFolder.isNotEmpty
+        ? _formatFolderTitle(
+            folderSegmentsOf(_currentFolder).last,
+            folderListing!,
+          )
+        : '笔记列表 (${filteredNotes.length} 篇)';
+
+    return PopScope(
+      canPop: _drawerOpen || !(isFolderMode && _currentFolder.isNotEmpty),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop &&
+            !_drawerOpen &&
+            isFolderMode &&
+            _currentFolder.isNotEmpty) {
+          setState(() => _currentFolder = parentFolderOf(_currentFolder));
+        }
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        backgroundColor: colors.canvas,
+        onDrawerChanged: (isOpened) {
+          if (mounted && _drawerOpen != isOpened) {
+            setState(() => _drawerOpen = isOpened);
+          }
+        },
+        drawer: FolderDrawer(
+          vaultName: widget.vaultService.vaultName,
+          notes: _notes,
+          currentFolder: _currentFolder,
+          groupByFolder: _groupByFolder,
+          isBookmarkedFilter: activeFilter == _kBookmarkedFilter,
+          bookmarkCount: widget.vaultService.bookmarks.length,
+          colors: colors,
+          onSelectAll: () {
+            _searchController.clear();
+            _onSearchChanged('');
+            setState(() {
+              _currentTab = 0;
+              _selectedFilter = _kAllFilter;
+              _currentFolder = '';
+              _groupByFolder = true;
+            });
+          },
+          onSelectBookmarks: () {
+            _searchController.clear();
+            _onSearchChanged('');
+            setState(() {
+              _currentTab = 0;
+              _selectedFilter = _kBookmarkedFilter;
+            });
+          },
+          onSelectFolder: (folderPath) {
+            _searchController.clear();
+            _onSearchChanged('');
+            setState(() {
+              _currentTab = 0;
+              _selectedFilter = _kAllFilter;
+              _groupByFolder = true;
+              _currentFolder = folderPath;
+            });
+          },
+          onOpenNote: _openNoteReader,
+          onSwitchVault: _openVaultSwitcher,
+          onCreateNote: _createNewNote,
+        ),
+        appBar: AppBar(
+          backgroundColor: colors.panel,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          elevation: 0,
+          leadingWidth: 46,
+          leading: Center(
+            child: JiyueIconButton(
+              colors: colors,
+              icon: 'layout-sidebar',
+              size: 32,
+              iconSize: 17,
+              tooltip: '目录侧边栏',
+              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+          ),
+          titleSpacing: 4,
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: JiyueDivider(colors: colors),
@@ -523,20 +613,50 @@ class _VaultPageState extends State<VaultPage> {
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
                         child: JiyueSectionHeader(
                           colors: colors,
-                          title: '笔记列表 (${filteredNotes.length} 篇)',
+                          title: sectionTitle,
                           padding: EdgeInsets.zero,
-                          trailing: JiyueBadge(
-                            colors: colors,
-                            label: activeProfile?.syncBadgeLabel ?? '纯本地',
-                            tone: hasRemoteSync
-                                ? JiyueBadgeTone.ok
-                                : JiyueBadgeTone.neutral,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (hasFolders &&
+                                  q.isEmpty &&
+                                  activeFilter == _kAllFilter) ...[
+                                JiyueChoiceChip(
+                                  colors: colors,
+                                  label: _groupByFolder ? '文件夹' : '平铺',
+                                  icon: _groupByFolder ? 'folder' : 'list',
+                                  selected: _groupByFolder,
+                                  onTap: () {
+                                    setState(() {
+                                      _groupByFolder = !_groupByFolder;
+                                      if (!_groupByFolder) {
+                                        _currentFolder = '';
+                                      }
+                                    });
+                                  },
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              JiyueBadge(
+                                colors: colors,
+                                label: activeProfile?.syncBadgeLabel ?? '纯本地',
+                                tone: hasRemoteSync
+                                    ? JiyueBadgeTone.ok
+                                    : JiyueBadgeTone.neutral,
+                              ),
+                            ],
                           ),
                         ),
                       ),
 
-                      // 笔记列表
-                      if (filteredNotes.isEmpty)
+                      // 目录面包屑（进入子目录后显示）
+                      if (isFolderMode && _currentFolder.isNotEmpty)
+                        _buildFolderBreadcrumb(colors),
+
+                      // 笔记列表（支持按文件夹浏览）
+                      if (isFolderMode)
+                        ..._buildFolderEntries(colors, folderListing!)
+                      else if (filteredNotes.isEmpty)
                         JiyueEmptyState(
                           colors: colors,
                           icon: 'file-text',
@@ -552,6 +672,7 @@ class _VaultPageState extends State<VaultPage> {
                           return NoteCard(
                             note: note,
                             colors: colors,
+                            showFolderBadge: hasFolders,
                             onTap: () => _openNoteReader(note.path),
                           );
                         }),
@@ -595,6 +716,163 @@ class _VaultPageState extends State<VaultPage> {
           }
         },
       ),
+      ),
     );
+  }
+
+  String _formatFolderTitle(String name, FolderListing listing) {
+    final dirs = listing.subfolders.length;
+    final notes = listing.directNotes.length;
+    if (dirs > 0 && notes > 0) return '$name ($dirs 文件夹 · $notes 篇)';
+    if (dirs > 0) return '$name ($dirs 文件夹)';
+    return '$name ($notes 篇)';
+  }
+
+  Widget _buildFolderBreadcrumb(JiyueThemeColors colors) {
+    final segments = folderSegmentsOf(_currentFolder);
+    return Container(
+      height: 34,
+      margin: const EdgeInsets.only(bottom: 4),
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        children: [
+          _breadcrumbItem(
+            colors: colors,
+            label: '根目录',
+            icon: 'folder',
+            active: false,
+            onTap: () => setState(() => _currentFolder = ''),
+          ),
+          for (var i = 0; i < segments.length; i++) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Center(
+                child: JiyueIcon(
+                  'chevron-right',
+                  color: colors.textMuted,
+                  size: 13,
+                ),
+              ),
+            ),
+            _breadcrumbItem(
+              colors: colors,
+              label: segments[i],
+              active: i == segments.length - 1,
+              onTap: () => setState(
+                () => _currentFolder = segments.sublist(0, i + 1).join('/'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _breadcrumbItem({
+    required JiyueThemeColors colors,
+    required String label,
+    String? icon,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return Center(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: active ? null : onTap,
+          borderRadius: BorderRadius.circular(JiyueTokens.radiusSm),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  JiyueIcon(icon, color: colors.textSecondary, size: 13),
+                  const SizedBox(width: 2),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: JiyueTokens.fontSm,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    color: active ? colors.textPrimary : colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildFolderEntries(
+    JiyueThemeColors colors,
+    FolderListing listing,
+  ) {
+    if (listing.isEmpty) {
+      return [
+        JiyueEmptyState(
+          colors: colors,
+          icon: 'folder-open',
+          title: '当前目录为空',
+          subtitle: '该目录暂时没有笔记或已被移动',
+          action: JiyueButton(
+            colors: colors,
+            label: '返回根目录',
+            kind: JiyueButtonKind.secondary,
+            size: JiyueControlSize.sm,
+            onPressed: () => setState(() => _currentFolder = ''),
+          ),
+        ),
+      ];
+    }
+
+    return [
+      ...listing.subfolders.map((folder) {
+        return JiyueSectionCard(
+          colors: colors,
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          onTap: () => setState(() => _currentFolder = folder.path),
+          child: Row(
+            children: [
+              JiyueIcon('folder', color: colors.accent, size: 17),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  folder.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: JiyueTokens.fontMd,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${folder.noteCount} 篇',
+                style: TextStyle(
+                  fontSize: JiyueTokens.fontXs,
+                  color: colors.textMuted,
+                ),
+              ),
+              const SizedBox(width: 4),
+              JiyueIcon('chevron-right', color: colors.textMuted, size: 15),
+            ],
+          ),
+        );
+      }),
+      ...listing.directNotes.map((note) {
+        return NoteCard(
+          note: note,
+          colors: colors,
+          onTap: () => _openNoteReader(note.path),
+        );
+      }),
+    ];
   }
 }

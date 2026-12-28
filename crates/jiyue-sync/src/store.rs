@@ -15,7 +15,10 @@ use opendal::blocking;
 use opendal::layers::TimeoutLayer;
 use opendal::options::{DeleteOptions, ListOptions, ReadOptions, WriteOptions};
 use opendal::services;
-use opendal::{Buffer, ErrorKind, HttpTransporter, Metadata, OperationContext, Operator};
+use opendal::{
+    Buffer, ErrorKind, HttpBody, HttpTransport, HttpTransporter, Metadata, OperationContext,
+    Operator,
+};
 use opendal_http_transport_reqwest::ReqwestTransport;
 use serde::{Deserialize, Serialize};
 
@@ -875,6 +878,30 @@ fn android_tls_config() -> Result<rustls::ClientConfig, StoreError> {
         .with_no_client_auth())
 }
 
+/// Drops `content-disposition` response headers containing non-ASCII / invalid UTF-8 bytes
+/// (some WebDAV servers send raw CJK or GBK filenames without RFC 5987 encoding).
+fn strip_invalid_content_disposition(headers: &mut http::HeaderMap) {
+    let has_invalid = headers
+        .get_all(http::header::CONTENT_DISPOSITION)
+        .iter()
+        .any(|v| v.to_str().is_err());
+    if has_invalid {
+        headers.remove(http::header::CONTENT_DISPOSITION);
+    }
+}
+
+struct SanitizingTransport<T> {
+    inner: T,
+}
+
+impl<T: HttpTransport> HttpTransport for SanitizingTransport<T> {
+    async fn fetch(&self, req: http::Request<Buffer>) -> opendal::Result<http::Response<HttpBody>> {
+        let mut resp = self.inner.fetch(req).await?;
+        strip_invalid_content_disposition(resp.headers_mut());
+        Ok(resp)
+    }
+}
+
 fn http_context() -> Result<OperationContext, StoreError> {
     let builder = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
@@ -885,8 +912,10 @@ fn http_context() -> Result<OperationContext, StoreError> {
     let client = builder
         .build()
         .map_err(|e| StoreError::Other(format!("cannot build HTTP client: {e}")))?;
-    Ok(OperationContext::new()
-        .with_http_transport(HttpTransporter::new(ReqwestTransport::new(client))))
+    let transport = SanitizingTransport {
+        inner: ReqwestTransport::new(client),
+    };
+    Ok(OperationContext::new().with_http_transport(HttpTransporter::new(transport)))
 }
 
 fn secrets_of<'a>(values: impl IntoIterator<Item = Option<&'a str>>) -> Vec<String> {
@@ -1785,5 +1814,89 @@ mod tests {
         assert!(store.stat(name).unwrap().is_some());
         store.delete(name).unwrap();
         assert_eq!(store.stat(name).unwrap(), None);
+    }
+
+    #[test]
+    fn strip_invalid_content_disposition_removes_non_ascii_only() {
+        let mut headers = http::HeaderMap::new();
+        headers.insert(http::header::ETAG, "\"abc\"".parse().unwrap());
+        headers.insert(
+            http::header::CONTENT_DISPOSITION,
+            http::HeaderValue::from_bytes(b"attachment; filename=\"\xd6\xd0\xce\xc4.md\"").unwrap(),
+        );
+        strip_invalid_content_disposition(&mut headers);
+        assert!(!headers.contains_key(http::header::CONTENT_DISPOSITION));
+        assert_eq!(
+            headers.get(http::header::ETAG).unwrap().to_str().unwrap(),
+            "\"abc\""
+        );
+
+        // Raw UTF-8 CJK bytes are also rejected by HeaderValue::to_str() in opendal.
+        headers.insert(
+            http::header::CONTENT_DISPOSITION,
+            http::HeaderValue::from_bytes("attachment; filename=\"中文.md\"".as_bytes()).unwrap(),
+        );
+        strip_invalid_content_disposition(&mut headers);
+        assert!(!headers.contains_key(http::header::CONTENT_DISPOSITION));
+
+        // Valid ASCII header values stay untouched.
+        headers.insert(
+            http::header::CONTENT_DISPOSITION,
+            http::HeaderValue::from_static("attachment; filename*=UTF-8''%E4%B8%AD%E6%96%87.md"),
+        );
+        strip_invalid_content_disposition(&mut headers);
+        assert!(headers.contains_key(http::header::CONTENT_DISPOSITION));
+    }
+
+    #[test]
+    fn webdav_read_ignores_non_utf8_content_disposition_header() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
+        let addr = listener.local_addr().unwrap();
+        let body = b"# Android Fragment";
+
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut req_buf = [0u8; 4096];
+                let n = stream.read(&mut req_buf).unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                let mut resp = Vec::new();
+                resp.extend_from_slice(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: text/markdown; charset=utf-8\r\nETag: \"v1\"\r\nContent-Disposition: attachment; filename=\"",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+                // Non-UTF-8 GBK bytes ("中文.md") reproducing issue #5.
+                resp.extend_from_slice(b"\xd6\xd0\xce\xc4.md\"\r\nConnection: close\r\n\r\n");
+                resp.extend_from_slice(body);
+                let _ = stream.write_all(&resp);
+                let _ = stream.flush();
+                break;
+            }
+        });
+
+        let store = OpendalStore::webdav(&WebDavConfig {
+            endpoint: format!("http://{addr}/dav/"),
+            username: String::new(),
+            password: String::new(),
+            root: String::new(),
+            e2ee_passphrase: None,
+        })
+        .expect("webdav store");
+
+        let data = store
+            .get("Android/Android Fragment生命周期解析.md", None)
+            .expect("read must ignore invalid content-disposition");
+        assert_eq!(data, body);
+        let _ = server.join();
     }
 }
