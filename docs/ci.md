@@ -106,7 +106,9 @@ workflow; if not, `checks` fails and `publish` never runs. Then copy the jobs in
 - `rust-toolchain.toml` sets only the channel. `release.yml` and `cache-warm.yml` build macOS arm64 and
   cross-compile macOS x64 (`x86_64-apple-darwin`) sequentially on a single `macos-latest` (Apple silicon)
   runner to cut `macos-latest` queue contention in half while keeping fast builds and reliable `hdiutil`
-  DMG packaging.
+  DMG packaging. On `push` events, `cache-warm.yml` also skips `Warm macOS cache` when the head commit
+  starts with `release:`, when a `Release` workflow run is active, or when the commit carries a `v*` tag,
+  so cache warming never competes with a release for the scarce `macos-latest` runner.
 
 ## Required secrets (all optional)
 
