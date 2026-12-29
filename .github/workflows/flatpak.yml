@@ -49,9 +49,12 @@ jobs:
             https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
           python3 /tmp/flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json
 
+      # Both are strict: AppStream treats warnings as fatal on Flathub, so a
+      # metadata regression has to fail here too. `desktop-file-validate`
+      # exits 0 on hints.
       - name: Validate AppStream metainfo and desktop entry
         run: |
-          flatpak run --command=appstreamcli org.flatpak.Builder validate --no-net packaging/linux/io.github.limitcool.jiyue.metainfo.xml || true
+          flatpak run --command=appstreamcli org.flatpak.Builder validate --no-net packaging/linux/io.github.limitcool.jiyue.metainfo.xml
           flatpak run --command=desktop-file-validate org.flatpak.Builder packaging/flatpak/io.github.limitcool.jiyue.desktop
 
       - name: Prepare local test manifest (uses workspace source)
