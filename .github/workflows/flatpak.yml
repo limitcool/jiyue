@@ -37,10 +37,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends elfutils flatpak flatpak-builder python3-aiohttp python3-tomlkit
           sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install --system --noninteractive -y flathub \
-            org.freedesktop.Platform//25.08 \
-            org.freedesktop.Sdk//25.08 \
-            org.freedesktop.Sdk.Extension.rust-stable//25.08 \
-            org.freedesktop.Sdk.Extension.llvm20//25.08 \
+            org.freedesktop.Platform//26.08 \
+            org.freedesktop.Sdk//26.08 \
+            org.freedesktop.Sdk.Extension.rust-stable//26.08 \
+            org.freedesktop.Sdk.Extension.llvm23//26.08 \
             org.flatpak.Builder
 
       - name: Generate offline cargo-sources.json from Cargo.lock
@@ -61,10 +61,11 @@ jobs:
           import re
 
           src = Path("packaging/flatpak/io.github.limitcool.jiyue.yml").read_text(encoding="utf-8")
-          # Swap remote git source with local checkout so CI tests unreleased commits too.
+          # Swap the remote git source with a local checkout so CI tests unreleased commits too.
+          # `type: dir` is rejected on Flathub, which is why the patch only happens here.
           patched = re.sub(
-              r"- type: git\n\s+url: [^\n]+\n\s+tag: [^\n]+\n\s+commit: [^\n]+",
-              "- type: dir\n        path: ../..",
+              r"- type: git\n\s+url: [^\n]+\n(\s+(?:tag|commit): [^\n]+\n?)+",
+              "- type: dir\n        path: ../..\n",
               src,
               count=1,
           )
@@ -72,9 +73,11 @@ jobs:
           Path("packaging/flatpak/io.github.limitcool.jiyue.local.yml").write_text(patched, encoding="utf-8")
           PY
 
+      # Strict: a manifest regression must fail the build. The `repo` check below stays
+      # lenient because local builds cannot mirror screenshots to dl.flathub.org/media.
       - name: Lint Flathub manifest
         run: |
-          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest packaging/flatpak/io.github.limitcool.jiyue.yml || true
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest packaging/flatpak/io.github.limitcool.jiyue.yml
 
       - name: Build offline Flatpak and export bundle
         run: |
