@@ -34,7 +34,7 @@ jobs:
       - name: Install Flatpak tooling and Python deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder python3-aiohttp python3-tomlkit
+          sudo apt-get install -y --no-install-recommends elfutils flatpak flatpak-builder python3-aiohttp python3-tomlkit
           sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install --system --noninteractive -y flathub \
             org.freedesktop.Platform//25.08 \
