@@ -83,7 +83,7 @@ jobs:
       - name: Build package with makepkg and run namcap
         run: |
           set -euo pipefail
-          su - builder -c 'cd /tmp/build && makepkg --noconfirm --cleanbuild --force'
+          su - builder -c 'cd /tmp/build && makepkg --noconfirm --cleanbuild --force --nodeps'
           namcap /tmp/build/PKGBUILD || true
           namcap /tmp/build/jiyue-bin-*.pkg.tar.zst || true
 
