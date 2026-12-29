@@ -1292,7 +1292,7 @@ fn menu_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyE
                             div()
                                 .text_size(px(11.5))
                                 .text_color(t.tx3)
-                                .child(SharedString::from(entry.desc)),
+                                .child(SharedString::from(entry.desc_text())),
                         ),
                 )
                 .child(

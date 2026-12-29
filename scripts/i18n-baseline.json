@@ -78,7 +78,7 @@
   "crates/jiyue-app/src/ui/settings.rs": 42,
   "crates/jiyue-app/src/ui/sidebar.rs": 1,
   "crates/jiyue-app/src/ui/slash/complete.rs": 1,
-  "crates/jiyue-app/src/ui/slash/mod.rs": 55,
+  "crates/jiyue-app/src/ui/slash/mod.rs": 1,
   "crates/jiyue-app/src/ui/slash/snippet.rs": 13,
   "crates/jiyue-app/src/ui/slash_ui.rs": 19,
   "crates/jiyue-app/src/ui/split.rs": 1,

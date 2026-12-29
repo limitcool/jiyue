@@ -106,7 +106,12 @@ impl I18nManager {
     /// Translates a message key with optional arguments.
     /// Falls back to zh-CN if translation is missing in the current locale.
     pub fn translate(&self, key: &str, args: Option<&FluentArgs>) -> String {
-        let cur = self.current_locale();
+        // A test can pin the locale for its own thread without touching the shared manager.
+        let cur = LOCALE_OVERRIDE
+            .try_with(|c| c.borrow().clone())
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| self.current_locale());
 
         // Try current bundle
         if let Some(bundle) = self.bundles.get(&cur)
@@ -182,22 +187,32 @@ pub fn set_locale(locale: &str) {
     manager().set_locale(locale);
 }
 
-/// Runs `f` with the locale set to `locale`, then restores the previous one.
+// Locale override for the current thread only.
+//
+// Tests run in parallel inside one process and the manager above is global: switching it in one
+// test changed what another test saw. The override keeps the shared manager untouched, so both
+// kinds of test can run at once. Nothing outside `with_locale` sets this.
+thread_local! {
+    static LOCALE_OVERRIDE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with this thread's translations coming from `locale`.
 ///
-/// The manager is global, so tests that switch it must not run concurrently: this takes a process
-/// wide lock. Production code sets the locale once at startup and does not use this.
+/// Production code sets the locale once at startup through `set_locale`; this is for tests that
+/// need a specific language without disturbing the rest of the process.
 #[cfg(test)]
 pub fn with_locale<T>(locale: &str, f: impl FnOnce() -> T) -> T {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let previous = current_locale();
-    set_locale(locale);
-    struct Restore(String);
+    struct Restore(Option<String>);
     impl Drop for Restore {
         fn drop(&mut self) {
-            set_locale(&self.0);
+            let previous = self.0.take();
+            let _ = LOCALE_OVERRIDE.try_with(|c| *c.borrow_mut() = previous);
         }
     }
+    let previous = LOCALE_OVERRIDE
+        .try_with(|c| c.borrow_mut().replace(locale.to_string()))
+        .ok()
+        .flatten();
     let _restore = Restore(previous);
     f()
 }
@@ -207,7 +222,11 @@ pub fn configured_locale() -> String {
 }
 
 pub fn current_locale() -> String {
-    manager().current_locale()
+    LOCALE_OVERRIDE
+        .try_with(|c| c.borrow().clone())
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| manager().current_locale())
 }
 
 pub fn translate(key: &str, args: Option<&FluentArgs>) -> String {
