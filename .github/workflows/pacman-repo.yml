@@ -51,6 +51,7 @@ jobs:
       - name: Prepare non-root builder and validate PKGBUILD
         run: |
           set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           tag="${RELEASE_TAG}"
           ver="${tag#v}"
           echo "Packaging jiyue-bin ${ver} from ${tag}"
