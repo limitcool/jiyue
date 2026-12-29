@@ -113,6 +113,16 @@ pub fn normalize_windows_dir(path: &Path) -> String {
     base.to_lowercase()
 }
 
+/// Returns true when the process is running inside a Flatpak sandbox.
+/// Flatpak installs are managed by Flathub / `flatpak update`, so startup auto-checks are skipped.
+pub fn is_flatpak() -> bool {
+    is_flatpak_env(std::env::var_os("FLATPAK_ID").as_deref())
+}
+
+fn is_flatpak_env(flatpak_id: Option<&std::ffi::OsStr>) -> bool {
+    flatpak_id.is_some_and(|v| !v.is_empty())
+}
+
 /// Returns true if the running binary appears to be a Windows portable install
 /// rather than an MSI installation recorded under `HKCU\Software\Jiyue\Install`.
 pub fn is_portable_install() -> bool {
@@ -1087,5 +1097,15 @@ ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad *Jiyue-0.1.2-aa
         assert!(msi_script.contains("-PassThru"));
         assert!(msi_script.contains("InstallFolder"));
         assert!(msi_script.contains("-WorkingDirectory (Split-Path -Parent $targetExe)"));
+    }
+
+    #[test]
+    fn flatpak_detection_checks_non_empty_id() {
+        use std::ffi::OsStr;
+        assert!(!is_flatpak_env(None));
+        assert!(!is_flatpak_env(Some(OsStr::new(""))));
+        assert!(is_flatpak_env(Some(OsStr::new(
+            "io.github.limitcool.jiyue"
+        ))));
     }
 }

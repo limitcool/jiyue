@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.limitcool.jiyue</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0 OR MIT</project_license>
+  <name>Jiyue</name>
+  <name xml:lang="zh-CN">霁月</name>
+  <summary>Local-first Markdown notes app with live preview, CJK search and S3 sync</summary>
+  <summary xml:lang="zh-CN">纯本地 Markdown 双链笔记应用，支持实时预览、中文检索与 S3 同步</summary>
+  <description>
+    <p>Jiyue is a local-first Markdown note-taking app built with Rust and GPUI. Your notes stay as plain Markdown files in normal folders on your disk, with live preview, wikilinks, backlinks, knowledge graph, full-text CJK/English search, local version history, and S3/WebDAV sync.</p>
+    <p xml:lang="zh-CN">霁月是一款基于 Rust 与 GPUI 构建的本地优先 Markdown 双链笔记应用。笔记以普通 Markdown 文件形式保存在本地文件夹中，支持实时预览、双链与反链、知识图谱、中英文全文检索、本地历史版本与 S3/WebDAV 三向合并同步。</p>
+  </description>
+  <launchable type="desktop-id">io.github.limitcool.jiyue.desktop</launchable>
+  <provides>
+    <binary>jiyue</binary>
+  </provides>
+  <categories>
+    <category>Office</category>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>markdown</keyword>
+    <keyword>notes</keyword>
+    <keyword>wikilink</keyword>
+    <keyword>knowledge-base</keyword>
+    <keyword>pkm</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Live preview with tables, callouts, sidebar and outline panel</caption>
+      <image>https://raw.githubusercontent.com/limitcool/jiyue/main/docs/images/hero-ink.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Knowledge graph view connecting notes and tags</caption>
+      <image>https://raw.githubusercontent.com/limitcool/jiyue/main/docs/images/graph.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Split view and live Markdown editing</caption>
+      <image>https://raw.githubusercontent.com/limitcool/jiyue/main/docs/images/split-view.png</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://jiyue.init.cool</url>
+  <url type="bugtracker">https://github.com/limitcool/jiyue/issues</url>
+  <url type="vcs-browser">https://github.com/limitcool/jiyue</url>
+  <developer id="io.github.limitcool">
+    <name>limitcool</name>
+  </developer>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.5.7" date="2026-12-29">
+      <url type="details">https://github.com/limitcool/jiyue/releases/tag/v0.5.7</url>
+    </release>
+  </releases>
+</component>

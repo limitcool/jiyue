@@ -1,0 +1,14 @@
+maintainers:
+  - github: limitcool
+
+build_prefix: extra-x86_64
+
+update_on:
+  - source: github
+    github: limitcool/jiyue
+    use_latest_release: true
+
+pre_build_script: |
+  update_pkgver_and_pkgrel(_G.newver)
+
+post_build: git_pkgbuild_commit

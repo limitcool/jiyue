@@ -1,6 +1,6 @@
 pkgbase = jiyue-bin
 	pkgdesc = Local-first Markdown note-taking app with wikilinks, graph view, and S3/WebDAV sync
-	pkgver = 0.4.0
+	pkgver = 0.5.7
 	pkgrel = 1
 	url = https://github.com/limitcool/jiyue
 	arch = x86_64
@@ -20,11 +20,11 @@ pkgbase = jiyue-bin
 	provides = jiyue
 	conflicts = jiyue
 	options = !strip
-	source = LICENSE-MIT-0.4.0::https://raw.githubusercontent.com/limitcool/jiyue/v0.4.0/LICENSE-MIT
+	source = LICENSE-MIT-0.5.7::https://raw.githubusercontent.com/limitcool/jiyue/v0.5.7/LICENSE-MIT
 	sha256sums = eb33876e90f87972376c05d8dcea328f3721b724948b380d1d8386577f09d034
-	source_x86_64 = jiyue-bin-0.4.0-x86_64.deb::https://github.com/limitcool/jiyue/releases/download/v0.4.0/jiyue_0.4.0_amd64.deb
-	sha256sums_x86_64 = 6e864770c527654a8e850c0b581d2145cedb1945cb3ea82ab30cc9284ebccff1
-	source_aarch64 = jiyue-bin-0.4.0-aarch64.deb::https://github.com/limitcool/jiyue/releases/download/v0.4.0/jiyue_0.4.0_arm64.deb
-	sha256sums_aarch64 = ba86c85a9fdfde0e2213372ce9f3b8bba84cb6ab5b16b5497b58258bdb59690d
+	source_x86_64 = jiyue-bin-0.5.7-x86_64.deb::https://github.com/limitcool/jiyue/releases/download/v0.5.7/jiyue_0.5.7_amd64.deb
+	sha256sums_x86_64 = 9389b816af751e79b260591b834689167e89cb598c83349ca2c134b9962d5c9c
+	source_aarch64 = jiyue-bin-0.5.7-aarch64.deb::https://github.com/limitcool/jiyue/releases/download/v0.5.7/jiyue_0.5.7_arm64.deb
+	sha256sums_aarch64 = 8ef7ecfa136469d4c3fc87d624c3ea0c7e70e3597e681e8896f0f3fc6d830bc5
 
 pkgname = jiyue-bin

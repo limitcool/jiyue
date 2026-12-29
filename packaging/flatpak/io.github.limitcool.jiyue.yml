@@ -1,0 +1,53 @@
+app-id: io.github.limitcool.jiyue
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.llvm20
+command: jiyue
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=network
+  # Local-first Markdown vaults may live anywhere in the user's home directory,
+  # with relative attachments, wikilinks, and external Git/editor access.
+  - --filesystem=home
+
+modules:
+  - name: jiyue
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin
+      prepend-ld-library-path: /usr/lib/sdk/llvm20/lib
+      env:
+        CARGO_HOME: /run/build/jiyue/cargo
+        CARGO_NET_OFFLINE: 'true'
+        LIBCLANG_PATH: /usr/lib/sdk/llvm20/lib
+    build-commands:
+      # Avoid rustup trying to fetch a pinned channel offline when SDK rust-stable differs.
+      - rm -f rust-toolchain.toml
+      - cargo --offline build --release -p jiyue --locked
+      - install -Dm755 target/release/jiyue /app/bin/jiyue
+      - install -Dm644 packaging/flatpak/io.github.limitcool.jiyue.desktop /app/share/applications/io.github.limitcool.jiyue.desktop
+      - install -Dm644 packaging/linux/io.github.limitcool.jiyue.metainfo.xml /app/share/metainfo/io.github.limitcool.jiyue.metainfo.xml
+      - install -Dm644 design/logo/final/jiyue-icon-16.png /app/share/icons/hicolor/16x16/apps/io.github.limitcool.jiyue.png
+      - install -Dm644 design/logo/final/jiyue-icon-24.png /app/share/icons/hicolor/24x24/apps/io.github.limitcool.jiyue.png
+      - install -Dm644 design/logo/final/jiyue-icon-32.png /app/share/icons/hicolor/32x32/apps/io.github.limitcool.jiyue.png
+      - install -Dm644 design/logo/final/jiyue-icon-48.png /app/share/icons/hicolor/48x48/apps/io.github.limitcool.jiyue.png
+      - install -Dm644 design/logo/final/jiyue-icon-64.png /app/share/icons/hicolor/64x64/apps/io.github.limitcool.jiyue.png
+      - install -Dm644 design/logo/final/jiyue-icon-128.png /app/share/icons/hicolor/128x128/apps/io.github.limitcool.jiyue.png
+      - install -Dm644 design/logo/final/jiyue-icon-256.png /app/share/icons/hicolor/256x256/apps/io.github.limitcool.jiyue.png
+      - install -Dm644 design/logo/final/jiyue-icon-512.png /app/share/icons/hicolor/512x512/apps/io.github.limitcool.jiyue.png
+      - install -Dm644 LICENSE-MIT /app/share/licenses/io.github.limitcool.jiyue/LICENSE-MIT
+      - install -Dm644 LICENSE-APACHE /app/share/licenses/io.github.limitcool.jiyue/LICENSE-APACHE
+      - install -Dm644 THIRD_PARTY_NOTICES.md /app/share/licenses/io.github.limitcool.jiyue/THIRD_PARTY_NOTICES.md
+    sources:
+      - type: git
+        url: https://github.com/limitcool/jiyue.git
+        tag: v0.5.7
+        commit: 749dfe6cb01b05bb753ad3b18921b13bd1c6529b
+      - cargo-sources.json

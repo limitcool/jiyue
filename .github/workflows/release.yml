@@ -428,7 +428,7 @@ jobs:
       # Optional: AppImage. cargo-packager downloads linuxdeploy itself (its "continuous" release is unpinned).
       # Newer appimagetool builds reject cargo-packager 0.11.8's 0744 AppRun before creating an AppImage,
       # so let cargo-packager populate jiyue.AppDir via linuxdeploy, then fix permissions, embed AppStream
-      # metadata (usr/share/metainfo/com.limitcool.jiyue.appdata.xml), validate, and pack with appimagetool.
+      # metadata (usr/share/metainfo/io.github.limitcool.jiyue.metainfo.xml), validate, and pack with appimagetool.
       - name: Package the AppImage (optional)
         id: appimage
         continue-on-error: true
@@ -453,8 +453,8 @@ jobs:
 
           chmod 0755 "$appdir/AppRun"
           chmod -R a+rX "$appdir"
-          install -Dm644 "$GITHUB_WORKSPACE/packaging/linux/com.limitcool.jiyue.appdata.xml" \
-            "$appdir/usr/share/metainfo/com.limitcool.jiyue.appdata.xml"
+          install -Dm644 "$GITHUB_WORKSPACE/packaging/linux/io.github.limitcool.jiyue.metainfo.xml" \
+            "$appdir/usr/share/metainfo/io.github.limitcool.jiyue.metainfo.xml"
 
           desktop-file-validate "$appdir"/*.desktop
           appstreamcli validate-tree --no-net "$appdir"
@@ -477,7 +477,7 @@ jobs:
             mode=$(stat -c '%a' squashfs-root/AppRun)
             echo "Verified AppRun mode: $mode"
             [ "$mode" = "755" ] || { echo "Expected AppRun mode 755, got $mode" >&2; exit 1; }
-            [ -f squashfs-root/usr/share/metainfo/com.limitcool.jiyue.appdata.xml ]
+            [ -f squashfs-root/usr/share/metainfo/io.github.limitcool.jiyue.metainfo.xml ]
           )
 
           out="dist/jiyue_${VERSION}_${APPIMAGE_ARCH}.AppImage"

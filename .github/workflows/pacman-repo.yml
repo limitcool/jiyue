@@ -1,0 +1,158 @@
+# Self-hosted Arch Linux pacman repository published to GitHub Pages (`gh-pages` branch).
+# After enabling GitHub Pages on branch `gh-pages`, Arch users can add:
+#   [jiyue]
+#   SigLevel = Optional TrustAll
+#   Server = https://limitcool.github.io/jiyue/arch/$arch
+# And install/upgrade with: sudo pacman -Syu jiyue-bin
+#
+# Optional secrets:
+#   PACMAN_GPG_PRIVATE_KEY  ASCII-armored GPG private key for signing package and repo DB
+#   PACMAN_GPG_PASSPHRASE   Passphrase for the GPG key (if any)
+
+name: Arch pacman repo
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish into the pacman repo (e.g. v0.5.7)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pacman-repo
+  cancel-in-progress: false
+
+jobs:
+  publish-pacman:
+    name: Build & publish jiyue-bin (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: archlinux:base-devel
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      PACMAN_GPG_PRIVATE_KEY: ${{ secrets.PACMAN_GPG_PRIVATE_KEY }}
+      PACMAN_GPG_PASSPHRASE: ${{ secrets.PACMAN_GPG_PASSPHRASE }}
+    steps:
+      - name: Install required packages
+        run: pacman -Syu --noconfirm git gnupg namcap
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 1
+
+      - name: Prepare non-root builder and validate PKGBUILD
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_TAG}"
+          ver="${tag#v}"
+          echo "Packaging jiyue-bin ${ver} from ${tag}"
+
+          if [ ! -f packaging/aur/jiyue-bin/PKGBUILD ]; then
+            echo "Missing packaging/aur/jiyue-bin/PKGBUILD in ${tag}; falling back to default branch." >&2
+            git fetch origin main --depth=1
+            git checkout origin/main -- packaging/aur/jiyue-bin/PKGBUILD
+          fi
+
+          # Ensure PKGBUILD matches the target release version and hashes fetched from the release.
+          pkgver=$(awk -F= '/^pkgver=/{print $2; exit}' packaging/aur/jiyue-bin/PKGBUILD)
+          if [ "$pkgver" != "$ver" ]; then
+            echo "PKGBUILD pkgver=${pkgver} does not match release ${ver}; fetching latest main PKGBUILD."
+            git fetch origin main --depth=1
+            git checkout origin/main -- packaging/aur/jiyue-bin/PKGBUILD
+            pkgver=$(awk -F= '/^pkgver=/{print $2; exit}' packaging/aur/jiyue-bin/PKGBUILD)
+            if [ "$pkgver" != "$ver" ]; then
+              echo "Error: PKGBUILD pkgver=${pkgver} still does not match release ${ver}." >&2
+              exit 1
+            fi
+          fi
+
+          useradd -m builder
+          mkdir -p /tmp/build
+          cp packaging/aur/jiyue-bin/PKGBUILD /tmp/build/PKGBUILD
+          chown -R builder:builder /tmp/build
+
+      - name: Build package with makepkg and run namcap
+        run: |
+          set -euo pipefail
+          su - builder -c 'cd /tmp/build && makepkg --noconfirm --cleanbuild --force'
+          namcap /tmp/build/PKGBUILD || true
+          namcap /tmp/build/jiyue-bin-*.pkg.tar.zst || true
+
+      - name: Optionally sign package and build repo database
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/repo/arch/x86_64
+          cp /tmp/build/jiyue-bin-*.pkg.tar.zst /tmp/repo/arch/x86_64/
+
+          sign_args=()
+          if [ -n "${PACMAN_GPG_PRIVATE_KEY}" ]; then
+            export GNUPGHOME=/tmp/gnupg
+            mkdir -p "$GNUPGHOME"
+            chmod 700 "$GNUPGHOME"
+            printf '%s\n' "${PACMAN_GPG_PRIVATE_KEY}" | gpg --batch --import
+            if [ -n "${PACMAN_GPG_PASSPHRASE}" ]; then
+              gpg --batch --yes --pinentry-mode loopback --passphrase "${PACMAN_GPG_PASSPHRASE}" \
+                --detach-sign --use-agent /tmp/repo/arch/x86_64/jiyue-bin-*.pkg.tar.zst
+            else
+              gpg --batch --yes --detach-sign /tmp/repo/arch/x86_64/jiyue-bin-*.pkg.tar.zst
+            fi
+            sign_args=(--sign)
+          fi
+
+          cd /tmp/repo/arch/x86_64
+          repo-add "${sign_args[@]}" jiyue.db.tar.gz jiyue-bin-*.pkg.tar.zst
+
+          # GitHub Pages does not follow symlinks, so replace symlinks with regular files.
+          for base in jiyue.db jiyue.files; do
+            if [ -L "$base" ]; then
+              rm -f "$base"
+              cp "${base}.tar.gz" "$base"
+            fi
+            if [ -L "${base}.sig" ]; then
+              rm -f "${base}.sig"
+              cp "${base}.tar.gz.sig" "${base}.sig"
+            fi
+          done
+
+      - name: Publish to gh-pages branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          worktree=/tmp/gh-pages
+          rm -rf "$worktree"
+
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin gh-pages --depth=1
+            git worktree add "$worktree" origin/gh-pages
+            git -C "$worktree" checkout -B gh-pages
+          else
+            git worktree add --detach "$worktree"
+            git -C "$worktree" checkout --orphan gh-pages
+            git -C "$worktree" rm -rf . >/dev/null 2>&1 || true
+          fi
+
+          rm -rf "$worktree/arch/x86_64"
+          mkdir -p "$worktree/arch/x86_64"
+          cp -r /tmp/repo/arch/x86_64/* "$worktree/arch/x86_64/"
+          touch "$worktree/.nojekyll"
+
+          cd "$worktree"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add arch/x86_64 .nojekyll
+          if git diff --cached --quiet; then
+            echo "No changes to publish."
+            exit 0
+          fi
+          git commit -m "chore(pacman): publish jiyue-bin ${RELEASE_TAG}"
+          git push origin gh-pages

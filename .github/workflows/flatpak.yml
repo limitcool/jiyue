@@ -1,0 +1,95 @@
+# Validate Flatpak manifest, generate offline cargo-sources.json, lint, and build a test bundle.
+# Manual trigger by default; also runs when packaging/flatpak/ or metainfo changes.
+
+name: Flatpak Check & Bundle
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "packaging/flatpak/**"
+      - "packaging/linux/io.github.limitcool.jiyue.metainfo.xml"
+      - ".github/workflows/flatpak.yml"
+  pull_request:
+    paths:
+      - "packaging/flatpak/**"
+      - "packaging/linux/io.github.limitcool.jiyue.metainfo.xml"
+      - ".github/workflows/flatpak.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatpak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flatpak:
+    name: Lint & build Flatpak (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Flatpak tooling and Python deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder python3-aiohttp python3-tomlkit
+          sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --system --noninteractive -y flathub \
+            org.freedesktop.Platform//25.08 \
+            org.freedesktop.Sdk//25.08 \
+            org.freedesktop.Sdk.Extension.rust-stable//25.08 \
+            org.freedesktop.Sdk.Extension.llvm20//25.08 \
+            org.flatpak.Builder
+
+      - name: Generate offline cargo-sources.json from Cargo.lock
+        run: |
+          curl -fsSL -o /tmp/flatpak-cargo-generator.py \
+            https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
+          python3 /tmp/flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json
+
+      - name: Validate AppStream metainfo and desktop entry
+        run: |
+          flatpak run --command=appstreamcli org.flatpak.Builder validate --no-net packaging/linux/io.github.limitcool.jiyue.metainfo.xml || true
+          flatpak run --command=desktop-file-validate org.flatpak.Builder packaging/flatpak/io.github.limitcool.jiyue.desktop
+
+      - name: Prepare local test manifest (uses workspace source)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          src = Path("packaging/flatpak/io.github.limitcool.jiyue.yml").read_text(encoding="utf-8")
+          # Swap remote git source with local checkout so CI tests unreleased commits too.
+          patched = re.sub(
+              r"- type: git\n\s+url: [^\n]+\n\s+tag: [^\n]+\n\s+commit: [^\n]+",
+              "- type: dir\n        path: ../..",
+              src,
+              count=1,
+          )
+          assert "- type: dir" in patched, "Failed to patch Flatpak manifest source to local dir"
+          Path("packaging/flatpak/io.github.limitcool.jiyue.local.yml").write_text(patched, encoding="utf-8")
+          PY
+
+      - name: Lint Flathub manifest
+        run: |
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest packaging/flatpak/io.github.limitcool.jiyue.yml || true
+
+      - name: Build offline Flatpak and export bundle
+        run: |
+          flatpak-builder --force-clean --repo=repo --disable-rofiles-fuse \
+            build-dir packaging/flatpak/io.github.limitcool.jiyue.local.yml
+          flatpak build-bundle repo jiyue.flatpak io.github.limitcool.jiyue
+
+      - name: Lint built Flatpak repo
+        run: |
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo repo || true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-bundle-x86_64
+          path: |
+            jiyue.flatpak
+            packaging/flatpak/cargo-sources.json
+          if-no-files-found: error

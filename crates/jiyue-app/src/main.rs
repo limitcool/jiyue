@@ -2155,16 +2155,19 @@ fn main() {
                 }
 
                 // Auto update: silently check for updates in background 10 seconds after startup.
-                let update_view = view.clone();
-                cx.spawn(async move |cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_secs(10))
-                        .await;
-                    let _ = update_view.update(cx, |app, cx| {
-                        app.trigger_check_update(false, cx);
-                    });
-                })
-                .detach();
+                // Skip inside Flatpak sandboxes where Flathub / `flatpak update` manages upgrades.
+                if !update::is_flatpak() {
+                    let update_view = view.clone();
+                    cx.spawn(async move |cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_secs(10))
+                            .await;
+                        let _ = update_view.update(cx, |app, cx| {
+                            app.trigger_check_update(false, cx);
+                        });
+                    })
+                    .detach();
+                }
                 // Window close: save what is unsaved (best effort), then close.
                 let on_close = view.clone();
                 // The sync module saves dirty notes and may keep the window open for one last
