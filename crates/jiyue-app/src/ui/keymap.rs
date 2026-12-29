@@ -566,54 +566,56 @@ pub const LOCAL_IDS: &[&str] = &[
     "pane.focus_next",
 ];
 
-/// Text-editing keys that are not customisable, with their meaning (settings page, conflicts).
-pub const RESERVED: &[(&str, &str)] = &[
-    ("ctrl-a", "全选"),
-    ("ctrl-c", "复制"),
-    ("ctrl-x", "剪切"),
-    ("ctrl-v", "粘贴"),
-    ("ctrl-z", "撤销"),
-    ("ctrl-y", "重做"),
-    ("ctrl-shift-z", "重做"),
-    ("left", "光标左移"),
-    ("right", "光标右移"),
-    ("up", "光标上移"),
-    ("down", "光标下移"),
-    ("shift-left", "选择左移"),
-    ("shift-right", "选择右移"),
-    ("shift-up", "选择上移"),
-    ("shift-down", "选择下移"),
-    ("ctrl-left", "按词左移"),
-    ("ctrl-right", "按词右移"),
-    ("ctrl-shift-left", "按词选择"),
-    ("ctrl-shift-right", "按词选择"),
-    ("home", "行首"),
-    ("end", "行尾"),
-    ("shift-home", "选到行首"),
-    ("shift-end", "选到行尾"),
-    ("ctrl-home", "文首"),
-    ("ctrl-end", "文末"),
-    ("ctrl-shift-home", "选到文首"),
-    ("ctrl-shift-end", "选到文末"),
-    ("pageup", "上一页"),
-    ("pagedown", "下一页"),
-    ("shift-pageup", "选择上一页"),
-    ("shift-pagedown", "选择下一页"),
-    ("backspace", "删除前一个字符"),
-    ("delete", "删除后一个字符"),
-    ("ctrl-backspace", "删除前一个词"),
-    ("ctrl-delete", "删除后一个词"),
-    ("enter", "换行"),
-    ("tab", "缩进"),
-    ("shift-tab", "取消缩进"),
-    ("escape", "关闭或取消"),
-    ("alt-up", "上移行"),
-    ("alt-down", "下移行"),
-    ("alt-shift-down", "复制行"),
+/// Text-editing keys that are not customisable (settings page, conflicts).
+///
+/// `reserved_meaning` maps each of these to its Fluent message, so the table only carries the keys.
+pub const RESERVED: &[&str] = &[
+    "ctrl-a",
+    "ctrl-c",
+    "ctrl-x",
+    "ctrl-v",
+    "ctrl-z",
+    "ctrl-y",
+    "ctrl-shift-z",
+    "left",
+    "right",
+    "up",
+    "down",
+    "shift-left",
+    "shift-right",
+    "shift-up",
+    "shift-down",
+    "ctrl-left",
+    "ctrl-right",
+    "ctrl-shift-left",
+    "ctrl-shift-right",
+    "home",
+    "end",
+    "shift-home",
+    "shift-end",
+    "ctrl-home",
+    "ctrl-end",
+    "ctrl-shift-home",
+    "ctrl-shift-end",
+    "pageup",
+    "pagedown",
+    "shift-pageup",
+    "shift-pagedown",
+    "backspace",
+    "delete",
+    "ctrl-backspace",
+    "ctrl-delete",
+    "enter",
+    "tab",
+    "shift-tab",
+    "escape",
+    "alt-up",
+    "alt-down",
+    "alt-shift-down",
 ];
 
 /// Localized meaning of a reserved editing key.
-pub fn reserved_meaning(keys: &str, default_meaning: &str) -> String {
+pub fn reserved_meaning(keys: &str) -> String {
     match keys {
         "ctrl-a" => crate::t!("keymap-reserved-select-all"),
         "ctrl-c" => crate::t!("keymap-reserved-copy"),
@@ -655,7 +657,7 @@ pub fn reserved_meaning(keys: &str, default_meaning: &str) -> String {
         "alt-up" => crate::t!("keymap-reserved-move-line-up"),
         "alt-down" => crate::t!("keymap-reserved-move-line-down"),
         "alt-shift-down" => crate::t!("keymap-reserved-dup-line"),
-        _ => default_meaning.to_string(),
+        _ => keys.to_string(),
     }
 }
 
@@ -721,7 +723,7 @@ fn normalize_key(raw: &str) -> Result<String, String> {
     {
         return Ok(alias.to_string());
     }
-    Err(format!("未知按键：{}", raw.trim()))
+    Err(crate::t!("keymap-err-unknown-key", key = raw.trim()))
 }
 
 impl Chord {
@@ -730,14 +732,14 @@ impl Chord {
     pub fn parse(text: &str) -> Result<Chord, String> {
         let text = text.trim();
         if text.is_empty() {
-            return Err("快捷键为空".to_string());
+            return Err(crate::t!("keymap-err-empty"));
         }
         let (key_raw, mods): (&str, Vec<&str>) = if text == "-" {
             ("-", Vec::new())
         } else if text.contains('+') {
             let parts: Vec<&str> = text.split('+').map(str::trim).collect();
             let Some((k, m)) = parts.split_last() else {
-                return Err("快捷键为空".to_string());
+                return Err(crate::t!("keymap-err-empty"));
             };
             (*k, m.to_vec())
         } else if let Some(prefix) = text.strip_suffix("--")
@@ -747,7 +749,7 @@ impl Chord {
         } else {
             let parts: Vec<&str> = text.split('-').map(str::trim).collect();
             let Some((k, m)) = parts.split_last() else {
-                return Err("快捷键为空".to_string());
+                return Err(crate::t!("keymap-err-empty"));
             };
             (*k, m.to_vec())
         };
@@ -764,10 +766,10 @@ impl Chord {
                 "alt" | "option" => &mut chord.alt,
                 "shift" => &mut chord.shift,
                 "win" | "cmd" | "super" | "meta" => &mut chord.platform,
-                other => return Err(format!("未知修饰键：{other}")),
+                other => return Err(crate::t!("keymap-err-unknown-modifier", modifier = other)),
             };
             if *flag {
-                return Err(format!("修饰键重复：{m}"));
+                return Err(crate::t!("keymap-err-duplicate-modifier", modifier = m));
             }
             *flag = true;
         }
@@ -884,14 +886,14 @@ fn display_key(key: &str) -> String {
 }
 
 /// Why a chord cannot be used for a command in a context, or `None` when it can.
-pub fn validate(when: When, chord: &Chord) -> Option<&'static str> {
+pub fn validate(when: When, chord: &Chord) -> Option<String> {
     if chord.key == "escape" {
-        return Some("Esc 保留给取消操作");
+        return Some(crate::t!("keymap-err-esc-reserved"));
     }
     let fkey =
         chord.key.len() >= 2 && chord.key.starts_with('f') && chord.key[1..].parse::<u8>().is_ok();
     if chord.is_bare() && !fkey && when != When::Sidebar {
-        return Some("需要至少一个修饰键（Ctrl、Alt、Shift 或 Win）");
+        return Some(crate::t!("keymap-err-needs-modifier"));
     }
     None
 }
@@ -1030,7 +1032,7 @@ impl Keymap {
             }
         }
         if overlaps(When::Editor, my_when) {
-            for (keys, meaning) in RESERVED {
+            for keys in RESERVED {
                 // The table is written with Ctrl; on macOS the same keys are Cmd (see `primary`).
                 if Chord::parse(&primary(keys)).ok().as_ref() == Some(chord) {
                     out.push(Conflict {
@@ -1038,7 +1040,7 @@ impl Keymap {
                         label: format!(
                             "{prefix}：{localized}",
                             prefix = crate::t!("keymap-reserved-conflict-prefix"),
-                            localized = reserved_meaning(keys, meaning)
+                            localized = reserved_meaning(keys)
                         ),
                     });
                 }
@@ -1054,7 +1056,7 @@ impl Keymap {
         let mut warnings = Vec::new();
         for (id, items) in map {
             let Some(spec) = spec(id) else {
-                warnings.push(format!("未知命令，已忽略：{id}"));
+                warnings.push(crate::t!("keymap-warn-unknown-command", id = id));
                 continue;
             };
             let mut chords = Vec::new();
@@ -1062,7 +1064,12 @@ impl Keymap {
                 match Chord::parse(text) {
                     Ok(chord) => match validate(spec.when, &chord) {
                         None => chords.push(chord),
-                        Some(why) => warnings.push(format!("{id}：{text} 不可用（{why}）")),
+                        Some(why) => warnings.push(crate::t!(
+                            "keymap-warn-unusable",
+                            id = id,
+                            text = text,
+                            why = why
+                        )),
                     },
                     Err(e) => warnings.push(format!("{id}：{e}")),
                 }
@@ -1148,7 +1155,10 @@ pub fn init_from_disk() {
                 jiyue_core::config::load_file_with(&path, &["keys"]);
             match loaded.error {
                 Some(issue) => {
-                    warnings.push(format!("快捷键配置无效，已使用默认值：{issue}"));
+                    warnings.push(crate::t!(
+                        "keymap-warn-broken-config",
+                        issue = issue.to_string()
+                    ));
                     Keymap::default()
                 }
                 None => {
@@ -1192,7 +1202,7 @@ pub fn apply(cx: &mut App, km: Keymap) {
         && let Err(e) = save_to(&path, &km)
         && let Ok(mut q) = WARNINGS.lock()
     {
-        q.push(format!("快捷键未能保存：{e}"));
+        q.push(crate::t!("keymap-warn-save-failed", error = e.to_string()));
     }
     rebind(cx);
 }

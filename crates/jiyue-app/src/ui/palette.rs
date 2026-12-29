@@ -32,17 +32,25 @@ fn section_heading(label: &'static str) -> String {
     }
 }
 /// Command rows for an empty query in quick-switch mode (Ctrl+K), in display order.
-const EMPTY_SWITCH_COMMANDS: [&str; 4] = ["新建笔记", "切换主题", "打开知识图谱", "向右拆分"];
+///
+/// Rows are identified by `AppCommand` rather than by label: the label doubles as the pinyin
+/// search key and stays Chinese in both locales.
+const EMPTY_SWITCH_COMMANDS: [AppCommand; 4] = [
+    AppCommand::NewNote,
+    AppCommand::CycleTheme,
+    AppCommand::OpenGraph,
+    AppCommand::SplitRight,
+];
 /// Command rows for an empty query in command mode (Ctrl+P), in display order.
-const EMPTY_COMMAND_MODE_COMMANDS: [&str; 8] = [
-    "新建笔记",
-    "今日日记",
-    "打开知识图谱",
-    "向右拆分",
-    "切换主题",
-    "打开设置",
-    "切换侧栏",
-    "保存笔记",
+const EMPTY_COMMAND_MODE_COMMANDS: [AppCommand; 8] = [
+    AppCommand::NewNote,
+    AppCommand::OpenToday,
+    AppCommand::OpenGraph,
+    AppCommand::SplitRight,
+    AppCommand::CycleTheme,
+    AppCommand::OpenSettings,
+    AppCommand::ToggleSidebar,
+    AppCommand::SaveNote,
 ];
 /// Placeholder of the query field.
 fn placeholder() -> String {
@@ -88,118 +96,118 @@ pub struct PaletteState {
 pub fn commands() -> Vec<PaletteCommand> {
     let mut list = vec![
         cmd(
-            "新建笔记",
+            "新建笔记", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "square-rounded-plus",
             "Ctrl N",
             AppCommand::NewNote,
         ),
-        cmd("保存笔记", "check", "", AppCommand::SaveNote),
+        cmd("保存笔记", "check", "", AppCommand::SaveNote), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
         cmd(
-            "今日日记",
+            "今日日记", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "calendar-event",
             "Ctrl Shift D",
             AppCommand::OpenToday,
         ),
-        cmd("上一篇日记", "chevron-left", "", AppCommand::DailyPrev),
-        cmd("下一篇日记", "chevron-right", "", AppCommand::DailyNext),
-        cmd("打开知识图谱", "affiliate", "Ctrl G", AppCommand::OpenGraph),
+        cmd("上一篇日记", "chevron-left", "", AppCommand::DailyPrev), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("下一篇日记", "chevron-right", "", AppCommand::DailyNext), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("打开知识图谱", "affiliate", "Ctrl G", AppCommand::OpenGraph), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
         cmd(
-            "向右拆分",
+            "向右拆分", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "layout-columns",
             "Ctrl \\",
             AppCommand::SplitRight,
         ),
-        cmd("向下拆分", "arrow-down", "", AppCommand::SplitDown),
-        cmd("关闭分屏", "x", "", AppCommand::CloseSplit),
-        cmd("后退", "chevron-left", "", AppCommand::NavBack),
-        cmd("前进", "chevron-right", "", AppCommand::NavForward),
-        cmd("切换侧栏", "folder", "Ctrl B", AppCommand::ToggleSidebar),
+        cmd("向下拆分", "arrow-down", "", AppCommand::SplitDown), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("关闭分屏", "x", "", AppCommand::CloseSplit), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("后退", "chevron-left", "", AppCommand::NavBack), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("前进", "chevron-right", "", AppCommand::NavForward), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("切换侧栏", "folder", "Ctrl B", AppCommand::ToggleSidebar), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
         cmd(
-            "切换右栏",
+            "切换右栏", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "layout-sidebar-right",
             "",
             AppCommand::ToggleRightPanel,
         ),
         cmd(
-            "插入脚注",
+            "插入脚注", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "hash",
             "",
             AppCommand::Ext(crate::ui::ext::ExtCommand::InsertFootnote),
         ),
         cmd(
-            "切换当前折叠",
+            "切换当前折叠", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "chevron-right",
             "Ctrl Shift [",
             AppCommand::Ext(crate::ui::ext::ExtCommand::ToggleFold),
         ),
         cmd(
-            "全部折叠",
+            "全部折叠", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "chevron-right",
             "Ctrl Alt [",
             AppCommand::Ext(crate::ui::ext::ExtCommand::FoldAll),
         ),
         cmd(
-            "全部展开",
+            "全部展开", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "chevron-down",
             "Ctrl Alt ]",
             AppCommand::Ext(crate::ui::ext::ExtCommand::UnfoldAll),
         ),
-        cmd("打开设置", "settings", "Ctrl ,", AppCommand::OpenSettings),
+        cmd("打开设置", "settings", "Ctrl ,", AppCommand::OpenSettings), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
         cmd(
-            "循环切换视图模式",
+            "循环切换视图模式", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "eye",
             "Ctrl M",
             AppCommand::CycleViewMode,
         ),
         cmd(
-            "切换阅读/编辑模式",
+            "切换阅读/编辑模式", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "book-2",
             "Ctrl Shift M",
             AppCommand::ToggleReadMode,
         ),
-        cmd("切换禅模式", "focus-2", "Alt Z", AppCommand::ToggleZenMode),
+        cmd("切换禅模式", "focus-2", "Alt Z", AppCommand::ToggleZenMode), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
         cmd(
-            "切换界面风格",
+            "切换界面风格", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "layout-columns",
             "",
             AppCommand::CycleUiStyle,
         ),
         cmd(
-            "打开界面风格引导…",
+            "打开界面风格引导…", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "sparkles",
             "",
             AppCommand::OpenStyleOnboarding,
         ),
-        cmd("切换主题", "palette", "Ctrl T", AppCommand::CycleTheme),
-        cmd("放大正文字号", "text-size", "Ctrl =", AppCommand::ZoomIn),
-        cmd("缩小正文字号", "text-size", "Ctrl -", AppCommand::ZoomOut),
-        cmd("重置正文字号", "text-size", "Ctrl 0", AppCommand::ZoomReset),
+        cmd("切换主题", "palette", "Ctrl T", AppCommand::CycleTheme), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("放大正文字号", "text-size", "Ctrl =", AppCommand::ZoomIn), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("缩小正文字号", "text-size", "Ctrl -", AppCommand::ZoomOut), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("重置正文字号", "text-size", "Ctrl 0", AppCommand::ZoomReset), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
         cmd(
-            "主题：纸",
+            "主题：纸", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "palette",
             "",
             AppCommand::SetTheme(ThemeKind::Paper),
         ),
         cmd(
-            "主题：墨",
+            "主题：墨", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "palette",
             "",
             AppCommand::SetTheme(ThemeKind::Ink),
         ),
         cmd(
-            "主题：苔",
+            "主题：苔", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "palette",
             "",
             AppCommand::SetTheme(ThemeKind::Moss),
         ),
         cmd(
-            "主题：石墨",
+            "主题：石墨", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "palette",
             "",
             AppCommand::SetTheme(ThemeKind::Graphite),
         ),
         cmd(
-            "主题：雾",
+            "主题：雾", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "palette",
             "",
             AppCommand::SetTheme(ThemeKind::Fog),
@@ -354,19 +362,39 @@ pub fn command_rows(labels: &[&str], query: &str) -> Vec<usize> {
 
 /// Command indices for the 命令 section. An empty query shows only the preset rows of the mode,
 /// so the danger row never appears there; a typed query filters every command.
-pub fn command_rows_for(labels: &[&str], query: &str, command_first: bool) -> Vec<usize> {
+pub fn command_rows_for(
+    labels: &[&str],
+    commands: &[PaletteCommand],
+    query: &str,
+    command_first: bool,
+) -> Vec<usize> {
     if !normalize(query).is_empty() {
         return command_rows(labels, query);
     }
-    let preset: &[&str] = if command_first {
+    let preset: &[AppCommand] = if command_first {
         &EMPTY_COMMAND_MODE_COMMANDS[..]
     } else {
         &EMPTY_SWITCH_COMMANDS[..]
     };
     preset
         .iter()
-        .filter_map(|want| labels.iter().position(|label| label == want))
+        .filter_map(|want| commands.iter().position(|c| same_command(&c.command, want)))
         .collect()
+}
+
+/// `AppCommand` holds a payload in `Ext(..)`, so compare the variants we preset by name.
+fn same_command(a: &AppCommand, b: &AppCommand) -> bool {
+    match (a, b) {
+        (AppCommand::NewNote, AppCommand::NewNote) => true,
+        (AppCommand::SaveNote, AppCommand::SaveNote) => true,
+        (AppCommand::OpenToday, AppCommand::OpenToday) => true,
+        (AppCommand::OpenGraph, AppCommand::OpenGraph) => true,
+        (AppCommand::SplitRight, AppCommand::SplitRight) => true,
+        (AppCommand::ToggleSidebar, AppCommand::ToggleSidebar) => true,
+        (AppCommand::OpenSettings, AppCommand::OpenSettings) => true,
+        (AppCommand::CycleTheme, AppCommand::CycleTheme) => true,
+        _ => false,
+    }
 }
 
 /// Muted hint row shown under the list while the query is empty.
@@ -434,8 +462,9 @@ fn current_sections(app: &RustdianApp) -> Sections {
     let query = app.palette_query.as_str();
     let titles: Vec<&str> = app.vault.notes.iter().map(|n| n.title.as_str()).collect();
     let notes = note_rows(&titles, &app.vault.open_tabs, query);
-    let labels: Vec<&str> = commands().iter().map(|c| c.label).collect();
-    let command_rows = command_rows_for(&labels, query, app.is_command_mode);
+    let cmds = commands();
+    let labels: Vec<&str> = cmds.iter().map(|c| c.label).collect();
+    let command_rows = command_rows_for(&labels, &cmds, query, app.is_command_mode);
     build_sections(notes, command_rows, app.is_command_mode)
 }
 
@@ -923,23 +952,30 @@ mod tests {
     fn empty_switch_mode_lists_four_core_commands() {
         let cmds = commands();
         let labels = labels_of(&cmds);
-        let got: Vec<&str> = command_rows_for(&labels, "", false)
-            .into_iter()
-            .map(|i| labels[i])
-            .collect();
-        assert_eq!(got, EMPTY_SWITCH_COMMANDS.to_vec());
+        let got: Vec<usize> = command_rows_for(&labels, &cmds, "", false);
+        assert_eq!(got.len(), 4, "{got:?}");
+        for (row, want) in got.iter().zip(EMPTY_SWITCH_COMMANDS.iter()) {
+            assert!(
+                same_command(&cmds[*row].command, want),
+                "preset row {row} is {}",
+                cmds[*row].label
+            );
+        }
     }
 
     #[test]
     fn empty_command_mode_lists_eight_useful_commands() {
         let cmds = commands();
         let labels = labels_of(&cmds);
-        let got: Vec<&str> = command_rows_for(&labels, "  ", true)
-            .into_iter()
-            .map(|i| labels[i])
-            .collect();
-        assert_eq!(got, EMPTY_COMMAND_MODE_COMMANDS.to_vec());
+        let got: Vec<usize> = command_rows_for(&labels, &cmds, "  ", true);
         assert_eq!(got.len(), 8);
+        for (row, want) in got.iter().zip(EMPTY_COMMAND_MODE_COMMANDS.iter()) {
+            assert!(
+                same_command(&cmds[*row].command, want),
+                "preset row {row} is {}",
+                cmds[*row].label
+            );
+        }
     }
 
     #[test]
@@ -947,7 +983,7 @@ mod tests {
         let cmds = commands();
         let labels = labels_of(&cmds);
         for command_first in [false, true] {
-            let rows = command_rows_for(&labels, "", command_first);
+            let rows = command_rows_for(&labels, &cmds, "", command_first);
             assert!(rows.iter().all(|&i| !cmds[i].danger));
         }
     }
@@ -957,25 +993,27 @@ mod tests {
         let cmds = commands();
         let labels = labels_of(&cmds);
         // Other modules add rows (files, sync), so keep only the danger row of this label.
-        let danger: Vec<usize> = command_rows_for(&labels, "删除当前笔记", false)
+        let danger: Vec<usize> = command_rows_for(&labels, &cmds, "删除当前笔记", false)
             .into_iter()
             .filter(|&i| cmds[i].danger)
             .collect();
         assert_eq!(danger.len(), 1);
         assert!(cmds[danger[0]].danger);
-        assert_eq!(command_rows_for(&labels, "主题", false).len(), 6);
-        assert_eq!(command_rows_for(&labels, "主题", true).len(), 6);
+        assert_eq!(command_rows_for(&labels, &cmds, "主题", false).len(), 6);
+        assert_eq!(command_rows_for(&labels, &cmds, "主题", true).len(), 6);
     }
 
     #[test]
     fn preset_rows_exist_in_command_table() {
         let cmds = commands();
-        let labels = labels_of(&cmds);
         for want in EMPTY_SWITCH_COMMANDS
             .iter()
             .chain(EMPTY_COMMAND_MODE_COMMANDS.iter())
         {
-            assert!(labels.contains(want), "missing preset row {want}");
+            assert!(
+                cmds.iter().any(|c| same_command(&c.command, want)),
+                "missing preset row"
+            );
         }
     }
 
