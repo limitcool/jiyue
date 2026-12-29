@@ -142,7 +142,7 @@ pub fn render_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<Any
         .child(form_row(
             &t,
             "文件夹名",
-            "固定文件夹用保险库内的路径；子文件夹是笔记所在目录下的名字",
+            "固定文件夹用库内路径；子文件夹支持 ${note}、${noteExt}、${date}",
             name_control,
             false,
         ))

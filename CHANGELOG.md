@@ -3,6 +3,30 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.5.7] - 2026-12-29
+
+### 中文
+
+**附件子文件夹模板变量与笔记重命名/移动联动（#4）**
+- **支持 `SubfolderOfNote` 模板变量（Typora 风格）**：在附件子文件夹配置中新增 `${note}`（笔记名，不含扩展名）、`${noteExt}`（含扩展名的笔记文件名）与 `${date}`（`YYYYMMDD`）变量展开，变量值按单段路径安全清洗后插入；未知 `${...}` 变量按原样保留，并在保存设置时通过 `ToastKind::Warn` 提醒。
+- **笔记重命名/移动自动联动专属附件目录与 Markdown 相对链接**：
+  - 仅当模板包含 `${note}` 或 `${noteExt}` 且不含 `${date}` 时触发联动（`plan_subfolder_move`），避免误移共享目录或按日期拆分的目录。
+  - 桌面端（`rename_step` / `undo_rename`）在笔记重命名或移动成功后自动迁移专属附件目录，并通过 `rewrite_md_folder_links` 同步改写自身及其他笔记中指向旧目录的 Markdown 相对链接（跳过双链、外链及同前缀兄弟目录如 `foo.assets2/`）；撤销重命名时同步移回目录并恢复原文。目标冲突或移动失败仅发出警告，不阻塞笔记重命名/移动。
+  - 移动端 FFI（`jiyue-ffi` `rename_note`）复用同一套 `plan_subfolder_move` 与 `rewrite_md_folder_links` 逻辑，同步搬移专属附件目录并原子写回受影响笔记。
+- **更新设置提示与配置模板说明**：同步更新附件设置弹窗说明文案与 `config/templates.rs` 注释，注明支持的三个模板变量。
+
+---
+
+### English
+
+**Per-Note Attachment Subfolder Template Variables & Rename/Move Sync (#4)**
+- **Support template variables in `SubfolderOfNote` (Typora-style)**: Added `${note}` (note stem without extension), `${noteExt}` (full note filename), and `${date}` (`YYYYMMDD`) expansion with path-component sanitization. Unknown `${...}` placeholders are left intact and trigger a `ToastKind::Warn` toast on save.
+- **Sync dedicated attachment folders and Markdown relative links on note rename/move**:
+  - Added `plan_subfolder_move`, triggering only when the template uses `${note}` or `${noteExt}` and does **not** use `${date}` so shared and date-based folders are never moved accidentally.
+  - On desktop (`rename_step` / `undo_rename`), moving or renaming a single note now moves its dedicated attachment folder and updates relative Markdown links across the vault via `rewrite_md_folder_links` (leaving wikilinks, external URLs, and shared-prefix siblings like `foo.assets2/` untouched). Undo moves the folder back and restores original note text. Conflicts or folder-move failures warn without blocking the note rename/move.
+  - In `jiyue-ffi` (`rename_note`), reused `plan_subfolder_move` and `rewrite_md_folder_links` to move the dedicated attachment folder and atomically rewrite affected notes.
+- **Update settings hint and config template comment**: Documented `${note}`, `${noteExt}`, and `${date}` in the attachment settings modal and `config/templates.rs`.
+
 ## [0.5.6] - 2026-12-28
 
 ### 中文

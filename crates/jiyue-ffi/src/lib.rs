@@ -696,8 +696,54 @@ impl VaultBridge {
         std::fs::rename(&old_abs, &new_abs)
             .map_err(|e| format!("Failed to rename file on disk: {e}"))?;
 
+        let attach_cfg = load_attach_settings(&vault.root_dir);
+        let attach_move = if let Some((old_dir, new_dir)) =
+            jiyue_md::attach::plan_subfolder_move(&attach_cfg, &old_norm, &new_rel)
+        {
+            let old_dir_abs = vault.root_dir.join(&old_dir);
+            let new_dir_abs = vault.root_dir.join(&new_dir);
+            let case_only = old_dir.eq_ignore_ascii_case(&new_dir);
+            if old_dir_abs.is_dir() && (case_only || !new_dir_abs.exists()) {
+                if let Some(parent) = new_dir_abs.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                std::fs::rename(&old_dir_abs, &new_dir_abs)
+                    .ok()
+                    .map(|()| (old_dir, new_dir))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
         vault.notes[idx].title = safe_title;
         vault.notes[idx].path = new_rel.clone();
+
+        if let Some((old_dir, new_dir)) = attach_move {
+            let root = vault.root_dir.clone();
+            for (i, note) in vault.notes.iter_mut().enumerate() {
+                let new_note_path = note.path.replace('\\', "/");
+                let old_note_path = if i == idx {
+                    old_norm.as_str()
+                } else {
+                    new_note_path.as_str()
+                };
+                if let Some((rewritten, _)) = jiyue_core::links::rewrite_md_folder_links(
+                    note.content(),
+                    old_note_path,
+                    &new_note_path,
+                    &old_dir,
+                    &new_dir,
+                ) {
+                    let abs = root.join(&note.path);
+                    if jiyue_core::fsops::write_atomic(&abs, rewritten.as_bytes()).is_ok() {
+                        note.set_content(&rewritten);
+                    }
+                }
+            }
+        }
+
         vault.bump_revision();
         vault.rebuild_graph();
         Ok(new_rel)

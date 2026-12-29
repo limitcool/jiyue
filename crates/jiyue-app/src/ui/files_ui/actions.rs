@@ -36,11 +36,12 @@ pub enum UndoOp {
 }
 
 /// One rename of an undo. `texts` holds `(path after the rename, text before it)` for the notes
-/// whose links changed.
+/// whose links changed. `attach_move` records a moved dynamic attachment folder `(old_dir, new_dir)`.
 pub struct RenameStep {
     pub old: String,
     pub new: String,
     pub is_dir: bool,
+    pub attach_move: Option<(String, String)>,
     pub texts: Vec<(String, String)>,
 }
 
@@ -180,15 +181,42 @@ fn rename_step(
     // Dirty editors are written first, so the plan and the disk agree.
     flush_dirty(app, cx);
     let refs = note_refs(app, &root);
-    let texts: Vec<(String, String)> = app
+    let pre_texts: Vec<(String, String)> = app
         .vault
         .notes
         .iter()
         .map(|n| (n.path.clone(), n.content().to_string()))
         .collect();
-    let edits = links::plan_rename_updates(texts.into_iter(), old, new, &refs);
+    let edits = links::plan_rename_updates(pre_texts.clone().into_iter(), old, new, &refs);
+    let planned_attach_move = if is_dir {
+        None
+    } else {
+        let attach_cfg = crate::ui::attach_ui::settings::load(&root);
+        jiyue_md::attach::plan_subfolder_move(&attach_cfg, old, new)
+    };
 
     fsops::rename(&root, old, new).map_err(|err| pure::fs_error_zh(&err))?;
+
+    let mut attach_move: Option<(String, String)> = None;
+    if let Some((old_dir, new_dir)) = planned_attach_move
+        && root.join(&old_dir).is_dir()
+    {
+        let case_only = old_dir.eq_ignore_ascii_case(&new_dir);
+        if !case_only && root.join(&new_dir).exists() {
+            app.toast(
+                ToastKind::Warn,
+                format!("附件目录未移动：目标已存在（{new_dir}）"),
+            );
+        } else {
+            match fsops::rename(&root, &old_dir, &new_dir) {
+                Ok(()) => attach_move = Some((old_dir, new_dir)),
+                Err(err) => app.toast(
+                    ToastKind::Warn,
+                    format!("附件目录移动失败：{}", pure::fs_error_zh(&err)),
+                ),
+            }
+        }
+    }
 
     let paths: Vec<String> = app.vault.notes.iter().map(|n| n.path.clone()).collect();
     let renames = pure::note_renames(&paths, old, new);
@@ -201,20 +229,41 @@ fn rename_step(
     }
     reload(app, &renames, cx);
 
-    let apply: Vec<(String, String)> = edits
-        .iter()
-        .map(|e| (e.path.clone(), e.new_text.clone()))
-        .collect();
+    let mut apply_map: std::collections::BTreeMap<String, String> =
+        edits.into_iter().map(|e| (e.path, e.new_text)).collect();
+    if let Some((old_dir, new_dir)) = &attach_move {
+        for (old_note_path, orig_text) in pre_texts {
+            let new_note_path =
+                pure::map_under(&old_note_path, old, new).unwrap_or_else(|| old_note_path.clone());
+            let base = apply_map
+                .get(&new_note_path)
+                .map(String::as_str)
+                .unwrap_or(orig_text.as_str());
+            if let Some((rewritten, _)) = links::rewrite_md_folder_links(
+                base,
+                &old_note_path,
+                &new_note_path,
+                old_dir,
+                new_dir,
+            ) {
+                apply_map.insert(new_note_path, rewritten);
+            }
+        }
+    }
+
+    let apply: Vec<(String, String)> = apply_map.into_iter().collect();
     let linked: Vec<String> = apply.iter().map(|(p, _)| p.clone()).collect();
     history_ui::before_change(app, &linked, cx);
     let before = apply_texts(app, window, &apply, cx);
+    let changed_count = apply.len();
     let step = RenameStep {
         old: old.to_string(),
         new: new.to_string(),
         is_dir,
+        attach_move,
         texts: before,
     };
-    Ok(Some((step, edits.len())))
+    Ok(Some((step, changed_count)))
 }
 
 /// Renames a note or folder and updates the links that pointed at it (see `rename_step`). The
@@ -524,11 +573,21 @@ fn undo_rename(
         old,
         new,
         is_dir,
+        attach_move,
         texts,
     } = step;
     let (old, new) = (old.as_str(), new.as_str());
     let root = app.vault.root_dir.clone();
     fsops::rename(&root, new, old).map_err(|err| pure::fs_error_zh(&err))?;
+    if let Some((old_dir, new_dir)) = attach_move
+        && root.join(&new_dir).is_dir()
+        && let Err(err) = fsops::rename(&root, &new_dir, &old_dir)
+    {
+        app.toast(
+            ToastKind::Warn,
+            format!("附件目录恢复失败：{}", pure::fs_error_zh(&err)),
+        );
+    }
     let paths: Vec<String> = app.vault.notes.iter().map(|n| n.path.clone()).collect();
     let renames = pure::note_renames(&paths, new, old);
     history_ui::before_rename(app, &renames, cx);

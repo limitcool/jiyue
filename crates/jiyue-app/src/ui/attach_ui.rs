@@ -1759,9 +1759,27 @@ pub fn save_settings(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     next.folder = settings::folder_for(settings::mode_index(&next.folder), &name);
     match settings::save(&app.vault.root_dir, &next) {
         Ok(()) => {
+            let unknown_vars = match &next.folder {
+                jiyue_md::attach::AttachFolder::SubfolderOfNote(sub) => {
+                    jiyue_md::attach::unknown_folder_vars(sub)
+                }
+                _ => Vec::new(),
+            };
             app.ext.attach.settings = next;
             app.ext.attach.settings_open = false;
-            app.toast(ToastKind::Success, "附件设置已保存");
+            if unknown_vars.is_empty() {
+                app.toast(ToastKind::Success, "附件设置已保存");
+            } else {
+                let vars = unknown_vars
+                    .iter()
+                    .map(|v| format!("${{{v}}}"))
+                    .collect::<Vec<_>>()
+                    .join("、");
+                app.toast(
+                    ToastKind::Warn,
+                    format!("附件设置已保存（未识别变量将按原样保留：{vars}）"),
+                );
+            }
         }
         Err(e) => app.toast(ToastKind::Error, format!("保存附件设置失败：{e}")),
     }

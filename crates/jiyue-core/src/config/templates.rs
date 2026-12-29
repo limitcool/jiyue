@@ -119,7 +119,7 @@ templates_folder = "Templates"
 #   "VaultRoot"                      笔记库根目录
 #   { Fixed = "附件" }               固定文件夹
 #   "SameAsNote"                     与笔记同一文件夹
-#   { SubfolderOfNote = "assets" }   笔记所在文件夹下的子文件夹
+#   { SubfolderOfNote = "assets" }   笔记所在文件夹下的子文件夹（支持 ${note}、${noteExt}、${date}，如 "attachments/${note}.assets"）
 folder = { Fixed = "附件" }
 # 链接写法："WikiEmbed" 为 ![[name.png]]，"Markdown" 为 ![](相对路径)。
 link_style = "WikiEmbed"

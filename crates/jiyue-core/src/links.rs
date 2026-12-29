@@ -801,6 +801,67 @@ fn apply_reps(text: &str, mut reps: Vec<(Range<usize>, String)>) -> String {
     out
 }
 
+/// Rewrites relative Markdown links/images pointing inside `old_dir/` so they point to the
+/// corresponding file under `new_dir/`, computed relative to `new_note_rel`.
+///
+/// Leaves wikilinks/embeds, external URLs, anchors, and links to sibling folders with a shared
+/// string prefix (such as `foo.assets2/`) untouched. Returns `None` when no link target changes.
+pub fn rewrite_md_folder_links(
+    text: &str,
+    old_note_rel: &str,
+    new_note_rel: &str,
+    old_dir: &str,
+    new_dir: &str,
+) -> Option<(String, usize)> {
+    let old_dir = norm_rel(old_dir);
+    let new_dir = norm_rel(new_dir);
+    if old_dir.is_empty() || new_dir.is_empty() {
+        return None;
+    }
+    let old_from_dir = dir_of(&norm_rel(old_note_rel)).to_string();
+    let new_from_dir = dir_of(&norm_rel(new_note_rel)).to_string();
+    let mut reps: Vec<(Range<usize>, String)> = Vec::new();
+    for occ in extract_links(text) {
+        if occ.kind != LinkKind::MdLink {
+            continue;
+        }
+        let target = occ.target.replace('\\', "/");
+        if target.is_empty() || target.starts_with('/') || is_external(&target) {
+            continue;
+        }
+        let joined = if old_from_dir.is_empty() {
+            target
+        } else {
+            format!("{old_from_dir}/{target}")
+        };
+        let Some(resolved) = normalize(&joined) else {
+            continue;
+        };
+        let Some(rest) = resolved
+            .strip_prefix(&old_dir)
+            .and_then(|s| s.strip_prefix('/'))
+        else {
+            continue;
+        };
+        if rest.is_empty() {
+            continue;
+        }
+        let mapped = format!("{new_dir}/{rest}");
+        let new_target = encode_md_path(&relative_path(&new_from_dir, &mapped));
+        let Some(orig_slice) = text.get(occ.target_range.clone()) else {
+            continue;
+        };
+        if new_target != orig_slice {
+            reps.push((occ.target_range, new_target));
+        }
+    }
+    if reps.is_empty() {
+        return None;
+    }
+    let count = reps.len();
+    Some((apply_reps(text, reps), count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1570,5 +1631,54 @@ mod tests {
         assert!(is_external("https://x"));
         assert!(is_external("MAILTO:a@b"));
         assert!(!is_external("notes/a.md"));
+    }
+
+    #[test]
+    fn rewrite_md_folder_links_updates_self_and_others_safely() {
+        let self_text = concat!(
+            "![架构](attachments/甲笔记.assets/图%201.png)\n",
+            "![相似前缀](attachments/甲笔记.assets2/other.png)\n",
+            "![外链](https://example.com/attachments/甲笔记.assets/a.png)\n",
+            "[PDF](attachments/甲笔记.assets/spec.pdf#page=2)\n",
+            "![[图 1.png]]\n",
+        );
+        let (updated, count) = rewrite_md_folder_links(
+            self_text,
+            "项目/甲笔记.md",
+            "项目/乙笔记.md",
+            "项目/attachments/甲笔记.assets",
+            "项目/attachments/乙笔记.assets",
+        )
+        .expect("must rewrite self links");
+        assert_eq!(count, 2);
+        assert!(updated.contains("![架构](attachments/乙笔记.assets/图%201.png)"));
+        assert!(updated.contains("[PDF](attachments/乙笔记.assets/spec.pdf#page=2)"));
+        assert!(updated.contains("![相似前缀](attachments/甲笔记.assets2/other.png)"));
+        assert!(updated.contains("![外链](https://example.com/attachments/甲笔记.assets/a.png)"));
+        assert!(updated.contains("![[图 1.png]]"));
+
+        // Moving note to another folder keeps self-relative link unchanged, updates sibling note.
+        assert_eq!(
+            rewrite_md_folder_links(
+                "![图](attachments/甲笔记.assets/a.png)",
+                "项目A/甲笔记.md",
+                "项目B/甲笔记.md",
+                "项目A/attachments/甲笔记.assets",
+                "项目B/attachments/甲笔记.assets",
+            ),
+            None
+        );
+        let (sibling_updated, _) = rewrite_md_folder_links(
+            "![图](attachments/甲笔记.assets/a.png)",
+            "项目A/总览.md",
+            "项目A/总览.md",
+            "项目A/attachments/甲笔记.assets",
+            "项目B/attachments/甲笔记.assets",
+        )
+        .expect("must rewrite sibling link");
+        assert_eq!(
+            sibling_updated,
+            "![图](../项目B/attachments/甲笔记.assets/a.png)"
+        );
     }
 }

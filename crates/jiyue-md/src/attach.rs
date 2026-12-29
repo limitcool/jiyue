@@ -147,6 +147,72 @@ fn sanitize_rel_dir(p: &str) -> Vec<String> {
         .collect()
 }
 
+/// Supported template variables in `AttachFolder::SubfolderOfNote`.
+pub const SUBFOLDER_TEMPLATE_VARS: [&str; 3] = ["note", "noteExt", "date"];
+
+/// Returns unrecognized `${...}` placeholders found in a subfolder template, in order and deduplicated.
+pub fn unknown_folder_vars(template: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("${") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find('}') else {
+            break;
+        };
+        let name = &after[..end];
+        if !name.is_empty()
+            && !SUBFOLDER_TEMPLATE_VARS.contains(&name)
+            && !out.iter().any(|existing: &String| existing == name)
+        {
+            out.push(name.to_string());
+        }
+        rest = &after[end + 1..];
+    }
+    out
+}
+
+/// Expands `${note}`, `${noteExt}`, and `${date}` inside a `SubfolderOfNote` template.
+/// Variable values are sanitized as single path components before insertion; unknown placeholders
+/// are left intact so callers can warn without silently renaming directories.
+fn expand_subfolder_template(template: &str, note_rel_path: &str, now: Timestamp) -> String {
+    if !template.contains("${") {
+        return template.to_string();
+    }
+    let file_name = note_rel_path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    let (note_stem, _) = split_name(file_name);
+    let note_ext = sanitize_component(file_name);
+    let date = format!("{:04}{:02}{:02}", now.y, now.m, now.d);
+
+    let mut out = String::with_capacity(template.len() + note_ext.len());
+    let mut rest = template;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find('}') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let name = &after[..end];
+        match name {
+            "note" => out.push_str(&note_stem),
+            "noteExt" => out.push_str(&note_ext),
+            "date" => out.push_str(&date),
+            _ => {
+                out.push_str("${");
+                out.push_str(name);
+                out.push('}');
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The folder components of a note path (its own folder, not the file name).
 fn note_dir(note_rel_path: &str) -> Vec<String> {
     let mut parts: Vec<&str> = note_rel_path.split(['/', '\\']).collect();
@@ -157,6 +223,49 @@ fn note_dir(note_rel_path: &str) -> Vec<String> {
         .map(sanitize_component)
         .filter(|c| !c.is_empty())
         .collect()
+}
+
+/// Returns `Some((old_dir, new_dir))` when renaming or moving a single note from `old_note` to
+/// `new_note` requires moving a note-specific `SubfolderOfNote` attachment directory.
+///
+/// Only triggers when the configured template uses `${note}` or `${noteExt}` and does **not**
+/// use `${date}` (date-based folders cannot be mapped unambiguously across renames). Both the
+/// template subpath and resulting folders must be non-empty and distinct so a note's own parent
+/// directory is never moved by mistake.
+pub fn plan_subfolder_move(
+    settings: &AttachSettings,
+    old_note: &str,
+    new_note: &str,
+) -> Option<(String, String)> {
+    let AttachFolder::SubfolderOfNote(sub) = &settings.folder else {
+        return None;
+    };
+    if !(sub.contains("${note}") || sub.contains("${noteExt}")) || sub.contains("${date}") {
+        return None;
+    }
+    let dummy = Timestamp {
+        y: 0,
+        m: 0,
+        d: 0,
+        hh: 0,
+        mm: 0,
+        ss: 0,
+    };
+    let old_sub = sanitize_rel_dir(&expand_subfolder_template(sub, old_note, dummy));
+    let new_sub = sanitize_rel_dir(&expand_subfolder_template(sub, new_note, dummy));
+    if old_sub.is_empty() || new_sub.is_empty() {
+        return None;
+    }
+    let mut old_parts = note_dir(old_note);
+    old_parts.extend(old_sub);
+    let mut new_parts = note_dir(new_note);
+    new_parts.extend(new_sub);
+    let old_dir = old_parts.join("/");
+    let new_dir = new_parts.join("/");
+    if old_dir.is_empty() || new_dir.is_empty() || old_dir == new_dir {
+        return None;
+    }
+    Some((old_dir, new_dir))
 }
 
 /// Splits an original file name into a sanitized stem and a lower-case extension.
@@ -364,8 +473,9 @@ pub fn plan_import_checked(
         AttachFolder::Fixed(p) => sanitize_rel_dir(p),
         AttachFolder::SameAsNote => note.clone(),
         AttachFolder::SubfolderOfNote(sub) => {
+            let expanded = expand_subfolder_template(sub, note_rel_path, now);
             let mut v = note.clone();
-            v.extend(sanitize_rel_dir(sub));
+            v.extend(sanitize_rel_dir(&expanded));
             v
         }
     };
@@ -1648,6 +1758,176 @@ mod tests {
             let _ = image_dimensions(&bytes);
             let _ = is_attachment(&name);
             let _ = mime_for(&name);
+        }
+    }
+
+    #[test]
+    fn subfolder_template_expands_note_note_ext_and_date() {
+        let typora = AttachSettings {
+            folder: AttachFolder::SubfolderOfNote("attachments/${note}.assets".into()),
+            link_style: LinkStyle::Markdown,
+            default_pasted_prefix: "截图".into(),
+        };
+        let plan = plan_import(
+            &typora,
+            "项目/甲笔记.md",
+            Some("架构图.png"),
+            &png_bytes(1, 1),
+            NOW,
+            &no_files,
+        );
+        assert_eq!(plan.dest_rel, "项目/attachments/甲笔记.assets/架构图.png");
+        assert!(plan.link_text.contains("attachments/"));
+        assert!(validate_rel(&plan.dest_rel).is_ok());
+
+        let root_note = AttachSettings {
+            folder: AttachFolder::SubfolderOfNote("${note}.assets".into()),
+            link_style: LinkStyle::WikiEmbed,
+            default_pasted_prefix: "Pasted image".into(),
+        };
+        let root_plan = plan_import(
+            &root_note,
+            "顶层.md",
+            Some("a.png"),
+            &png_bytes(1, 1),
+            NOW,
+            &no_files,
+        );
+        assert_eq!(root_plan.dest_rel, "顶层.assets/a.png");
+
+        let ext_and_date = AttachSettings {
+            folder: AttachFolder::SubfolderOfNote("${noteExt}/${date}".into()),
+            link_style: LinkStyle::WikiEmbed,
+            default_pasted_prefix: "Pasted image".into(),
+        };
+        let ext_plan = plan_import(
+            &ext_and_date,
+            "项目/甲笔记.md",
+            Some("a.png"),
+            &png_bytes(1, 1),
+            Timestamp {
+                y: 2026,
+                m: 1,
+                d: 2,
+                hh: 3,
+                mm: 4,
+                ss: 5,
+            },
+            &no_files,
+        );
+        assert_eq!(ext_plan.dest_rel, "项目/甲笔记.md/20260102/a.png");
+    }
+
+    #[test]
+    fn subfolder_template_keeps_plain_and_unknown_vars_and_blocks_traversal() {
+        let plain = AttachSettings {
+            folder: AttachFolder::SubfolderOfNote("assets".into()),
+            link_style: LinkStyle::WikiEmbed,
+            default_pasted_prefix: "Pasted image".into(),
+        };
+        assert_eq!(
+            plan_import(
+                &plain,
+                "a/b.md",
+                Some("x.png"),
+                &png_bytes(1, 1),
+                NOW,
+                &no_files
+            )
+            .dest_rel,
+            "a/assets/x.png"
+        );
+        assert!(unknown_folder_vars("attachments/${note}.assets/${date}").is_empty());
+        assert_eq!(
+            unknown_folder_vars("${foo}/${note}/${foo}/${bar}/${unclosed"),
+            vec!["foo".to_string(), "bar".to_string()]
+        );
+
+        let unknown = AttachSettings {
+            folder: AttachFolder::SubfolderOfNote("${unknown}.assets".into()),
+            link_style: LinkStyle::WikiEmbed,
+            default_pasted_prefix: "Pasted image".into(),
+        };
+        assert_eq!(
+            plan_import(
+                &unknown,
+                "a/b.md",
+                Some("x.png"),
+                &png_bytes(1, 1),
+                NOW,
+                &no_files
+            )
+            .dest_rel,
+            "a/${unknown}.assets/x.png"
+        );
+
+        let tricky = AttachSettings {
+            folder: AttachFolder::SubfolderOfNote("${note}/../../evil".into()),
+            link_style: LinkStyle::WikiEmbed,
+            default_pasted_prefix: "Pasted image".into(),
+        };
+        let plan = plan_import(
+            &tricky,
+            "../../甲#1[test].md",
+            Some("x.png"),
+            &png_bytes(1, 1),
+            NOW,
+            &no_files,
+        );
+        assert_eq!(plan.dest_rel, "甲_1_test_/evil/x.png");
+        assert!(validate_rel(&plan.dest_rel).is_ok());
+    }
+
+    #[test]
+    fn plan_subfolder_move_handles_note_templates_and_skips_shared_or_date_templates() {
+        let typora = AttachSettings {
+            folder: AttachFolder::SubfolderOfNote("attachments/${note}.assets".into()),
+            link_style: LinkStyle::Markdown,
+            default_pasted_prefix: "截图".into(),
+        };
+        assert_eq!(
+            plan_subfolder_move(&typora, "项目/甲笔记.md", "项目/乙笔记.md"),
+            Some((
+                "项目/attachments/甲笔记.assets".into(),
+                "项目/attachments/乙笔记.assets".into()
+            ))
+        );
+        assert_eq!(
+            plan_subfolder_move(&typora, "项目A/甲笔记.md", "项目B/甲笔记.md"),
+            Some((
+                "项目A/attachments/甲笔记.assets".into(),
+                "项目B/attachments/甲笔记.assets".into()
+            ))
+        );
+        assert_eq!(
+            plan_subfolder_move(&typora, "项目/甲笔记.md", "项目/甲笔记.md"),
+            None
+        );
+
+        let with_ext = AttachSettings {
+            folder: AttachFolder::SubfolderOfNote("${noteExt}.assets".into()),
+            link_style: LinkStyle::WikiEmbed,
+            default_pasted_prefix: "Pasted image".into(),
+        };
+        assert_eq!(
+            plan_subfolder_move(&with_ext, "a.md", "dir/b.md"),
+            Some(("a.md.assets".into(), "dir/b.md.assets".into()))
+        );
+
+        for skip in [
+            AttachFolder::VaultRoot,
+            AttachFolder::SameAsNote,
+            AttachFolder::Fixed("附件".into()),
+            AttachFolder::SubfolderOfNote("assets".into()),
+            AttachFolder::SubfolderOfNote("${note}/${date}".into()),
+            AttachFolder::SubfolderOfNote("${date}".into()),
+        ] {
+            let s = AttachSettings {
+                folder: skip,
+                link_style: LinkStyle::WikiEmbed,
+                default_pasted_prefix: "Pasted image".into(),
+            };
+            assert_eq!(plan_subfolder_move(&s, "a/one.md", "b/two.md"), None);
         }
     }
 
