@@ -182,6 +182,26 @@ pub fn set_locale(locale: &str) {
     manager().set_locale(locale);
 }
 
+/// Runs `f` with the locale set to `locale`, then restores the previous one.
+///
+/// The manager is global, so tests that switch it must not run concurrently: this takes a process
+/// wide lock. Production code sets the locale once at startup and does not use this.
+#[cfg(test)]
+pub fn with_locale<T>(locale: &str, f: impl FnOnce() -> T) -> T {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let previous = current_locale();
+    set_locale(locale);
+    struct Restore(String);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            set_locale(&self.0);
+        }
+    }
+    let _restore = Restore(previous);
+    f()
+}
+
 pub fn configured_locale() -> String {
     manager().configured_locale()
 }

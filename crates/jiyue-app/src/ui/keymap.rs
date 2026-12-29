@@ -47,15 +47,36 @@ impl Category {
         Category::Pane,
     ];
 
+    /// The category name the settings page shows. Also the search key, so it stays Chinese;
+    /// `display_label` maps the variant to the localized text.
     pub fn label(self) -> &'static str {
         match self {
+            // i18n-allow-cjk: search key; shown via `display_label`.
             Category::File => "文件",
+            // i18n-allow-cjk: search key; shown via `display_label`.
             Category::Edit => "编辑",
+            // i18n-allow-cjk: search key; shown via `display_label`.
             Category::View => "视图",
+            // i18n-allow-cjk: search key; shown via `display_label`.
             Category::Search => "搜索",
             Category::Ai => "AI",
+            // i18n-allow-cjk: search key; shown via `display_label`.
             Category::Sync => "同步",
+            // i18n-allow-cjk: search key; shown via `display_label`.
             Category::Pane => "窗格",
+        }
+    }
+
+    /// The localized category heading.
+    pub fn display_label(self) -> String {
+        match self {
+            Category::File => crate::t!("keymap-category-file"),
+            Category::Edit => crate::t!("keymap-category-edit"),
+            Category::View => crate::t!("keymap-category-view"),
+            Category::Search => crate::t!("keymap-category-search"),
+            Category::Ai => crate::t!("keymap-category-ai"),
+            Category::Sync => crate::t!("keymap-category-sync"),
+            Category::Pane => crate::t!("keymap-category-pane"),
         }
     }
 }
@@ -66,6 +87,72 @@ pub enum When {
     Global,
     Editor,
     Sidebar,
+}
+
+impl Spec {
+    /// The localized name for the settings page and the conflict hint.
+    ///
+    /// `label` stays the Chinese string: it is the filter key of the settings search. An id this
+    /// build does not know (a `[keys]` entry from an older config) keeps showing its label.
+    pub fn display_label(&self) -> String {
+        match self.id {
+            "file.new_note" => crate::t!("keymap-file-new_note"),
+            "file.save" => crate::t!("keymap-file-save"),
+            "file.today" => crate::t!("keymap-file-today"),
+            "file.daily_prev" => crate::t!("keymap-file-daily_prev"),
+            "file.daily_next" => crate::t!("keymap-file-daily_next"),
+            "file.new_folder" => crate::t!("keymap-file-new_folder"),
+            "file.copy_path" => crate::t!("keymap-file-copy_path"),
+            "file.reveal" => crate::t!("keymap-file-reveal"),
+            "file.rename" => crate::t!("keymap-file-rename"),
+            "file.delete" => crate::t!("keymap-file-delete"),
+            "edit.bold" => crate::t!("keymap-edit-bold"),
+            "edit.italic" => crate::t!("keymap-edit-italic"),
+            "edit.strikethrough" => crate::t!("keymap-edit-strikethrough"),
+            "edit.highlight" => crate::t!("keymap-edit-highlight"),
+            "edit.inline_code" => crate::t!("keymap-edit-inline_code"),
+            "edit.wikilink" => crate::t!("keymap-edit-wikilink"),
+            "edit.footnote" => crate::t!("keymap-edit-footnote"),
+            "edit.insert_template" => crate::t!("keymap-edit-insert_template"),
+            "edit.template_note" => crate::t!("keymap-edit-template_note"),
+            "edit.insert_embed" => crate::t!("keymap-edit-insert_embed"),
+            "edit.paste_image" => crate::t!("keymap-edit-paste_image"),
+            "view.quick_switch" => crate::t!("keymap-view-quick_switch"),
+            "view.command_palette" => crate::t!("keymap-view-command_palette"),
+            "view.settings" => crate::t!("keymap-view-settings"),
+            "view.toggle_sidebar" => crate::t!("keymap-view-toggle_sidebar"),
+            "view.toggle_right" => crate::t!("keymap-view-toggle_right"),
+            "view.cycle_mode" => crate::t!("keymap-view-cycle_mode"),
+            "view.toggle_read" => crate::t!("keymap-view-toggle_read"),
+            "view.toggle_zen" => crate::t!("keymap-view-toggle_zen"),
+            "view.cycle_ui_style" => crate::t!("keymap-view-cycle_ui_style"),
+            "view.graph" => crate::t!("keymap-view-graph"),
+            "view.theme" => crate::t!("keymap-view-theme"),
+            "view.zoom_in" => crate::t!("keymap-view-zoom_in"),
+            "view.zoom_out" => crate::t!("keymap-view-zoom_out"),
+            "view.zoom_reset" => crate::t!("keymap-view-zoom_reset"),
+            "view.history" => crate::t!("keymap-view-history"),
+            "view.tab_prev" => crate::t!("keymap-view-tab_prev"),
+            "view.tab_next" => crate::t!("keymap-view-tab_next"),
+            "search.global" => crate::t!("keymap-search-global"),
+            "search.find" => crate::t!("keymap-search-find"),
+            "search.replace" => crate::t!("keymap-search-replace"),
+            "ai.toggle" => crate::t!("keymap-ai-toggle"),
+            "ai.action_menu" => crate::t!("keymap-ai-action_menu"),
+            "sync.now" => crate::t!("keymap-sync-now"),
+            "sync.settings" => crate::t!("keymap-sync-settings"),
+            "pane.split_right" => crate::t!("keymap-pane-split_right"),
+            "pane.split_down" => crate::t!("keymap-pane-split_down"),
+            "pane.close_split" => crate::t!("keymap-pane-close_split"),
+            "pane.focus_prev" => crate::t!("keymap-pane-focus_prev"),
+            "pane.focus_next" => crate::t!("keymap-pane-focus_next"),
+            "pane.tab_move_prev" => crate::t!("keymap-pane-tab_move_prev"),
+            "pane.tab_move_next" => crate::t!("keymap-pane-tab_move_next"),
+            "nav.back" => crate::t!("keymap-nav-back"),
+            "nav.forward" => crate::t!("keymap-nav-forward"),
+            _ => self.label.to_string(),
+        }
+    }
 }
 
 /// One registry row.
@@ -82,70 +169,70 @@ pub const SPECS: &[Spec] = &[
     // 文件
     Spec {
         id: "file.new_note",
-        label: "新建笔记",
+        label: "新建笔记", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Global,
         defaults: &["ctrl-n"],
     },
     Spec {
         id: "file.save",
-        label: "保存笔记",
+        label: "保存笔记", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Global,
         defaults: &["ctrl-s"],
     },
     Spec {
         id: "file.today",
-        label: "今日日记",
+        label: "今日日记", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Global,
         defaults: &["ctrl-shift-d"],
     },
     Spec {
         id: "file.daily_prev",
-        label: "上一篇日记",
+        label: "上一篇日记", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "file.daily_next",
-        label: "下一篇日记",
+        label: "下一篇日记", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "file.new_folder",
-        label: "新建文件夹",
+        label: "新建文件夹", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "file.copy_path",
-        label: "复制当前笔记的文件路径",
+        label: "复制当前笔记的文件路径", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "file.reveal",
-        label: "在资源管理器中显示当前笔记",
+        label: "在资源管理器中显示当前笔记", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "file.rename",
-        label: "重命名当前笔记",
+        label: "重命名当前笔记", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Sidebar,
         defaults: &["f2"],
     },
     Spec {
         id: "file.delete",
-        label: "删除当前笔记",
+        label: "删除当前笔记", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::File,
         when: When::Sidebar,
         defaults: &["delete"],
@@ -153,77 +240,77 @@ pub const SPECS: &[Spec] = &[
     // 编辑
     Spec {
         id: "edit.bold",
-        label: "加粗",
+        label: "加粗", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Editor,
         defaults: &["ctrl-shift-b"],
     },
     Spec {
         id: "edit.italic",
-        label: "斜体",
+        label: "斜体", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Editor,
         defaults: &["ctrl-i"],
     },
     Spec {
         id: "edit.strikethrough",
-        label: "删除线",
+        label: "删除线", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Editor,
         defaults: &["ctrl-shift-x"],
     },
     Spec {
         id: "edit.highlight",
-        label: "高亮",
+        label: "高亮", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Editor,
         defaults: &["ctrl-shift-h"],
     },
     Spec {
         id: "edit.inline_code",
-        label: "行内代码",
+        label: "行内代码", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Editor,
         defaults: &["ctrl-e"],
     },
     Spec {
         id: "edit.wikilink",
-        label: "转为双链",
+        label: "转为双链", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Editor,
         defaults: &["ctrl-shift-k"],
     },
     Spec {
         id: "edit.footnote",
-        label: "插入脚注",
+        label: "插入脚注", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Editor,
         defaults: &["ctrl-shift-e"],
     },
     Spec {
         id: "edit.insert_template",
-        label: "插入模板…",
+        label: "插入模板…", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "edit.template_note",
-        label: "用模板新建笔记…",
+        label: "用模板新建笔记…", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "edit.insert_embed",
-        label: "插入嵌入",
+        label: "插入嵌入", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "edit.paste_image",
-        label: "粘贴图片",
+        label: "粘贴图片", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Edit,
         when: When::Global,
         defaults: &[],
@@ -231,119 +318,119 @@ pub const SPECS: &[Spec] = &[
     // 视图
     Spec {
         id: "view.quick_switch",
-        label: "快速切换",
+        label: "快速切换", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-k", "ctrl-o"],
     },
     Spec {
         id: "view.command_palette",
-        label: "命令面板",
+        label: "命令面板", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-p"],
     },
     Spec {
         id: "view.settings",
-        label: "打开设置",
+        label: "打开设置", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-,"],
     },
     Spec {
         id: "view.toggle_sidebar",
-        label: "切换侧栏",
+        label: "切换侧栏", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-b"],
     },
     Spec {
         id: "view.toggle_right",
-        label: "切换右栏",
+        label: "切换右栏", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "view.cycle_mode",
-        label: "循环切换视图模式",
+        label: "循环切换视图模式", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-m"],
     },
     Spec {
         id: "view.toggle_read",
-        label: "切换阅读/编辑模式",
+        label: "切换阅读/编辑模式", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-shift-m"],
     },
     Spec {
         id: "view.toggle_zen",
-        label: "切换禅模式",
+        label: "切换禅模式", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["alt-z"],
     },
     Spec {
         id: "view.cycle_ui_style",
-        label: "切换界面风格",
+        label: "切换界面风格", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "view.graph",
-        label: "打开知识图谱",
+        label: "打开知识图谱", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-g"],
     },
     Spec {
         id: "view.theme",
-        label: "切换主题",
+        label: "切换主题", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-t"],
     },
     Spec {
         id: "view.zoom_in",
-        label: "放大字号",
+        label: "放大字号", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-="],
     },
     Spec {
         id: "view.zoom_out",
-        label: "缩小字号",
+        label: "缩小字号", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl--"],
     },
     Spec {
         id: "view.zoom_reset",
-        label: "重置字号",
+        label: "重置字号", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-0"],
     },
     Spec {
         id: "view.history",
-        label: "历史版本…",
+        label: "历史版本…", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "view.tab_prev",
-        label: "上一个标签",
+        label: "上一个标签", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-pageup"],
     },
     Spec {
         id: "view.tab_next",
-        label: "下一个标签",
+        label: "下一个标签", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["ctrl-pagedown"],
@@ -351,21 +438,21 @@ pub const SPECS: &[Spec] = &[
     // 搜索
     Spec {
         id: "search.global",
-        label: "全局搜索",
+        label: "全局搜索", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Search,
         when: When::Global,
         defaults: &["ctrl-shift-f"],
     },
     Spec {
         id: "search.find",
-        label: "在笔记中查找",
+        label: "在笔记中查找", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Search,
         when: When::Global,
         defaults: &["ctrl-f"],
     },
     Spec {
         id: "search.replace",
-        label: "替换",
+        label: "替换", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Search,
         when: When::Global,
         defaults: &["ctrl-h"],
@@ -373,14 +460,14 @@ pub const SPECS: &[Spec] = &[
     // AI
     Spec {
         id: "ai.toggle",
-        label: "AI：打开或关闭助手",
+        label: "AI：打开或关闭助手", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Ai,
         when: When::Global,
         defaults: &["ctrl-shift-a"],
     },
     Spec {
         id: "ai.action_menu",
-        label: "AI：选区操作…",
+        label: "AI：选区操作…", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Ai,
         when: When::Global,
         defaults: &["ctrl-j"],
@@ -388,14 +475,14 @@ pub const SPECS: &[Spec] = &[
     // 同步
     Spec {
         id: "sync.now",
-        label: "立即同步",
+        label: "立即同步", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Sync,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "sync.settings",
-        label: "同步设置",
+        label: "同步设置", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Sync,
         when: When::Global,
         defaults: &[],
@@ -403,63 +490,63 @@ pub const SPECS: &[Spec] = &[
     // 窗格
     Spec {
         id: "pane.split_right",
-        label: "向右拆分",
+        label: "向右拆分", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Pane,
         when: When::Global,
         defaults: &["ctrl-\\"],
     },
     Spec {
         id: "pane.split_down",
-        label: "向下拆分",
+        label: "向下拆分", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Pane,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "pane.close_split",
-        label: "关闭分屏",
+        label: "关闭分屏", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Pane,
         when: When::Global,
         defaults: &[],
     },
     Spec {
         id: "pane.focus_prev",
-        label: "上一个窗格",
+        label: "上一个窗格", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Pane,
         when: When::Global,
         defaults: &["ctrl-alt-left", "ctrl-alt-up"],
     },
     Spec {
         id: "pane.focus_next",
-        label: "下一个窗格",
+        label: "下一个窗格", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Pane,
         when: When::Global,
         defaults: &["ctrl-alt-right", "ctrl-alt-down"],
     },
     Spec {
         id: "pane.tab_move_prev",
-        label: "标签左移",
+        label: "标签左移", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Pane,
         when: When::Global,
         defaults: &["ctrl-shift-pageup"],
     },
     Spec {
         id: "pane.tab_move_next",
-        label: "标签右移",
+        label: "标签右移", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::Pane,
         when: When::Global,
         defaults: &["ctrl-shift-pagedown"],
     },
     Spec {
         id: "nav.back",
-        label: "后退",
+        label: "后退", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["alt-left"],
     },
     Spec {
         id: "nav.forward",
-        label: "前进",
+        label: "前进", // i18n-allow-cjk: search key; shown via `display_label`
         category: Category::View,
         when: When::Global,
         defaults: &["alt-right"],
@@ -938,7 +1025,7 @@ impl Keymap {
             if s.id != id && overlaps(s.when, my_when) && self.chords(s.id).contains(chord) {
                 out.push(Conflict {
                     id: s.id.to_string(),
-                    label: s.label.to_string(),
+                    label: s.display_label(),
                 });
             }
         }
@@ -1499,9 +1586,12 @@ mod tests {
 
     #[test]
     fn text_editing_keys_are_reserved() {
-        let km = Keymap::default();
-        let c = km.conflicts("view.theme", &ch(&primary("ctrl-z")));
-        assert!(c.iter().any(|x| x.label.contains("撤销")));
+        // `conflicts` labels are localized; pin the locale so the assertion is deterministic.
+        crate::i18n::with_locale(crate::i18n::LOCALE_ZH_CN, || {
+            let km = Keymap::default();
+            let c = km.conflicts("view.theme", &ch(&primary("ctrl-z")));
+            assert!(c.iter().any(|x| x.label.contains("撤销")), "{c:?}");
+        });
     }
 
     #[test]
@@ -1633,5 +1723,23 @@ mod tests {
         let (back, warnings) = Keymap::from_entries(&km.to_entries());
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(back.chords("file.new_note"), vec![ch("cmd-shift-y")]);
+    }
+
+    /// The settings page shows `display_label`; with the UI in English none of it is Chinese.
+    #[test]
+    fn registry_has_no_cjk_in_english() {
+        fn has_cjk(s: &str) -> bool {
+            s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+        }
+        crate::i18n::with_locale(crate::i18n::LOCALE_EN_US, || {
+            for spec in SPECS {
+                let shown = spec.display_label();
+                assert!(!has_cjk(&shown), "{} shows {shown:?} in English", spec.id);
+            }
+            for cat in Category::ALL {
+                let shown = cat.display_label();
+                assert!(!has_cjk(&shown), "{cat:?} shows {shown:?} in English");
+            }
+        });
     }
 }

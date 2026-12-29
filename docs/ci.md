@@ -7,10 +7,27 @@ packages of a tag come from the same run (see "One run per release").
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | pull requests, by hand, and called by `release.yml` (job `checks`) | rustfmt (Linux); build and test on Windows x64, macOS arm64, macOS x64 and Linux x64 (plus the ARM64 pair on public repositories, see below); clippy (blocking) |
+| `ci.yml` | pull requests, by hand, and called by `release.yml` (job `checks`) | rustfmt (Linux); the i18n gate (`scripts/check-i18n.py`); build and test on Windows x64, macOS arm64, macOS x64 and Linux x64 (plus the ARM64 pair on public repositories, see below); clippy (blocking) |
 | `release.yml` | tags `v*`, by hand | job `checks` (= `ci.yml`); packages: Windows MSI for x64 and ARM64 (`installer/`, WiX 6), macOS `.dmg` with `Jiyue.app` for arm64 and x64, Linux `.deb` and AppImage for x86_64 and aarch64 (cargo-packager 0.11.8); job `publish`: `SHA256SUMS` and the GitHub Release, only when the checks passed |
 | `pacman-repo.yml` | release published, by hand | downloads `SHA256SUMS` from the release, generates the `jiyue-bin` `PKGBUILD` (`x86_64`, `libgcc`), builds `.pkg.tar.zst` in `archlinux:base-devel`, creates `jiyue.db` / `jiyue.files` (no symlinks), and publishes to `gh-pages` (`https://limitcool.github.io/jiyue/arch/$arch`) |
-| `flatpak.yml` | `packaging/flatpak/**` or metainfo changes, by hand | generates offline `cargo-sources.json` from `Cargo.lock`, validates AppStream/desktop files, runs `flatpak-builder-lint`, builds offline against `org.freedesktop.Platform//25.08`, and uploads the `jiyue.flatpak` bundle artifact |
+| `flatpak.yml` | `packaging/flatpak/**` or metainfo changes, by hand | generates offline `cargo-sources.json` from `Cargo.lock`, validates AppStream/desktop files, runs `flatpak-builder-lint`, builds offline against `org.freedesktop.Platform//26.08`, and uploads the `jiyue.flatpak` bundle artifact |
+
+## Translation gate
+
+Every string the UI shows comes from `crates/jiyue-app/resources/locales/<locale>/app.ftl`
+through `crate::t!("key")`. The `i18n` job in `ci.yml` runs `scripts/check-i18n.py`, which fails on
+three things:
+
+- a CJK string literal in `crates/jiyue-app/src` outside `#[cfg(test)]` and outside a
+  `// i18n-allow-cjk: <reason>` marker — that marker is how a string that doubles as a pinyin or
+  search key stays Chinese while its display text comes from Fluent;
+- a message id present in one locale but not the other;
+- a `t!("id")` that names an id neither file defines. `translate` falls back to the key itself, so
+  without this check a typo renders as `sidebar-today-note` in the UI.
+
+`scripts/i18n-baseline.json` holds how many literals each file may still contain. A file over its
+number fails, and so does a file under it: the counts only go down. After migrating a file, run
+`python3 scripts/check-i18n.py --write-baseline` and review the diff.
 
 ## One run per release
 

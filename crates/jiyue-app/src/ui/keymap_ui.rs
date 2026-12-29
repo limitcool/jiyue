@@ -280,7 +280,7 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEl
         body = body.child(section_title_icon(
             &t,
             Some(category_icon(cat)),
-            cat.label(),
+            &cat.display_label(),
         ));
         let last = rows.len() - 1;
         let mut card = setting_card(&t);
@@ -416,7 +416,7 @@ fn row(
                     .min_w_0()
                     .text_size(px(13.5))
                     .text_color(t.tx)
-                    .child(SharedString::from(s.label.to_string())),
+                    .child(SharedString::from(s.display_label())),
             )
             .child(right),
     );
