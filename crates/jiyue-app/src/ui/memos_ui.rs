@@ -217,7 +217,10 @@ pub fn init(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
                     cfg.stream_file = trimmed.to_string();
                     let _ = cfg.save(&root);
                     invalidate_cache(this);
-                    this.toast(ToastKind::Success, format!("流文件命名已设为：{trimmed}"));
+                    this.toast(
+                        ToastKind::Success,
+                        crate::t!("memos-err-stream-name-set", name = trimmed),
+                    );
                     cx.notify();
                 }
             }
@@ -332,7 +335,8 @@ fn write_vault_markdown_synced(
     cx: &mut Context<RustdianApp>,
 ) -> Result<(), String> {
     let rel = rel_path.replace('\\', "/");
-    fsops::safe_rel_path(&rel).map_err(|e| format!("路径无效：{e}"))?;
+    fsops::safe_rel_path(&rel)
+        .map_err(|e| crate::t!("memos-err-invalid-path", error = e.to_string()))?;
 
     if let Some(editor) = app.editor_for(&rel) {
         editor.update(cx, |ed, cx| {
@@ -340,7 +344,7 @@ fn write_vault_markdown_synced(
         });
         if app.note_index(&rel).is_some() {
             if !app.save_path(&rel, cx) {
-                return Err(format!("保存笔记失败：{rel}"));
+                return Err(crate::t!("memos-err-save-note", rel = rel));
             }
             return Ok(());
         }
@@ -349,9 +353,11 @@ fn write_vault_markdown_synced(
     let root = app.vault.root_dir.clone();
     let abs = root.join(&rel);
     if let Some(parent) = abs.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
+        fs::create_dir_all(parent)
+            .map_err(|e| crate::t!("memos-err-create-dir", error = e.to_string()))?;
     }
-    fsops::write_atomic(&abs, new_text.as_bytes()).map_err(|e| format!("写入文件失败：{e}"))?;
+    fsops::write_atomic(&abs, new_text.as_bytes())
+        .map_err(|e| crate::t!("memos-err-write-file", error = e.to_string()))?;
     app.ext
         .files
         .last_written
@@ -480,6 +486,7 @@ fn allocate_card_rel_path(root: &Path, folder: &str, raw_text: &str) -> String {
         }
     };
     let base_stem = if clean_snippet.is_empty() {
+        // i18n-allow-cjk: file name written into the vault, not UI text
         format!("随手记 {stamp}")
     } else {
         format!("{stamp} {clean_snippet}")
@@ -495,6 +502,7 @@ fn allocate_card_rel_path(root: &Path, folder: &str, raw_text: &str) -> String {
             return rel;
         }
     }
+    // i18n-allow-cjk: file name written into the vault, not UI text
     format!("{prefix}随手记-{}.md", jiyue_history::system_now_ms())
 }
 
@@ -518,7 +526,10 @@ fn open_local_note_at(
             .iter()
             .position(|n| n.path.eq_ignore_ascii_case(note_path))
         else {
-            app.toast(ToastKind::Warn, format!("找不到笔记：{note_path}"));
+            app.toast(
+                ToastKind::Warn,
+                crate::t!("memos-toast-note-not-found", path = note_path),
+            );
             return;
         };
         app.open_note_by_index(idx2);
@@ -640,10 +651,13 @@ pub fn delete_memo(app: &mut RustdianApp, memo_name: &str, cx: &mut Context<Rust
             .await;
         let _ = this.update(cx, |app, cx| {
             match result {
-                Ok(()) => app.toast(ToastKind::Info, "已删除远端 Memos 条目"),
+                Ok(()) => app.toast(ToastKind::Info, crate::t!("memos-toast-deleted-remote")),
                 Err(e) => {
                     app.ext.memos.memos = original_memos;
-                    app.toast(ToastKind::Error, format!("删除远端 Memos 失败: {e}"));
+                    app.toast(
+                        ToastKind::Error,
+                        crate::t!("memos-toast-delete-remote-failed", error = e.to_string()),
+                    );
                 }
             }
             cx.notify();
@@ -701,6 +715,7 @@ pub fn submit_new_memo(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
             let stem = Path::new(&rel)
                 .file_stem()
                 .and_then(|s| s.to_str())
+                // i18n-allow-cjk: fallback file stem, not UI text
                 .unwrap_or("随手记");
             let entry =
                 if as_todo && !raw_text.starts_with("- [ ] ") && !raw_text.starts_with("- [x] ") {
@@ -740,9 +755,9 @@ pub fn submit_new_memo(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
                 i.update(cx, |i, cx| i.set_text("", cx));
             }
             let tip = if as_todo {
-                format!("已添加待办到 {rel}")
+                crate::t!("memos-toast-todo-added", rel = rel)
             } else {
-                format!("已记入 {rel}")
+                crate::t!("memos-toast-recorded", rel = rel)
             };
             app.toast(ToastKind::Success, tip);
         }
@@ -770,7 +785,7 @@ pub fn submit_new_memo(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
                 if let Ok(memo) = result {
                     app.ext.memos.memos.insert(0, memo);
                 } else {
-                    app.toast(ToastKind::Warn, "本地已保存，但远端 Memos 同步未成功");
+                    app.toast(ToastKind::Warn, crate::t!("memos-toast-remote-unsynced"));
                 }
                 cx.notify();
             });
@@ -790,7 +805,7 @@ pub fn toggle_local_todo(
 ) {
     let current = read_freshest_note_text(app, note_path, cx);
     let Some(updated) = inbox::toggle_todo_line(&current, line_index) else {
-        app.toast(ToastKind::Warn, "未找到对应的待办行，请刷新后重试");
+        app.toast(ToastKind::Warn, crate::t!("memos-toast-todo-not-found"));
         return;
     };
     if let Err(err) = write_vault_markdown_synced(app, note_path, &updated, cx) {
@@ -810,13 +825,13 @@ pub fn delete_local_entry(
     if let Some(line) = line_index {
         let current = read_freshest_note_text(app, note_path, cx);
         let Some(updated) = inbox::delete_list_entry(&current, line) else {
-            app.toast(ToastKind::Warn, "无法定位要删除的条目");
+            app.toast(ToastKind::Warn, crate::t!("memos-toast-entry-not-found"));
             return;
         };
         if let Err(err) = write_vault_markdown_synced(app, note_path, &updated, cx) {
             app.toast(ToastKind::Error, err);
         } else {
-            app.toast(ToastKind::Info, "已移除条目");
+            app.toast(ToastKind::Info, crate::t!("memos-toast-entry-removed"));
         }
         cx.notify();
     } else if let Err(err) = files_ui::actions::delete_item(app, note_path, false, cx) {
@@ -865,7 +880,10 @@ pub fn toggle_todo(
             .await;
         let _ = this.update(cx, |app, cx| {
             if let Err(e) = result {
-                app.toast(ToastKind::Error, format!("更新远端待办失败: {e}"));
+                app.toast(
+                    ToastKind::Error,
+                    crate::t!("memos-toast-update-todo-failed", error = e.to_string()),
+                );
                 refresh(app, cx);
             }
         });
@@ -880,7 +898,7 @@ pub fn insert_memo_to_active(
     cx: &mut Context<RustdianApp>,
 ) {
     let Some(path) = app.active_path().map(str::to_string) else {
-        app.toast(ToastKind::Warn, "请先打开一篇笔记再插入");
+        app.toast(ToastKind::Warn, crate::t!("memos-toast-open-note-first"));
         return;
     };
 
@@ -908,6 +926,7 @@ pub fn append_today_memos_to_daily(app: &mut RustdianApp, cx: &mut Context<Rustd
         return;
     };
     if !app.ext.memos.memos.is_empty() {
+        // i18n-allow-cjk: heading appended to the user's note, not UI text
         let mut lines = vec!["\n\n## Memos 闪念与待办\n".to_string()];
         for memo in &app.ext.memos.memos {
             lines.extend(memo.content.lines().map(str::to_string));
@@ -1023,7 +1042,11 @@ pub fn render_sidebar_panel(
         top_left = top_left
             .child(choice_chip(
                 &t,
-                if core_on { "核心目录" } else { "全库" },
+                &if core_on {
+                    crate::t!("memos-scope-core")
+                } else {
+                    crate::t!("memos-scope-all")
+                },
                 true,
                 cx.listener(move |this, _, _, cx| {
                     let root = this.vault.root_dir.clone();
@@ -1051,7 +1074,7 @@ pub fn render_sidebar_panel(
     } else {
         top_left = top_left.child(choice_chip(
             &t,
-            "打开随手记",
+            &crate::t!("memos-btn-open-capture"),
             false,
             cx.listener(|this, _, _, cx| {
                 open_stream_note(this, cx);
@@ -1225,11 +1248,11 @@ fn render_memos_body(app: &RustdianApp, full_panel: bool, cx: &mut Context<Rustd
     // Fast Input Box with Todo-mode Toggle
     let as_todo = app.ext.memos.as_todo;
     let placeholder_text = match (as_todo, inbox_cfg.capture_mode) {
-        (true, CaptureMode::DailyNote) => "输入待办，回车记入今日日记…",
-        (true, _) => "输入待办，回车写入本地待办…",
-        (false, CaptureMode::DailyNote) => "随手记一句，回车写入今日日记…",
-        (false, CaptureMode::CardNote) => "随手记灵感，回车生成闪念卡片…",
-        (false, CaptureMode::StreamFile) => "随手记灵感，回车写入本地流文件…",
+        (true, CaptureMode::DailyNote) => crate::t!("memos-placeholder-todo-daily"),
+        (true, _) => crate::t!("memos-placeholder-todo-inbox"),
+        (false, CaptureMode::DailyNote) => crate::t!("memos-placeholder-capture-daily"),
+        (false, CaptureMode::CardNote) => crate::t!("memos-placeholder-capture-card"),
+        (false, CaptureMode::StreamFile) => crate::t!("memos-placeholder-capture-stream"),
     };
     let input_el = if let Some(inp) = &app.ext.memos.input {
         inp.update(cx, |i, cx| {
@@ -1290,7 +1313,7 @@ fn render_memos_body(app: &RustdianApp, full_panel: bool, cx: &mut Context<Rustd
                     .justify_center()
                     .cursor_pointer()
                     .hover(|h| h.bg(t.ac_hover))
-                    .child("记录")
+                    .child(crate::t!("memos-tab-log"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
@@ -1343,9 +1366,9 @@ fn render_memos_body(app: &RustdianApp, full_panel: bool, cx: &mut Context<Rustd
         }
 
         let groups = [
-            ("今日待办", today_rows),
-            ("收集箱与待办目录", core_rows),
-            ("其他笔记", other_rows),
+            (crate::t!("memos-group-today-todos"), today_rows),
+            (crate::t!("memos-group-inbox"), core_rows),
+            (crate::t!("memos-group-other"), other_rows),
         ];
         for (heading, items) in groups {
             if items.is_empty() {
@@ -1391,9 +1414,9 @@ fn render_memos_body(app: &RustdianApp, full_panel: bool, cx: &mut Context<Rustd
                         .text_size(px(11.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(t.tx3)
-                        .child(SharedString::from(format!(
-                            "Memos 远端 ({})",
-                            remote_rows.len()
+                        .child(SharedString::from(crate::t!(
+                            "memos-remote-count",
+                            count = remote_rows.len()
                         ))),
                 );
                 for (mid, mname, todo) in remote_rows {
@@ -1491,7 +1514,11 @@ fn render_memos_body(app: &RustdianApp, full_panel: bool, cx: &mut Context<Rustd
                             .items_center()
                             .justify_between()
                             .mb(px(3.0))
-                            .child(badge(&t, "Memos 远端", BadgeKind::Accent)),
+                            .child(badge(
+                                &t,
+                                &crate::t!("memos-remote-badge"),
+                                BadgeKind::Accent,
+                            )),
                     )
                     .child(
                         div()
@@ -1551,12 +1578,12 @@ fn render_memos_body(app: &RustdianApp, full_panel: bool, cx: &mut Context<Rustd
         let (title, hint) = if tab == Tab::Todos {
             (
                 crate::t!("memos-empty-todos"),
-                "在上方勾选方框发送待办，或在笔记中写 - [ ] 任务",
+                crate::t!("memos-hint-select-todo"),
             )
         } else {
             (
                 crate::t!("memos-empty-all"),
-                "直接输入想法并回车，内容会保存在本地笔记库中",
+                crate::t!("memos-hint-local-capture"),
             )
         };
         card_container = card_container.child(empty_state(
@@ -1567,7 +1594,7 @@ fn render_memos_body(app: &RustdianApp, full_panel: bool, cx: &mut Context<Rustd
                 "file-text"
             },
             &title,
-            hint,
+            &hint,
         ));
     }
 
@@ -1790,7 +1817,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         .gap(px(6.0))
         .child(choice_chip(
             &t,
-            "随手记流文件",
+            &crate::t!("memos-capture-stream-file"),
             inbox_cfg.capture_mode == CaptureMode::StreamFile,
             cx.listener(|this, _, _, cx| {
                 let root = this.vault.root_dir.clone();
@@ -1803,7 +1830,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         ))
         .child(choice_chip(
             &t,
-            "今日日记区块",
+            &crate::t!("memos-capture-daily-block"),
             inbox_cfg.capture_mode == CaptureMode::DailyNote,
             cx.listener(|this, _, _, cx| {
                 let root = this.vault.root_dir.clone();
@@ -1816,7 +1843,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         ))
         .child(choice_chip(
             &t,
-            "独立闪念卡片",
+            &crate::t!("memos-capture-card"),
             inbox_cfg.capture_mode == CaptureMode::CardNote,
             cx.listener(|this, _, _, cx| {
                 let root = this.vault.root_dir.clone();
@@ -1835,7 +1862,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         .gap(px(6.0))
         .child(choice_chip(
             &t,
-            "仅核心目录",
+            &crate::t!("memos-stream-scope-core"),
             inbox_cfg.todo_scope == TodoScope::CoreFolders,
             cx.listener(|this, _, _, cx| {
                 let root = this.vault.root_dir.clone();
@@ -1848,7 +1875,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         ))
         .child(choice_chip(
             &t,
-            "整个笔记库",
+            &crate::t!("memos-stream-scope-vault"),
             inbox_cfg.todo_scope == TodoScope::AllNotes,
             cx.listener(|this, _, _, cx| {
                 let root = this.vault.root_dir.clone();
@@ -1872,17 +1899,20 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
 
     if is_stream {
         let preview = inbox_cfg.stream_rel_path(Date::today());
+        // Pattern and its localized label; the pattern is the value, `i18n-allow-cjk` marks it
+        // because it is written to the settings file, never shown as-is.
         let stream_presets = [
-            ("随手记", "单文件"),
-            ("YYYY-MM", "按月 YYYY-MM"),
-            ("YYYY", "按年 YYYY"),
+            // i18n-allow-cjk: stored value, not display text
+            ("随手记", crate::t!("memos-stream-name-single")),
+            ("YYYY-MM", crate::t!("memos-stream-name-monthly")),
+            ("YYYY", crate::t!("memos-stream-name-yearly")),
         ];
         let mut chips = div().flex().flex_wrap().items_center().gap(px(6.0));
         for (pattern, label) in stream_presets {
             let on = inbox_cfg.stream_file == pattern;
             chips = chips.child(choice_chip(
                 &t,
-                label,
+                &label,
                 on,
                 cx.listener(move |this, _, _, cx| {
                     let root = this.vault.root_dir.clone();
@@ -1908,7 +1938,10 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
                 div()
                     .text_size(px(11.5))
                     .text_color(t.tx3)
-                    .child(SharedString::from(format!("当前写入：{preview}"))),
+                    .child(SharedString::from(crate::t!(
+                        "memos-stream-current-target",
+                        preview = preview
+                    ))),
             );
 
         let stream_input_box = div()
@@ -1918,8 +1951,8 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
             });
         local_card = local_card.child(crate::ui::widgets::controls::form_row_with_extra(
             &t,
-            "流文件命名",
-            "保存到「随手记目录」下的文件名（可在「目录与模板」设置目录路径）",
+            &crate::t!("memos-stream-naming-title"),
+            &crate::t!("memos-stream-naming-desc"),
             stream_input_box,
             preset_row,
             false,
@@ -1952,7 +1985,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     let mut memos_card = setting_card(&t).child(form_row(
         &t,
         &crate::t!("settings-memos-enabled"),
-        "可选增强：不开启即可在本地完整使用随手记与待办；开启后可额外同步自建 Memos 服务",
+        &crate::t!("memos-remote-enable-hint"),
         toggle_btn,
         !memos_cfg.enabled,
     ));
@@ -1964,7 +1997,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
             memos_card = memos_card.child(form_row(
                 &t,
                 &crate::t!("settings-memos-url"),
-                "自建 Memos 服务的 Web/API 地址，如 http://192.168.1.10:5230",
+                &crate::t!("memos-remote-url-placeholder"),
                 div().w(px(280.0)).flex_none().child(inp),
                 !has_token,
             ));
@@ -1973,7 +2006,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
             memos_card = memos_card.child(form_row(
                 &t,
                 &crate::t!("settings-memos-token"),
-                "在 Memos 个人设置 -> 访问令牌 (Access Token) 中获取",
+                &crate::t!("memos-remote-token-placeholder"),
                 div().w(px(280.0)).flex_none().child(inp),
                 true,
             ));
@@ -2019,7 +2052,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
             .mt(px(12.0))
             .child(button(
                 &t,
-                "保存并同步 Memos",
+                &crate::t!("memos-remote-save"),
                 ButtonKind::Primary,
                 Some("check"),
                 cx.listener(move |this, _, _, cx| {
@@ -2036,7 +2069,10 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
                         let _ = save_token(&tok);
                     }
 
-                    this.toast(ToastKind::Info, "已保存 Memos 远端增强设置");
+                    this.toast(
+                        ToastKind::Info,
+                        crate::t!("memos-toast-remote-settings-saved"),
+                    );
                     refresh(this, cx);
                     cx.notify();
                 }),

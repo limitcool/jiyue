@@ -318,37 +318,37 @@ pub fn palette_commands() -> Vec<PaletteCommand> {
     let cmd = |c: Command| AppCommand::Ext(ExtCommand::Attach(c));
     vec![
         PaletteCommand {
-            label: "粘贴图片",
+            label: "粘贴图片", // i18n-allow-cjk: search key; shown via `display_label`
             icon: "plus",
             shortcut: "Ctrl+V",
             command: cmd(Command::PasteImage),
         },
         PaletteCommand {
-            label: "插入嵌入",
+            label: "插入嵌入", // i18n-allow-cjk: search key; shown via `display_label`
             icon: "square-rounded-plus",
             shortcut: "",
             command: cmd(Command::InsertEmbed),
         },
         PaletteCommand {
-            label: "复制块链接",
+            label: "复制块链接", // i18n-allow-cjk: search key; shown via `display_label`
             icon: "link",
             shortcut: "",
             command: cmd(Command::CopyBlockLink),
         },
         PaletteCommand {
-            label: "附件设置",
+            label: "附件设置", // i18n-allow-cjk: search key; shown via `display_label`
             icon: "settings",
             shortcut: "",
             command: cmd(Command::AttachmentSettings),
         },
         PaletteCommand {
-            label: "显示或隐藏属性",
+            label: "显示或隐藏属性", // i18n-allow-cjk: search key; shown via `display_label`
             icon: "tag",
             shortcut: "",
             command: cmd(Command::ToggleProperties),
         },
         PaletteCommand {
-            label: "清理孤立附件",
+            label: "清理孤立附件", // i18n-allow-cjk: search key; shown via `display_label`
             icon: "trash",
             shortcut: "",
             command: cmd(Command::CleanOrphans),
@@ -489,12 +489,15 @@ fn clipboard_has_pasteable(cx: &App) -> bool {
 /// Ctrl+V or palette: imports the clipboard image/file at the caret when editing.
 fn paste_image(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     if app.active_path().is_none() {
-        app.toast(ToastKind::Warn, "没有打开的笔记");
+        app.toast(ToastKind::Warn, crate::t!("attach-toast-no-note"));
         return;
     }
     let sources = clipboard_sources(cx);
     if sources.is_empty() {
-        app.toast(ToastKind::Warn, "剪贴板里没有图片");
+        app.toast(
+            ToastKind::Warn,
+            crate::t!("attach-toast-no-image-in-clipboard"),
+        );
         return;
     }
     let at_caret = matches!(app.view_mode, ViewMode::Source | ViewMode::Live);
@@ -542,7 +545,10 @@ pub fn drop_sources_at(
             }
         }
         if !opened {
-            app.toast(ToastKind::Warn, "请先打开一篇笔记再拖入图片或附件");
+            app.toast(
+                ToastKind::Warn,
+                crate::t!("attach-toast-open-note-first-drop"),
+            );
         }
         cx.notify();
         return;
@@ -576,7 +582,7 @@ pub fn drop_files(
         .map(Source::File)
         .collect();
     if sources.is_empty() {
-        app.toast(ToastKind::Warn, "拖入的不是文件");
+        app.toast(ToastKind::Warn, crate::t!("attach-toast-dropped-not-file"));
         return;
     }
     drop_sources_at(app, sources, at_pos, window, cx);
@@ -669,7 +675,7 @@ pub fn drop_tree_items_at(
             }
         }
         if !opened {
-            app.toast(ToastKind::Warn, "请先打开一篇笔记");
+            app.toast(ToastKind::Warn, crate::t!("attach-toast-open-note-first"));
         }
         cx.notify();
         return;
@@ -747,7 +753,7 @@ pub fn import_sources(
     cx: &mut Context<RustdianApp>,
 ) {
     let Some(note_path) = app.active_path().map(str::to_string) else {
-        app.toast(ToastKind::Warn, "没有打开的笔记");
+        app.toast(ToastKind::Warn, crate::t!("attach-toast-no-note"));
         return;
     };
     if sources.is_empty() {
@@ -806,7 +812,7 @@ fn finish_import(
         let text = errors
             .first()
             .cloned()
-            .unwrap_or_else(|| "导入失败".to_string());
+            .unwrap_or_else(|| crate::t!("attach-toast-import-failed"));
         app.toast(ToastKind::Error, text);
         cx.notify();
         return;
@@ -814,7 +820,10 @@ fn finish_import(
 
     app.ensure_editor(note_path, cx);
     let Some(editor) = app.editor_for(note_path) else {
-        app.toast(ToastKind::Error, "笔记没有打开，无法插入链接");
+        app.toast(
+            ToastKind::Error,
+            crate::t!("attach-toast-cannot-insert-link"),
+        );
         return;
     };
     let joined = links.join(" ");
@@ -838,9 +847,9 @@ fn finish_import(
     }
 
     let message = if saved.len() == 1 {
-        format!("已保存图片到 {}", saved[0])
+        crate::t!("attach-toast-image-saved", path = saved[0].to_string())
     } else {
-        format!("已导入 {} 个文件", saved.len())
+        crate::t!("attach-toast-files-imported", count = saved.len())
     };
     app.toast(ToastKind::Success, message);
     if !errors.is_empty() {
@@ -852,7 +861,7 @@ fn finish_import(
 /// Inserts `![[]]` at the caret (Source mode) and puts the caret between the brackets.
 fn insert_embed(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     let Some(path) = app.active_path().map(str::to_string) else {
-        app.toast(ToastKind::Warn, "没有打开的笔记");
+        app.toast(ToastKind::Warn, crate::t!("attach-toast-no-note"));
         return;
     };
     app.set_view_mode(ViewMode::Source);
@@ -927,10 +936,16 @@ fn trash_orphan(app: &mut RustdianApp, rel: &str, cx: &mut Context<RustdianApp>)
         Ok(_) => {
             app.ext.attach.orphans.retain(|o| o.rel != rel);
             refresh_index(app, cx);
-            app.toast(ToastKind::Info, format!("已移入回收站：{rel}"));
+            app.toast(
+                ToastKind::Info,
+                crate::t!("attach-toast-trash-moved", rel = rel),
+            );
         }
         Err(e) => {
-            app.toast(ToastKind::Error, format!("移入回收站失败：{e}"));
+            app.toast(
+                ToastKind::Error,
+                crate::t!("attach-toast-trash-move-failed", error = e.to_string()),
+            );
         }
     }
     cx.notify();
@@ -964,12 +979,16 @@ fn trash_all_orphans(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     if failed == 0 {
         app.toast(
             ToastKind::Success,
-            format!("已将 {moved} 个孤立附件移入 .trash 回收站"),
+            crate::t!("attach-toast-orphans-moved", moved = moved),
         );
     } else {
         app.toast(
             ToastKind::Warn,
-            format!("已移入回收站 {moved} 个，{failed} 个失败"),
+            crate::t!(
+                "attach-toast-orphans-partial",
+                moved = moved,
+                failed = failed
+            ),
         );
     }
     cx.notify();
@@ -995,7 +1014,7 @@ fn render_orphans_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Any
                 .py(px(18.0))
                 .text_size(px(13.0))
                 .text_color(t.tx2)
-                .child("没有发现未被引用的孤立附件，当前笔记库很整洁。"),
+                .child(crate::t!("attach-orphans-empty")),
         );
     } else {
         body = body
@@ -1003,10 +1022,10 @@ fn render_orphans_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Any
                 div()
                     .text_size(px(12.5))
                     .text_color(t.tx2)
-                    .child(SharedString::from(format!(
-                        "共发现 {} 个未被引用的附件，总计 {}。删除操作仅移入 .trash 回收站，可随时恢复。",
-                        items.len(),
-                        orphans::format_bytes(total_bytes)
+                    .child(SharedString::from(crate::t!(
+                        "attach-orphans-summary",
+                        count = items.len(),
+                        size = orphans::format_bytes(total_bytes)
                     ))),
             )
             .child(
@@ -1054,7 +1073,7 @@ fn render_orphans_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Any
                             )
                             .child(button(
                                 &t,
-                                "移入回收站",
+                                &crate::t!("attach-orphans-move"),
                                 ButtonKind::Secondary,
                                 None,
                                 cx.listener(move |this, _, _, cx| {
@@ -1070,7 +1089,7 @@ fn render_orphans_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Any
         footer.push(
             button(
                 &t,
-                "全部移入回收站",
+                &crate::t!("attach-orphans-move-all"),
                 ButtonKind::Danger,
                 Some("trash"),
                 cx.listener(|this, _, _, cx| {
@@ -1083,7 +1102,7 @@ fn render_orphans_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Any
     footer.push(
         button(
             &t,
-            "关闭",
+            &crate::t!("attach-close"),
             ButtonKind::Primary,
             None,
             cx.listener(|this, _, _, cx| {
@@ -1096,7 +1115,7 @@ fn render_orphans_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Any
 
     modal(
         &t,
-        "清理孤立附件",
+        &crate::t!("attach-orphans-title"),
         body,
         footer,
         520.0,
@@ -1115,7 +1134,7 @@ fn render_orphans_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Any
 /// `[[笔记#^id]]` to the clipboard.
 pub fn copy_block_link(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     let Some(path) = app.active_path().map(str::to_string) else {
-        app.toast(ToastKind::Warn, "没有打开的笔记");
+        app.toast(ToastKind::Warn, crate::t!("attach-toast-no-note"));
         return;
     };
     app.ensure_editor(&path, cx);
@@ -1128,7 +1147,7 @@ pub fn copy_block_link(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
         (ed.text(), r, c)
     };
     let Some((new_text, id)) = import::ensure_block_id(&text, row - 1, import::time_seed()) else {
-        app.toast(ToastKind::Warn, "光标所在行是空行，没有可以引用的块");
+        app.toast(ToastKind::Warn, crate::t!("attach-toast-empty-line"));
         return;
     };
     let title = app
@@ -1146,7 +1165,10 @@ pub fn copy_block_link(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
         app.save_path(&path, cx);
     }
     cx.write_to_clipboard(ClipboardItem::new_string(format!("[[{title}#^{id}]]")));
-    app.toast(ToastKind::Success, "已复制块链接");
+    app.toast(
+        ToastKind::Success,
+        crate::t!("attach-toast-block-link-copied"),
+    );
     cx.notify();
 }
 
@@ -1393,7 +1415,7 @@ pub(crate) fn extract_preview_lines(
 fn note_snippet(note: &jiyue_core::buffer::Note, label: &str) -> String {
     let snippet = extract_preview_lines(note.content(), None, 3);
     if snippet.is_empty() {
-        format!("[[{label}]]\n(空笔记)")
+        format!("[[{label}]]\n{}", crate::t!("attach-ghost-blank-note"))
     } else {
         format!("[[{label}]]\n{}", snippet.join("\n"))
     }
@@ -1407,11 +1429,11 @@ fn preview_for_note(
     let mut lines = extract_preview_lines(note.content(), anchor, HOVER_PREVIEW_MAX_LINES);
     if lines.is_empty() {
         let empty_hint = if anchor.is_some() {
-            "（该章节暂无更多正文）"
+            crate::t!("attach-ghost-no-more-text")
         } else {
-            "（空白笔记）"
+            crate::t!("attach-ghost-blank-note")
         };
-        lines.push(empty_hint.to_string());
+        lines.push(empty_hint);
     }
     let subtitle = match anchor_tag {
         Some(tag) => format!("{} · {tag}", note.path),
@@ -1440,8 +1462,8 @@ pub(crate) fn build_hover_preview(app: &RustdianApp, raw: &str) -> HoverPreview 
         }
         return HoverPreview {
             title: inner.to_string(),
-            subtitle: "当前笔记".into(),
-            lines: vec!["（未找到章节）".into()],
+            subtitle: crate::t!("attach-ghost-current-note"),
+            lines: vec![crate::t!("attach-ghost-no-section")],
             icon: "file-text",
         };
     }
@@ -1458,8 +1480,8 @@ pub(crate) fn build_hover_preview(app: &RustdianApp, raw: &str) -> HoverPreview 
         }
         FolderResolution::FolderOnly(folder) => HoverPreview {
             title: folder,
-            subtitle: "文件夹".into(),
-            lines: vec!["点击在侧栏文件树中展开".into()],
+            subtitle: crate::t!("attach-ghost-folder"),
+            lines: vec![crate::t!("attach-ghost-expand-hint")],
             icon: "folder",
         },
         FolderResolution::None => {
@@ -1469,7 +1491,7 @@ pub(crate) fn build_hover_preview(app: &RustdianApp, raw: &str) -> HoverPreview 
             }) {
                 return HoverPreview {
                     title: resolve::basename(file_path).to_string(),
-                    subtitle: "附件文件".into(),
+                    subtitle: crate::t!("attach-ghost-attachment"),
                     lines: vec![file_path.clone()],
                     icon: if crate::ui::ext::slash::picker::is_image(file_path) {
                         "photo"
@@ -1480,8 +1502,8 @@ pub(crate) fn build_hover_preview(app: &RustdianApp, raw: &str) -> HoverPreview 
             }
             HoverPreview {
                 title: target_raw.to_string(),
-                subtitle: "未创建笔记".into(),
-                lines: vec!["点击立即创建此笔记".into()],
+                subtitle: crate::t!("attach-ghost-not-created"),
+                lines: vec![crate::t!("attach-ghost-create-hint")],
                 icon: "file-plus",
             }
         }
@@ -1577,9 +1599,11 @@ pub fn tooltip_preview(app: &RustdianApp, clean_title: &str) -> String {
     match resolve_folder_or_index(&app.vault.notes, &app.vault.folders, clean_title, from_path) {
         FolderResolution::EntryNote(idx) => note_snippet(&app.vault.notes[idx], clean_title),
         FolderResolution::FolderOnly(folder) => {
-            format!("📁 文件夹: {folder} · 点击在侧栏展开")
+            crate::t!("attach-ghost-folder-line", folder = folder)
         }
-        FolderResolution::None => format!("未创建笔记: [[{clean_title}]] · 点击立即新建"),
+        FolderResolution::None => {
+            crate::t!("attach-ghost-not-created-line", title = clean_title)
+        }
     }
 }
 
@@ -1632,7 +1656,10 @@ pub fn navigate_link(app: &mut RustdianApp, raw: &str, cx: &mut Context<Rustdian
                 app.open_note_by_index(idx);
                 app.pending_new_note = true;
             }
-            Err(err) => app.toast(ToastKind::Warn, format!("无法打开或创建链接：{err}")),
+            Err(err) => app.toast(
+                ToastKind::Warn,
+                crate::t!("attach-toast-link-open-failed", error = err.to_string()),
+            ),
         },
     }
     cx.notify();
@@ -1690,7 +1717,10 @@ pub fn navigate_md_link(app: &mut RustdianApp, raw_dest: &str, cx: &mut Context<
         FolderResolution::EntryNote(idx) => open_resolved_note(app, idx, anchor.as_ref()),
         FolderResolution::FolderOnly(folder) => reveal_folder_in_sidebar(app, &folder),
         FolderResolution::None => {
-            app.toast(ToastKind::Warn, format!("未找到链接目标：{decoded_path}"));
+            app.toast(
+                ToastKind::Warn,
+                crate::t!("attach-toast-link-target-missing", path = decoded_path),
+            );
         }
     }
     cx.notify();
@@ -1768,7 +1798,7 @@ pub fn save_settings(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
             app.ext.attach.settings = next;
             app.ext.attach.settings_open = false;
             if unknown_vars.is_empty() {
-                app.toast(ToastKind::Success, "附件设置已保存");
+                app.toast(ToastKind::Success, crate::t!("attach-toast-settings-saved"));
             } else {
                 let vars = unknown_vars
                     .iter()
@@ -1777,11 +1807,14 @@ pub fn save_settings(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
                     .join("、");
                 app.toast(
                     ToastKind::Warn,
-                    format!("附件设置已保存（未识别变量将按原样保留：{vars}）"),
+                    crate::t!("attach-toast-settings-saved-unknown", vars = vars),
                 );
             }
         }
-        Err(e) => app.toast(ToastKind::Error, format!("保存附件设置失败：{e}")),
+        Err(e) => app.toast(
+            ToastKind::Error,
+            crate::t!("attach-toast-settings-save-failed", error = e.to_string()),
+        ),
     }
     cx.notify();
 }
