@@ -1,4 +1,10 @@
-# Flatpak / Flathub 上架指南 (`io.github.limitcool.jiyue`)
+# Flatpak / Flathub 本地验证与参考指南 (`io.github.limitcool.jiyue`)
+
+> [!CAUTION]
+> **Flathub 强制禁止 AI 生成/辅助的 manifest 与 PR 流程**（参见 `flathub/flathub` 的 `AGENTS.md` 与 [Generative AI Policy](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy)）：
+> - 提交到 `flathub/flathub` 的 manifest **不得包含 AI 生成或 AI 辅助的内容**（即使披露也不允许）。
+> - **不得**使用 AI 代理打开/自动化提交 Flathub PR、生成 commit message、PR 描述或评审回复；违者可能被拒稿或永久封禁。
+> - 本目录文件仅供本地 / CI 打包测试与参考。正式向 `flathub/flathub` 提交时，请**由本人手动编写 manifest 并手动提交 PR**，并在 PR 中如实披露应用代码或文档中已知的 AI 生成范围与比例。
 
 Flathub App ID 选用 **`io.github.limitcool.jiyue`**：零域名依赖，直接使用 GitHub 账号即可在 Flathub 领取 Verified 徽章，也不会影响 Android 包名（`cool.jiyue.jiyue_mobile`）、F-Droid、Obtainium、WinGet 或 macOS/Windows 安装包。
 

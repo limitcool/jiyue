@@ -1,6 +1,6 @@
 # Continuous integration and releases
 
-Jiyue is built and tested by two workflow files in `.github/workflows/`. They use GitHub Actions syntax,
+Jiyue is built and tested by workflow files in `.github/workflows/`. They use GitHub Actions syntax,
 so they also run on Gitea Actions (for example a self-hosted Gitea). The Cargo workspace is at the repository root.
 A release is **one workflow run**: `release.yml` calls `ci.yml` as its first job, so the tests and the
 packages of a tag come from the same run (see "One run per release").
@@ -9,6 +9,8 @@ packages of a tag come from the same run (see "One run per release").
 | --- | --- | --- |
 | `ci.yml` | pull requests, by hand, and called by `release.yml` (job `checks`) | rustfmt (Linux); build and test on Windows x64, macOS arm64, macOS x64 and Linux x64 (plus the ARM64 pair on public repositories, see below); clippy (blocking) |
 | `release.yml` | tags `v*`, by hand | job `checks` (= `ci.yml`); packages: Windows MSI for x64 and ARM64 (`installer/`, WiX 6), macOS `.dmg` with `Jiyue.app` for arm64 and x64, Linux `.deb` and AppImage for x86_64 and aarch64 (cargo-packager 0.11.8); job `publish`: `SHA256SUMS` and the GitHub Release, only when the checks passed |
+| `pacman-repo.yml` | release published, by hand | downloads `SHA256SUMS` from the release, generates the `jiyue-bin` `PKGBUILD` (`x86_64`, `libgcc`), builds `.pkg.tar.zst` in `archlinux:base-devel`, creates `jiyue.db` / `jiyue.files` (no symlinks), and publishes to `gh-pages` (`https://limitcool.github.io/jiyue/arch/$arch`) |
+| `flatpak.yml` | `packaging/flatpak/**` or metainfo changes, by hand | generates offline `cargo-sources.json` from `Cargo.lock`, validates AppStream/desktop files, runs `flatpak-builder-lint`, builds offline against `org.freedesktop.Platform//25.08`, and uploads the `jiyue.flatpak` bundle artifact |
 
 ## One run per release
 

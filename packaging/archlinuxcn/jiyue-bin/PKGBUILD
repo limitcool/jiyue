@@ -28,7 +28,7 @@ options=('!strip' '!debug')
 
 source=(
     "LICENSE-MIT-${pkgver}::https://raw.githubusercontent.com/limitcool/jiyue/v${pkgver}/LICENSE-MIT"
-    "${pkgname}-${pkgver}-x86_64.deb::https://github.com/limitcool/jiyue/releases/download/v${pkgver}/jiyue_${pkgver}_amd64.deb"
+    "${pkgname}-${pkgver}-${CARCH}.deb::https://github.com/limitcool/jiyue/releases/download/v${pkgver}/jiyue_${pkgver}_amd64.deb"
 )
 
 sha256sums=(

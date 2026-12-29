@@ -9,7 +9,7 @@
 >    cd jiyue/packaging/aur/jiyue-bin
 >    makepkg -si
 >    ```
-> 2. **自建 GitHub Pages pacman 源**（工作流见 `.github/workflows/pacman-repo.yml`，启用仓库 Pages 的 `gh-pages` 分支后自动生效，与 AUR / `archlinuxcn` 均无关）：
+> 2. **自建 GitHub Pages pacman 源（已上线，发版自动更新）**（工作流见 `.github/workflows/pacman-repo.yml`，每次发布 Release 自动从 `SHA256SUMS` 生成 `PKGBUILD` 并发布到 `gh-pages` 分支，与 AUR / `archlinuxcn` 均无关）：
 >    ```ini
 >    # /etc/pacman.conf
 >    [jiyue]

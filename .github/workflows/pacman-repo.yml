@@ -41,14 +41,16 @@ jobs:
       PACMAN_GPG_PASSPHRASE: ${{ secrets.PACMAN_GPG_PASSPHRASE }}
     steps:
       - name: Install required packages
-        run: pacman -Syu --noconfirm git gnupg namcap
+        run: pacman -Syu --noconfirm curl git gnupg namcap
 
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 1
 
-      - name: Prepare non-root builder and validate PKGBUILD
+      - name: Generate PKGBUILD from release SHA256SUMS and prepare builder
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -56,28 +58,58 @@ jobs:
           ver="${tag#v}"
           echo "Packaging jiyue-bin ${ver} from ${tag}"
 
-          if [ ! -f packaging/aur/jiyue-bin/PKGBUILD ]; then
-            echo "Missing packaging/aur/jiyue-bin/PKGBUILD in ${tag}; falling back to default branch." >&2
-            git fetch origin main --depth=1
-            git checkout origin/main -- packaging/aur/jiyue-bin/PKGBUILD
+          mkdir -p /tmp/build
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/SHA256SUMS" -o /tmp/SHA256SUMS
+          amd64_sha=$(awk '$2=="jiyue_'"${ver}"'_amd64.deb"{print $1}' /tmp/SHA256SUMS)
+          if [ -z "$amd64_sha" ]; then
+            echo "Error: jiyue_${ver}_amd64.deb not found in ${tag} SHA256SUMS" >&2
+            exit 1
           fi
+          lic_sha=$(sha256sum LICENSE-MIT | awk '{print $1}')
 
-          # Ensure PKGBUILD matches the target release version and hashes fetched from the release.
-          pkgver=$(awk -F= '/^pkgver=/{print $2; exit}' packaging/aur/jiyue-bin/PKGBUILD)
-          if [ "$pkgver" != "$ver" ]; then
-            echo "PKGBUILD pkgver=${pkgver} does not match release ${ver}; fetching latest main PKGBUILD."
-            git fetch origin main --depth=1
-            git checkout origin/main -- packaging/aur/jiyue-bin/PKGBUILD
-            pkgver=$(awk -F= '/^pkgver=/{print $2; exit}' packaging/aur/jiyue-bin/PKGBUILD)
-            if [ "$pkgver" != "$ver" ]; then
-              echo "Error: PKGBUILD pkgver=${pkgver} still does not match release ${ver}." >&2
-              exit 1
-            fi
-          fi
+          cat > /tmp/build/PKGBUILD <<EOF
+          # Maintainer: limitcool <initcoool@gmail.com>
+
+          pkgname=jiyue-bin
+          pkgver=${ver}
+          pkgrel=1
+          pkgdesc='Local-first Markdown note-taking app with wikilinks, graph view, and S3/WebDAV sync'
+          arch=('x86_64')
+          url='https://github.com/${GITHUB_REPOSITORY}'
+          license=('MIT OR Apache-2.0')
+          depends=(
+              'glibc'
+              'libgcc'
+              'libxcb'
+              'libxkbcommon'
+              'libxkbcommon-x11'
+              'fontconfig'
+              'wayland'
+              'vulkan-icd-loader'
+              'hicolor-icon-theme'
+          )
+          optdepends=(
+              'vulkan-driver: GPU-accelerated rendering'
+              'alsa-lib: audio support'
+          )
+          provides=('jiyue')
+          conflicts=('jiyue')
+          options=('!strip' '!debug')
+
+          source=("LICENSE-MIT-\${pkgver}::https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/v\${pkgver}/LICENSE-MIT")
+          source_x86_64=("\${pkgname}-\${pkgver}-\${CARCH}.deb::https://github.com/${GITHUB_REPOSITORY}/releases/download/v\${pkgver}/jiyue_\${pkgver}_amd64.deb")
+
+          sha256sums=('${lic_sha}')
+          sha256sums_x86_64=('${amd64_sha}')
+
+          package() {
+              bsdtar -xf "\${srcdir}/data.tar."* -C "\${pkgdir}"
+              install -Dm644 "\${srcdir}/LICENSE-MIT-\${pkgver}" "\${pkgdir}/usr/share/licenses/\${pkgname}/LICENSE-MIT"
+          }
+          EOF
+          sed -i 's/^          //' /tmp/build/PKGBUILD
 
           useradd -m builder
-          mkdir -p /tmp/build
-          cp packaging/aur/jiyue-bin/PKGBUILD /tmp/build/PKGBUILD
           chown -R builder:builder /tmp/build
 
       - name: Build package with makepkg and run namcap
