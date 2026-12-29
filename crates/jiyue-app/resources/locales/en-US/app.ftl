@@ -690,3 +690,22 @@ slash-today-desc = Today's date
 slash-now-desc = Current time
 slash-template-desc = Insert template…
 slash-frontmatter-desc = Front matter
+
+# Shortcut validation and notices
+keymap-err-unknown-key = Unknown key: { $key }
+keymap-err-empty = Shortcut is empty
+keymap-err-unknown-modifier = Unknown modifier: { $modifier }
+keymap-err-duplicate-modifier = Duplicate modifier: { $modifier }
+keymap-err-esc-reserved = Esc is reserved for cancelling
+keymap-err-needs-modifier = At least one modifier is required (Ctrl, Alt, Shift or Win)
+keymap-warn-unknown-command = Unknown command, ignored: { $id }
+keymap-warn-unusable = { $id }: { $text } cannot be used ({ $why })
+keymap-warn-broken-config = Shortcut settings are invalid, defaults are in use: { $issue }
+keymap-warn-save-failed = Could not save shortcuts: { $error }
+keymap-notice-altgr = Ctrl+Alt+letter is AltGr on some layouts and may do nothing
+
+# Shortcut conflict prompt
+keymap-conflict-used-by = { $chord } is already used by { $names }
+keymap-conflict-replace = Replace
+keymap-conflict-cancel = Cancel
+keymap-conflict-reserved = Reserved text-editing keys cannot be replaced

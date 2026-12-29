@@ -684,3 +684,22 @@ slash-today-desc = 插入今天的日期，如 2026-11-05
 slash-now-desc = 插入当前的时分，如 14:30
 slash-template-desc = 选择一个模板插入到光标处
 slash-frontmatter-desc = 文档开头的 YAML 属性（仅在文档最开头可用）
+
+# Shortcut validation and notices
+keymap-err-unknown-key = 未知按键：{ $key }
+keymap-err-empty = 快捷键为空
+keymap-err-unknown-modifier = 未知修饰键：{ $modifier }
+keymap-err-duplicate-modifier = 修饰键重复：{ $modifier }
+keymap-err-esc-reserved = Esc 保留给取消操作
+keymap-err-needs-modifier = 需要至少一个修饰键（Ctrl、Alt、Shift 或 Win）
+keymap-warn-unknown-command = 未知命令，已忽略：{ $id }
+keymap-warn-unusable = { $id }：{ $text } 不可用（{ $why }）
+keymap-warn-broken-config = 快捷键配置无效，已使用默认值：{ $issue }
+keymap-warn-save-failed = 快捷键未能保存：{ $error }
+keymap-notice-altgr = Ctrl+Alt+字母在部分键盘布局上会被当作 AltGr，可能没有反应
+
+# Shortcut conflict prompt
+keymap-conflict-used-by = { $chord } 已被「{ $names }」使用
+keymap-conflict-replace = 替换
+keymap-conflict-cancel = 取消
+keymap-conflict-reserved = 文字编辑键不能被替换

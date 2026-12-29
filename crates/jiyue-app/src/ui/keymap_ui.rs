@@ -313,7 +313,7 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEl
                 .child(SharedString::from(crate::t!("keymap-reserved-desc"))),
         );
     let mut reserved_card = setting_card(&t);
-    for (i, (keys, meaning)) in RESERVED.iter().enumerate() {
+    for (i, keys) in RESERVED.iter().enumerate() {
         let shown_keys = Chord::parse(keys).map(|c| c.format()).unwrap_or_default();
         reserved_card = reserved_card.child(
             div()
@@ -328,7 +328,7 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEl
                     div()
                         .text_size(px(13.0))
                         .text_color(t.tx2)
-                        .child(SharedString::from(keymap::reserved_meaning(keys, meaning))),
+                        .child(SharedString::from(keymap::reserved_meaning(keys))),
                 )
                 .child(kbd(&t, &shown_keys)),
         );
@@ -451,16 +451,16 @@ fn conflict_hint(app: &RustdianApp, cx: &mut Context<RustdianApp>, pending: &Pen
     let t = app.theme;
     let names: Vec<String> = pending.conflicts.iter().map(|c| c.label.clone()).collect();
     let replaceable = pending.conflicts.iter().all(|c| !c.id.is_empty());
-    let text = format!(
-        "{} 已被「{}」使用",
-        pending.chord.format(),
-        names.join("」「")
+    let text = crate::t!(
+        "keymap-conflict-used-by",
+        chord = pending.chord.format(),
+        names = names.join(", ")
     );
     let mut actions = div().flex().items_center().gap(px(6.0));
     if replaceable {
         actions = actions.child(button(
             &t,
-            "替换",
+            &crate::t!("keymap-conflict-replace"),
             ButtonKind::Danger,
             None,
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -470,7 +470,7 @@ fn conflict_hint(app: &RustdianApp, cx: &mut Context<RustdianApp>, pending: &Pen
     }
     actions = actions.child(button(
         &t,
-        "取消",
+        &crate::t!("keymap-conflict-cancel"),
         ButtonKind::Secondary,
         None,
         cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -487,7 +487,7 @@ fn conflict_hint(app: &RustdianApp, cx: &mut Context<RustdianApp>, pending: &Pen
         .child(hint_text(&t, &text, t.danger))
         .child(actions);
     if !replaceable {
-        hint = hint.child(hint_text(&t, "文字编辑键不能被替换", t.tx3));
+        hint = hint.child(hint_text(&t, &crate::t!("keymap-conflict-reserved"), t.tx3));
     }
     hint
 }
