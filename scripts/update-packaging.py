@@ -213,7 +213,7 @@ def update_aur(ver: str, lic_sha: str, amd64_sha: str, arm64_sha: str) -> None:
         "license=('MIT OR Apache-2.0')\n"
         "depends=(\n"
         "    'glibc'\n"
-        "    'gcc-libs'\n"
+        "    'libgcc'\n"
         "    'libxcb'\n"
         "    'libxkbcommon'\n"
         "    'libxkbcommon-x11'\n"
@@ -228,7 +228,7 @@ def update_aur(ver: str, lic_sha: str, amd64_sha: str, arm64_sha: str) -> None:
         ")\n"
         "provides=('jiyue')\n"
         "conflicts=('jiyue')\n"
-        "options=('!strip')\n\n"
+        "options=('!strip' '!debug')\n\n"
         'source=("LICENSE-MIT-${pkgver}::https://raw.githubusercontent.com/limitcool/jiyue/v${pkgver}/LICENSE-MIT")\n'
         'source_x86_64=("${pkgname}-${pkgver}-x86_64.deb::https://github.com/limitcool/jiyue/releases/download/v${pkgver}/jiyue_${pkgver}_amd64.deb")\n'
         'source_aarch64=("${pkgname}-${pkgver}-aarch64.deb::https://github.com/limitcool/jiyue/releases/download/v${pkgver}/jiyue_${pkgver}_arm64.deb")\n\n'
@@ -253,7 +253,7 @@ def update_aur(ver: str, lic_sha: str, amd64_sha: str, arm64_sha: str) -> None:
         "\tarch = aarch64\n"
         "\tlicense = MIT OR Apache-2.0\n"
         "\tdepends = glibc\n"
-        "\tdepends = gcc-libs\n"
+        "\tdepends = libgcc\n"
         "\tdepends = libxcb\n"
         "\tdepends = libxkbcommon\n"
         "\tdepends = libxkbcommon-x11\n"
@@ -266,6 +266,7 @@ def update_aur(ver: str, lic_sha: str, amd64_sha: str, arm64_sha: str) -> None:
         "\tprovides = jiyue\n"
         "\tconflicts = jiyue\n"
         "\toptions = !strip\n"
+        "\toptions = !debug\n"
         f"\tsource = LICENSE-MIT-{ver}::https://raw.githubusercontent.com/limitcool/jiyue/v{ver}/LICENSE-MIT\n"
         f"\tsha256sums = {lic_sha}\n"
         f"\tsource_x86_64 = jiyue-bin-{ver}-x86_64.deb::https://github.com/limitcool/jiyue/releases/download/v{ver}/jiyue_{ver}_amd64.deb\n"

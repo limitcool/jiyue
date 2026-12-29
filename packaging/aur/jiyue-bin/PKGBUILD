@@ -9,7 +9,7 @@ url='https://github.com/limitcool/jiyue'
 license=('MIT OR Apache-2.0')
 depends=(
     'glibc'
-    'gcc-libs'
+    'libgcc'
     'libxcb'
     'libxkbcommon'
     'libxkbcommon-x11'
@@ -24,7 +24,7 @@ optdepends=(
 )
 provides=('jiyue')
 conflicts=('jiyue')
-options=('!strip')
+options=('!strip' '!debug')
 
 source=("LICENSE-MIT-${pkgver}::https://raw.githubusercontent.com/limitcool/jiyue/v${pkgver}/LICENSE-MIT")
 source_x86_64=("${pkgname}-${pkgver}-x86_64.deb::https://github.com/limitcool/jiyue/releases/download/v${pkgver}/jiyue_${pkgver}_amd64.deb")
