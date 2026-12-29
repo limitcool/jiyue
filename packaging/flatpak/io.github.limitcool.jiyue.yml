@@ -45,9 +45,10 @@ modules:
       - install -Dm644 LICENSE-APACHE /app/share/licenses/io.github.limitcool.jiyue/LICENSE-APACHE
       - install -Dm644 THIRD_PARTY_NOTICES.md /app/share/licenses/io.github.limitcool.jiyue/THIRD_PARTY_NOTICES.md
     sources:
-      # Pin a commit that already ships the .desktop and metainfo files
-      # (v0.5.7 predates them). Swap in tag + commit of the next release once cut.
+      # Pin a commit that already ships the .desktop and metainfo files with the
+      # final Flathub metadata (v0.5.7 predates them). Swap in tag + commit of the
+      # next release once one is cut.
       - type: git
         url: https://github.com/limitcool/jiyue.git
-        commit: 9796c795e40f16c05116f8341d31a2d89f8ccac9
+        commit: ea3ebc8e8a2b610ef9cdce7dd72ed88d23089203
       - cargo-sources.json

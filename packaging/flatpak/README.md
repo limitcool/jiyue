@@ -45,7 +45,7 @@ uv run https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/ca
 
 ## 已知注意事项
 
-- manifest 的 `sources` 目前钉在包含 `.desktop` / `metainfo.xml` 的 commit `9796c79`（`v0.5.7` tag 早于这两个文件）。切下一个 tag 后改回 `tag` + `commit` 即可。
+- manifest 的 `sources` 目前钉在包含最终 `.desktop` / `metainfo.xml` 的 commit（`v0.5.7` tag 早于这两个文件，不能直接用）。切下一个 tag 后改回 `tag` + `commit` 即可。
 - `Cargo.toml` 通过 `[patch.crates-io]` 引用固定 `rev` 的 `gpui-0.2.2-x11-fix`，`flatpak-cargo-generator.py` 会把它写进 `cargo-sources.json`（含 `git` 源 + 拷入 `cargo/vendor/gpui` 的 shell 步骤）。待升级 GPUI 0.3.0 移除补丁后重新生成。
 - 在 **Windows** 上生成 `cargo-sources.json` 时，脚本会把 `git` 源的拷贝命令写成反斜杠路径（`flatpak-cargo/git\...\.`），在 Linux 容器里会失败；CI 在 Linux 上生成即无此问题，本仓这份已改成斜杠。
 - `rust-toolchain.toml` 钉死了 `1.99.1`；SDK 的 `rust-stable` 版本与之不同，`build-commands` 会先 `rm -f rust-toolchain.toml` 再离线构建。
