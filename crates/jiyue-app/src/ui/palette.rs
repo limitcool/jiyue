@@ -382,19 +382,20 @@ pub fn command_rows_for(
         .collect()
 }
 
-/// `AppCommand` holds a payload in `Ext(..)`, so compare the variants we preset by name.
+/// `AppCommand` holds a payload in `Ext(..)` and is not `PartialEq`, so compare the unit variants
+/// the presets use. Anything else (a payload-carrying variant) never equals a preset.
 fn same_command(a: &AppCommand, b: &AppCommand) -> bool {
-    match (a, b) {
-        (AppCommand::NewNote, AppCommand::NewNote) => true,
-        (AppCommand::SaveNote, AppCommand::SaveNote) => true,
-        (AppCommand::OpenToday, AppCommand::OpenToday) => true,
-        (AppCommand::OpenGraph, AppCommand::OpenGraph) => true,
-        (AppCommand::SplitRight, AppCommand::SplitRight) => true,
-        (AppCommand::ToggleSidebar, AppCommand::ToggleSidebar) => true,
-        (AppCommand::OpenSettings, AppCommand::OpenSettings) => true,
-        (AppCommand::CycleTheme, AppCommand::CycleTheme) => true,
-        _ => false,
-    }
+    matches!(
+        (a, b),
+        (AppCommand::NewNote, AppCommand::NewNote)
+            | (AppCommand::SaveNote, AppCommand::SaveNote)
+            | (AppCommand::OpenToday, AppCommand::OpenToday)
+            | (AppCommand::OpenGraph, AppCommand::OpenGraph)
+            | (AppCommand::SplitRight, AppCommand::SplitRight)
+            | (AppCommand::ToggleSidebar, AppCommand::ToggleSidebar)
+            | (AppCommand::OpenSettings, AppCommand::OpenSettings)
+            | (AppCommand::CycleTheme, AppCommand::CycleTheme)
+    )
 }
 
 /// Muted hint row shown under the list while the query is empty.

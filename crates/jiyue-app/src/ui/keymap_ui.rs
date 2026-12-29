@@ -152,10 +152,7 @@ pub fn capture_key(
     if conflicts.is_empty() {
         set_chords(app, id, vec![chord.clone()], cx);
         if chord.altgr_risk() {
-            app.keymap_ui.notice = Some((
-                id,
-                "Ctrl+Alt+字母在部分键盘布局上会被当作 AltGr，可能没有反应".to_string(),
-            ));
+            app.keymap_ui.notice = Some((id, crate::t!("keymap-notice-altgr")));
         }
     } else {
         app.keymap_ui.pending = Some(Pending {
