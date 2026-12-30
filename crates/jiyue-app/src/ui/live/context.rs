@@ -317,7 +317,7 @@ pub fn ensure_images(handle: &LiveHandle, pending: Vec<Pending>, cx: &mut App) {
             if filled {
                 h.borrow_mut().bump();
             }
-            let _ = cx.refresh();
+            cx.refresh();
         })
         .detach();
     }
@@ -355,7 +355,7 @@ pub fn ensure_math(handle: &LiveHandle, cx: &mut App) {
                 c.math.insert(key, state);
                 c.bump();
             }
-            let _ = cx.refresh();
+            cx.refresh();
         })
         .detach();
     }
@@ -419,7 +419,7 @@ pub fn ensure_diagrams(handle: &LiveHandle, cx: &mut App) {
                 c.diagrams.insert(key, state);
                 c.bump();
             }
-            let _ = cx.refresh();
+            cx.refresh();
         })
         .detach();
     }

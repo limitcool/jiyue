@@ -176,7 +176,7 @@ pub fn focus_soon(cx: &mut Context<RustdianApp>, handle: FocusHandle) {
             window.refresh();
             window.on_next_frame(move |window, _| {
                 window.refresh();
-                window.on_next_frame(move |window, _| window.focus(&handle));
+                window.on_next_frame(move |window, cx| window.focus(&handle, cx));
             });
         });
     });

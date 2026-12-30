@@ -13,7 +13,7 @@
 [![Release](https://img.shields.io/github/v/release/limitcool/jiyue)](https://github.com/limitcool/jiyue/releases/latest)
 [![许可证: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue.svg)](#许可证)
 [![平台: Windows | macOS | Linux | Android](https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey.svg)](https://github.com/limitcool/jiyue/releases/latest)
-![Rust 1.99.1](https://img.shields.io/badge/Rust-1.99.1-orange.svg)
+![Rust 1.101.0](https://img.shields.io/badge/Rust-1.101.0-orange.svg)
 
 <img src="docs/images/hero-ink.png" alt="霁月的实时预览：表格、提示块、侧栏和右栏" width="860">
 
@@ -145,7 +145,7 @@ jiyue.exe --vault "D:\笔记"
 
 ## 从源码构建
 
-桌面端支持 Windows、macOS 与 Linux，需要 [rust-toolchain.toml](rust-toolchain.toml) 中固定的 Rust 工具链（1.99.1，第一次构建时 `rustup` 会自动安装）。代码使用 Rust 2024 版。
+桌面端支持 Windows、macOS 与 Linux，需要 [rust-toolchain.toml](rust-toolchain.toml) 中固定的 Rust 工具链（1.101.0，第一次构建时 `rustup` 会自动安装）。代码使用 Rust 2024 版。
 
 ```powershell
 cargo run --release -p jiyue -- --vault "D:\笔记"

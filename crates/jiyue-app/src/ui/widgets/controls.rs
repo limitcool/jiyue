@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Bounds, Div, ElementId, FontWeight, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, ScrollWheelEvent, SharedString, Stateful,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, ScrollEvent, SharedString, Stateful,
     Transformation, Window, canvas, div, percentage, prelude::*, px, relative, svg,
 };
 
@@ -571,7 +571,7 @@ pub fn select(
             .font_family(crate::ui::fonts::ui_name())
             .text_size(px(13.0))
             .text_color(t.tx)
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down_out(on_close);
         for (i, name) in options.iter().enumerate() {
@@ -1039,7 +1039,7 @@ pub fn slider(
                 on_move(&next, window, cx);
             }
         })
-        .on_scroll_wheel(move |ev: &ScrollWheelEvent, window, cx| {
+        .on_scroll(move |ev: &ScrollEvent, window, cx| {
             let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
             if dy.abs() > 0.5 {
                 let dir = if dy > 0.0 { 1 } else { -1 };

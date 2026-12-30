@@ -441,9 +441,9 @@ pub fn selected_items(app: &RustdianApp) -> Vec<(String, bool)> {
 }
 
 /// Focuses the tree (so that Delete, F2 and Enter act on the selection).
-pub fn focus_tree(app: &RustdianApp, window: &mut Window) {
+pub fn focus_tree(app: &RustdianApp, window: &mut Window, cx: &mut gpui::App) {
     if let Some(handle) = app.ext.files.tree_focus.as_ref() {
-        window.focus(handle);
+        window.focus(handle, cx);
     }
 }
 
@@ -599,7 +599,7 @@ pub fn start_inline(app: &mut RustdianApp, kind: InlineKind, cx: &mut Context<Ru
     // back to the editor (the open menu's overlay has just closed).
     with_window(cx, move |_, window, _| {
         let input = focus_input.clone();
-        window.on_next_frame(move |window, cx| input.read(cx).focus(window));
+        window.on_next_frame(move |window, cx| input.update(cx, |i, cx| i.focus(window, cx)));
         window.refresh();
     });
     cx.notify();

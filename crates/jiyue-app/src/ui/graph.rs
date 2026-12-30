@@ -8,8 +8,8 @@ use std::rc::Rc;
 use gpui::{
     App, Bounds, Context, Corners, Edges, ElementId, Entity, FontWeight, Hsla, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, Rgba,
-    ScrollDelta, ScrollWheelEvent, SharedString, Subscription, TextRun, Window, canvas, div, fill,
-    font, point, prelude::*, px, size, transparent_black,
+    ScrollDelta, ScrollEvent, SharedString, Subscription, TextAlign, TextRun, Window, canvas, div,
+    fill, font, point, prelude::*, px, size, transparent_black,
 };
 
 use super::UI_FONT;
@@ -560,7 +560,14 @@ fn paint_scene(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window, cx: &
             )
             .corner_radii(Corners::all(px(4.0))),
         );
-        let _ = shaped.paint(point(px(tx), px(ty)), px(LABEL_LINE_PX), window, cx);
+        let _ = shaped.paint(
+            point(px(tx), px(ty)),
+            px(LABEL_LINE_PX),
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
     }
 }
 
@@ -955,7 +962,7 @@ impl RustdianApp {
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                     this.graph_ui.search_focused = false;
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     // Double click on empty canvas fits the view.
                     if ev.click_count >= 2 && node_at(this, ev.position).is_none() {
                         fit_view(&mut this.graph_ui);
@@ -1015,7 +1022,7 @@ impl RustdianApp {
                     cx.notify();
                 }),
             )
-            .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
                 let Some(bounds) = this.graph_ui.canvas_bounds.get() else {
                     return;
                 };
@@ -1078,7 +1085,7 @@ impl RustdianApp {
                 cx.listener(|this, _: &MouseDownEvent, window, cx| {
                     this.graph_ui.search_focused = true;
                     if let Some(input) = this.graph_ui.filter_input.clone() {
-                        input.read(cx).focus(window);
+                        input.update(cx, |i, cx| i.focus(window, cx));
                     }
                     cx.notify();
                 }),

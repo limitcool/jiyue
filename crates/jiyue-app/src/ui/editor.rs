@@ -75,7 +75,7 @@ pub fn render_editor(
                 cx.notify();
             }),
         )
-        .on_scroll_wheel(cx.listener(|this, ev: &gpui::ScrollWheelEvent, _, cx| {
+        .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
             if !crate::ui::keymap::primary_held(&ev.modifiers) {
                 return;
             }

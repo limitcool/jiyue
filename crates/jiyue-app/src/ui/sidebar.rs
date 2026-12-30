@@ -534,8 +534,8 @@ pub fn render_sidebar(
                 }))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, window, _| {
-                        files_ui::focus_tree(this, window);
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        files_ui::focus_tree(this, window, cx);
                     }),
                 )
                 // Right click on empty space: the root menu. Rows stop the event first.
@@ -574,7 +574,7 @@ pub fn render_sidebar(
                         items
                     }),
                 )
-                .track_scroll(app.ext.files.tree_scroll.clone())
+                .track_scroll(&app.ext.files.tree_scroll)
                 .size_full()
                 .px(px(6.0))
                 .py(px(6.0));
@@ -611,7 +611,7 @@ pub fn render_sidebar(
                                 },
                             ),
                         )
-                        .track_scroll(app.ext.files.tag_scroll.clone())
+                        .track_scroll(&app.ext.files.tag_scroll)
                         .size_full()
                         .px(px(6.0))
                         .pb(px(6.0)),
@@ -927,7 +927,7 @@ fn render_flat_tree_row(
                         this.expanded_folders.push(toggle_key.clone());
                     }
                 }
-                files_ui::focus_tree(this, window);
+                files_ui::focus_tree(this, window, cx);
                 cx.notify();
             }))
             .on_mouse_down(
@@ -1035,7 +1035,7 @@ fn render_flat_tree_row(
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                         let mode = click_mode(ev.modifiers);
                         files_ui::select_row(this, &click_path, mode);
-                        files_ui::focus_tree(this, window);
+                        files_ui::focus_tree(this, window, cx);
                         // Ctrl and Shift clicks only select; a plain click opens the note.
                         if mode == files_ui::selection::ClickMode::Plain
                             && let Some(note_idx) = this.note_index(&click_path)

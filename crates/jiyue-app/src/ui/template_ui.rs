@@ -106,7 +106,7 @@ pub fn focus_on_open(app: &mut RustdianApp, window: &mut Window, cx: &mut Contex
     }
     app.ext.template.focus_pending = false;
     if let Some(input) = app.ext.template.filter.clone() {
-        input.read(cx).focus(window);
+        input.update(cx, |i, cx| i.focus(window, cx));
     }
 }
 

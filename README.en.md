@@ -13,7 +13,7 @@ Your notes stay plain `.md` files in a folder you choose.
 [![Release](https://img.shields.io/github/v/release/limitcool/jiyue)](https://github.com/limitcool/jiyue/releases/latest)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue.svg)](#licence)
 [![Platforms: Windows | macOS | Linux | Android](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey.svg)](https://github.com/limitcool/jiyue/releases/latest)
-![Rust 1.99.1](https://img.shields.io/badge/Rust-1.99.1-orange.svg)
+![Rust 1.101.0](https://img.shields.io/badge/Rust-1.101.0-orange.svg)
 
 <img src="docs/images/hero-ink.png" alt="Jiyue showing a note in live preview, with a table, callouts, a sidebar and the right panel" width="860">
 
@@ -145,7 +145,7 @@ Options: `--theme <paper|ink|moss|graphite|fog>` (default `ink`), and `--open <s
 
 ## Build from source
 
-Desktop builds target Windows, macOS and Linux using the Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml) (1.99.1; `rustup` installs it on first use). The code uses edition 2024.
+Desktop builds target Windows, macOS and Linux using the Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml) (1.101.0; `rustup` installs it on first use). The code uses edition 2024.
 
 ```powershell
 cargo run --release -p jiyue -- --vault "D:\Notes"

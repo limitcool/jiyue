@@ -36,7 +36,7 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_NET_RETRY: "5"
   # Keep in step with rust-toolchain.toml. Edition 2024 needs Rust 1.85 or newer.
-  RUST_VERSION: "1.99.1"
+  RUST_VERSION: "1.101.0"
   # Native packages for GPUI on Linux (see docs/ci.md).
   LINUX_APT: >-
     pkg-config cmake clang libclang-dev libfontconfig-dev libfreetype-dev
