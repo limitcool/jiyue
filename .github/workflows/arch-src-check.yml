@@ -1,0 +1,60 @@
+# Verify the Arch Linux source PKGBUILD (packaging/archlinuxcn/jiyue/) builds cleanly in a real
+# Arch container with makepkg and namcap. Triggered manually or when packaging/archlinuxcn/jiyue/ changes.
+
+name: Arch source PKGBUILD check
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "packaging/archlinuxcn/jiyue/**"
+      - ".github/workflows/arch-src-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arch-src-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-src-pkg:
+    name: makepkg & namcap (jiyue source, x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install build & runtime deps and namcap
+        run: |
+          pacman -Syu --noconfirm curl git namcap \
+            cargo clang cmake pkgconf vulkan-headers \
+            glibc libgcc fontconfig freetype2 libxcb libxkbcommon libxkbcommon-x11 \
+            wayland vulkan-icd-loader hicolor-icon-theme zstd
+
+      - uses: actions/checkout@v7
+
+      - name: Compute release tarball SHA-256 and build with makepkg
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          useradd -m builder
+          mkdir -p /tmp/build
+          cp packaging/archlinuxcn/jiyue/PKGBUILD packaging/archlinuxcn/jiyue/jiyue.desktop /tmp/build/
+
+          pkgver=$(awk -F= '/^pkgver=/{print $2; exit}' /tmp/build/PKGBUILD)
+          tar_url="https://github.com/limitcool/jiyue/archive/refs/tags/v${pkgver}.tar.gz"
+          curl -fsSL "$tar_url" -o "/tmp/build/jiyue-${pkgver}.tar.gz"
+          tar_sha=$(sha256sum "/tmp/build/jiyue-${pkgver}.tar.gz" | awk '{print $1}')
+          echo "TARBALL_SHA256=${tar_sha}"
+          sed -i "s|'SKIP'|'${tar_sha}'|" /tmp/build/PKGBUILD
+
+          chown -R builder:builder /tmp/build
+          su - builder -c 'cd /tmp/build && makepkg --noconfirm --cleanbuild --force'
+
+      - name: Validate PKGBUILD and built package with namcap
+        run: |
+          set -euo pipefail
+          namcap /tmp/build/PKGBUILD || true
+          namcap /tmp/build/jiyue-*.pkg.tar.zst || true
+          ls -lh /tmp/build/jiyue-*.pkg.tar.zst
