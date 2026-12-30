@@ -194,7 +194,7 @@ pub fn handle_sync_changed(
     for path in changed {
         if path.to_ascii_lowercase().ends_with(".md")
             && app.vault.root_dir.join(path).is_file()
-            && handle_modified(app, path, cx)
+            && handle_modified_inner(app, path, true, cx)
         {
             any_links_changed = true;
         }
@@ -208,54 +208,113 @@ pub fn handle_sync_changed(
     cx.notify();
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReconcileAction {
+    /// No open editor for this note; update the vault index only.
+    NoEditor,
+    /// The editor buffer already matches the disk text.
+    Unchanged,
+    /// Clean editor (and not composing via IME): reload from disk, keeping caret/scroll.
+    Reload,
+    /// Unsaved edits, restored recovery copy, or active IME composition: raise the conflict bar.
+    Conflict,
+}
+
+fn should_skip_echo(last_written: Option<&str>, disk: &str, from_sync: bool) -> bool {
+    !from_sync && last_written == Some(disk)
+}
+
+fn reconcile_decision(
+    editor_text: Option<&str>,
+    disk: &str,
+    dirty_or_restored: bool,
+    composing: bool,
+) -> ReconcileAction {
+    let Some(text) = editor_text else {
+        return ReconcileAction::NoEditor;
+    };
+    if text == disk {
+        return ReconcileAction::Unchanged;
+    }
+    if dirty_or_restored || composing {
+        ReconcileAction::Conflict
+    } else {
+        ReconcileAction::Reload
+    }
+}
+
 /// Reconciles one note with its file. Our own writes (the text we last saved) are ignored, and so
 /// is a file that already equals the editor. Otherwise a clean editor is reloaded and a dirty one
 /// gets the conflict bar. Returns `true` when the note's cached wikilinks changed.
 pub fn handle_modified(app: &mut RustdianApp, path: &str, cx: &mut Context<RustdianApp>) -> bool {
+    handle_modified_inner(app, path, false, cx)
+}
+
+fn handle_modified_inner(
+    app: &mut RustdianApp,
+    path: &str,
+    from_sync: bool,
+    cx: &mut Context<RustdianApp>,
+) -> bool {
     let Ok(disk) = fs::read_to_string(app.vault.root_dir.join(path)) else {
         return false;
     };
-    if app
-        .ext
-        .files
-        .last_written
-        .get(path)
-        .is_some_and(|w| *w == disk)
-    {
+    let last_written = app.ext.files.last_written.get(path).map(String::as_str);
+    if should_skip_echo(last_written, &disk, from_sync) {
         return false;
     }
     let Some(idx) = app.vault.notes.iter().position(|n| n.path == path) else {
         return false;
     };
     let editor = app.editor_for(path);
-    if let Some(ed) = editor.as_ref() {
-        let (text, dirty, cursor) = {
-            let view = ed.read(cx);
-            let restored = app.editors.get(path).is_some_and(|e| e.restored);
-            (
-                view.text(),
-                view.is_dirty() || restored,
-                view.cursor_row_col(),
-            )
-        };
-        if text == disk {
+    let action = if let Some(ed) = editor.as_ref() {
+        let view = ed.read(cx);
+        let restored = app.editors.get(path).is_some_and(|e| e.restored);
+        reconcile_decision(
+            Some(&view.text()),
+            &disk,
+            view.is_dirty() || restored,
+            view.is_composing(),
+        )
+    } else {
+        ReconcileAction::NoEditor
+    };
+    match action {
+        ReconcileAction::Unchanged => {
+            if app.ext.files.conflicts.iter().any(|p| p == path) {
+                app.ext.files.conflicts.retain(|p| p != path);
+                cx.notify();
+            }
             return false;
         }
-        if dirty {
-            if !app.ext.files.conflicts.iter().any(|p| p == path) {
+        ReconcileAction::Conflict => {
+            let added = if !app.ext.files.conflicts.iter().any(|p| p == path) {
                 app.ext.files.conflicts.push(path.to_string());
+                true
+            } else {
+                false
+            };
+            if from_sync && added {
+                let title = app.vault.notes[idx].title.clone();
+                app.toast(
+                    ToastKind::Warn,
+                    crate::t!("sync-note-conflict-toast", title = title),
+                );
             }
             cx.notify();
             return false;
         }
-        let (row, col) = (cursor.0.saturating_sub(1), cursor.1.saturating_sub(1));
-        ed.update(cx, |ed, cx| {
-            ed.set_text(&disk, cx);
-            ed.set_caret_to_row_col(row, col, cx);
-        });
-        if let Some(entry) = app.editors.get_mut(path) {
-            entry.dirty_seen = false;
+        ReconcileAction::Reload => {
+            app.ext.files.conflicts.retain(|p| p != path);
+            app.ext.files.last_written.remove(path);
+            if let Some(ed) = editor.as_ref() {
+                ed.update(cx, |ed, cx| ed.reload_disk_text(&disk, cx));
+            }
+            if let Some(entry) = app.editors.get_mut(path) {
+                entry.dirty_seen = false;
+            }
         }
+        ReconcileAction::NoEditor => {}
     }
     let arc: std::sync::Arc<str> = std::sync::Arc::from(disk);
     let (tags_changed, links_changed, aliases_changed) = app.vault.notes[idx].set_content_arc(arc);
@@ -297,7 +356,7 @@ pub fn discard_and_reload(app: &mut RustdianApp, path: &str, cx: &mut Context<Ru
     };
     app.ext.files.conflicts.retain(|p| p != path);
     if let Some(ed) = app.editor_for(path) {
-        ed.update(cx, |ed, cx| ed.set_text(&disk, cx));
+        ed.update(cx, |ed, cx| ed.reload_disk_text(&disk, cx));
     }
     if let Some(entry) = app.editors.get_mut(path) {
         entry.dirty_seen = false;
@@ -306,6 +365,9 @@ pub fn discard_and_reload(app: &mut RustdianApp, path: &str, cx: &mut Context<Ru
         let arc: std::sync::Arc<str> = std::sync::Arc::from(disk.as_str());
         let (tags_changed, links_changed, aliases_changed) =
             app.vault.notes[idx].set_content_arc(arc);
+        app.vault.notes[idx].disk_stamp = fs::metadata(app.vault.root_dir.join(path))
+            .ok()
+            .and_then(|m| jiyue_core::buffer::file_disk_stamp(&m));
         app.vault
             .bump_note_edit(tags_changed, links_changed, aliases_changed);
         app.ext.files.non_active_rev = app.ext.files.non_active_rev.wrapping_add(1);
@@ -321,9 +383,12 @@ pub fn discard_and_reload(app: &mut RustdianApp, path: &str, cx: &mut Context<Ru
     cx.notify();
 }
 
-/// Keeps the editor text. The conflict bar goes away; autosave writes the editor text.
+/// Keeps the editor text. The conflict bar goes away; autosave is rescheduled to write the editor text.
 pub fn keep_mine(app: &mut RustdianApp, path: &str, cx: &mut Context<RustdianApp>) {
     app.ext.files.conflicts.retain(|p| p != path);
+    if app.is_dirty(path, cx) {
+        app.schedule_autosave(path, cx);
+    }
     cx.notify();
 }
 
@@ -390,4 +455,46 @@ pub fn conflict_bar(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<
             ))
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_updates_bypass_last_written_echo_guard() {
+        assert!(should_skip_echo(Some("same"), "same", false));
+        assert!(!should_skip_echo(Some("old"), "same", false));
+        assert!(!should_skip_echo(None, "same", false));
+        // A sync-reported disk change must never be swallowed by `last_written`.
+        assert!(!should_skip_echo(Some("same"), "same", true));
+    }
+
+    #[test]
+    fn reconcile_decision_covers_clean_dirty_composing_and_unchanged() {
+        assert_eq!(
+            reconcile_decision(None, "disk", false, false),
+            ReconcileAction::NoEditor
+        );
+        assert_eq!(
+            reconcile_decision(Some("same"), "same", false, false),
+            ReconcileAction::Unchanged
+        );
+        assert_eq!(
+            reconcile_decision(Some("same"), "same", true, true),
+            ReconcileAction::Unchanged
+        );
+        assert_eq!(
+            reconcile_decision(Some("old"), "new", false, false),
+            ReconcileAction::Reload
+        );
+        assert_eq!(
+            reconcile_decision(Some("local"), "remote", true, false),
+            ReconcileAction::Conflict
+        );
+        assert_eq!(
+            reconcile_decision(Some("preedit"), "remote", false, true),
+            ReconcileAction::Conflict
+        );
+    }
 }

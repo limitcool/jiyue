@@ -62,6 +62,16 @@ use crate::{AppCommand, RustdianApp};
 pub use pure::Target;
 pub use watch::{conflict_bar, handle_sync_changed as on_sync_changed};
 
+/// True when `path` has an unresolved external/sync disk conflict in `ext.files.conflicts`.
+pub fn has_conflict(app: &RustdianApp, path: &str) -> bool {
+    app.ext.files.conflicts.iter().any(|p| p == path)
+}
+
+/// Clears any unresolved external/sync disk conflict for `path`.
+pub fn clear_conflict(app: &mut RustdianApp, path: &str) {
+    app.ext.files.conflicts.retain(|p| p != path);
+}
+
 /// How often the watcher channel is drained.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// After a save, the file is read again this long after it: a real external edit made within the

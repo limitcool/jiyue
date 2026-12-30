@@ -880,3 +880,6 @@ ai-sel-stop = 停止
 ai-sel-retry = 重试
 ai-sel-copy = 复制
 ai-sel-accept = 接受
+
+# Sync reload conflict toast
+sync-note-conflict-toast = 同步已更新「{ $title }」，但当前有未保存修改；请在顶部冲突栏选择保留或重载

@@ -721,7 +721,7 @@ impl RustdianApp {
     }
 
     /// Starts the autosave timer for `path`. Replacing the stored task cancels the old timer.
-    fn schedule_autosave(&mut self, path: &str, cx: &mut Context<Self>) {
+    pub(crate) fn schedule_autosave(&mut self, path: &str, cx: &mut Context<Self>) {
         let Some(entry) = self.editors.get_mut(path) else {
             return;
         };
@@ -738,9 +738,11 @@ impl RustdianApp {
             .editors
             .get(path)
             .is_some_and(|e| e.autosave_debounce.is_current(token));
-        // Recovered text stays off the disk until the user saves it explicitly.
+        // Recovered text and notes with an unresolved disk/sync conflict stay off the disk until
+        // the user explicitly saves or resolves the conflict bar.
         let held = self.editors.get(path).is_some_and(|e| e.restored);
-        if current && !held && self.is_dirty(path, cx) {
+        let conflicted = ui::files_ui::has_conflict(self, path);
+        if current && !held && !conflicted && self.is_dirty(path, cx) {
             self.save_path(path, cx);
         }
         cx.notify();
@@ -783,6 +785,7 @@ impl RustdianApp {
                     entry.save_failing = false;
                 }
                 self.journals.remove(path);
+                ui::files_ui::clear_conflict(self, path);
                 self.session_saved.insert(path.to_string());
                 self.save_error_until = None;
                 self.saving_until = Some(Instant::now() + SAVING_FLASH);

@@ -886,3 +886,6 @@ ai-sel-stop = Stop
 ai-sel-retry = Retry
 ai-sel-copy = Copy
 ai-sel-accept = Accept
+
+# Sync reload conflict toast
+sync-note-conflict-toast = Sync updated "{ $title }" on disk, but you have unsaved edits. Use the top bar to keep yours or reload.

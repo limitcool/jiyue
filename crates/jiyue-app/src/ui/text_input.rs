@@ -2791,6 +2791,26 @@ impl TextEditor {
         self.after_edit(cx);
     }
 
+    /// Replaces the document with text read from disk while preserving the scroll offset and
+    /// keeping the caret clamped to a valid row/column. Clears undo history and leaves the buffer clean.
+    pub fn reload_disk_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        let (row, col) = self.state.offset_to_row_col(self.state.cursor());
+        let saved_scroll = self.scroll_y;
+        self.composition = None;
+        self.marked_range = None;
+        self.state.set_text(text);
+        self.section_folds.clear();
+        self.last_fold_text = self.state.text_arc();
+        let offset = self.state.row_col_to_offset(row, col);
+        self.state.set_selection(offset, offset);
+        self.scroll_y = saved_scroll;
+        self.goal_x = None;
+        self.hover_wikilink = None;
+        self.caret_on = true;
+        self.reveal = false;
+        cx.notify();
+    }
+
     /// Caret position as (row, column), both 1-based, column counted in characters.
     pub fn cursor_row_col(&self) -> (usize, usize) {
         let (row, col) = self.state.offset_to_row_col(self.state.cursor());
