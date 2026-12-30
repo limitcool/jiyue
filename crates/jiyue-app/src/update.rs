@@ -5,6 +5,7 @@
 //! SHA-256 verification against `SHA256SUMS`, and silent in-place installation on Windows.
 
 use std::path::{Path, PathBuf};
+#[cfg(not(feature = "no-self-update"))]
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use sha2::{Digest, Sha256};
 
 pub const DEFAULT_REPO_OWNER: &str = "limitcool";
 pub const DEFAULT_REPO_NAME: &str = "jiyue";
+#[cfg(not(feature = "no-self-update"))]
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Release asset descriptor returned by GitHub API.
@@ -117,6 +119,12 @@ pub fn normalize_windows_dir(path: &Path) -> String {
 /// Flatpak installs are managed by Flathub / `flatpak update`, so startup auto-checks are skipped.
 pub fn is_flatpak() -> bool {
     is_flatpak_env(std::env::var_os("FLATPAK_ID").as_deref())
+}
+
+/// Returns true when self-updates are disabled at compile time (`no-self-update`)
+/// or managed externally by Flatpak.
+pub fn is_update_disabled() -> bool {
+    cfg!(feature = "no-self-update") || is_flatpak()
 }
 
 fn is_flatpak_env(flatpak_id: Option<&std::ffi::OsStr>) -> bool {
@@ -295,6 +303,7 @@ pub fn verify_file_sha256(path: &Path, expected_hex: &str) -> Result<bool, Strin
 // ---------------------------------------------------------------------------
 
 /// Queries GitHub Releases API for the latest version.
+#[cfg(not(feature = "no-self-update"))]
 pub fn check_for_update(
     owner: &str,
     repo: &str,
@@ -378,6 +387,7 @@ pub fn parse_expanded_assets_html(
 }
 
 /// Fallback update check querying GitHub Releases Web endpoint (bypasses GitHub REST API 60 req/hr rate limit).
+#[cfg(not(feature = "no-self-update"))]
 pub fn check_latest_tag_via_web(
     owner: &str,
     repo: &str,
@@ -518,6 +528,7 @@ pub fn update_cache_dir() -> PathBuf {
 }
 
 /// Downloads the installer described by `info` into `cache_dir`, streaming progress via callback.
+#[cfg(not(feature = "no-self-update"))]
 pub fn download_installer<F>(info: &UpdateInfo, progress: F) -> Result<PathBuf, String>
 where
     F: Fn(f32, u64, u64),
@@ -732,6 +743,7 @@ fn windows_msi_update_script() -> &'static str {
 
 /// Applies the update and restarts Jiyue.
 /// On Windows, triggers silent MSI installation or portable zip in-place extraction and relaunches the app.
+#[cfg(not(feature = "no-self-update"))]
 pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -1050,6 +1062,7 @@ ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad *Jiyue-0.1.2-aa
         );
     }
 
+    #[cfg(not(feature = "no-self-update"))]
     #[test]
     #[ignore]
     fn online_check_with_rate_limit_fallback() {
@@ -1058,6 +1071,7 @@ ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad *Jiyue-0.1.2-aa
         assert!(matches!(res, Ok(None)), "Got result: {:?}", res);
     }
 
+    #[cfg(not(feature = "no-self-update"))]
     #[test]
     #[ignore]
     fn online_check_finds_update_and_resolves_asset() {
@@ -1107,5 +1121,7 @@ ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad *Jiyue-0.1.2-aa
         assert!(is_flatpak_env(Some(OsStr::new(
             "io.github.limitcool.jiyue"
         ))));
+        #[cfg(feature = "no-self-update")]
+        assert!(is_update_disabled());
     }
 }

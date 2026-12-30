@@ -2159,8 +2159,9 @@ fn main() {
                 }
 
                 // Auto update: silently check for updates in background 10 seconds after startup.
-                // Skip inside Flatpak sandboxes where Flathub / `flatpak update` manages upgrades.
-                if !update::is_flatpak() {
+                // Disabled at compile time via `--features no-self-update` and at runtime inside Flatpak.
+                #[cfg(not(feature = "no-self-update"))]
+                if !update::is_update_disabled() {
                     let update_view = view.clone();
                     cx.spawn(async move |cx| {
                         cx.background_executor()

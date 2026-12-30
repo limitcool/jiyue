@@ -12,6 +12,11 @@ description = "Jiyue: a local-first Markdown note-taking app (desktop interface)
 name = "jiyue"
 path = "src/main.rs"
 
+[features]
+default = []
+# Disable built-in GitHub self-update checks, downloads, and update UI for system package managers.
+no-self-update = []
+
 [dependencies]
 jiyue-core = { path = "../jiyue-core" }
 # Pre-wired for wave 2 (search, sync, AI and Markdown crates); the UI stubs in ui/*_ui.rs use them later.

@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+#[cfg(not(feature = "no-self-update"))]
 use futures_util::StreamExt;
 use gpui::{
     AnyElement, Context, Div, Entity, FontWeight, IntoElement, KeyDownEvent, MouseButton, Rgba,
@@ -13,9 +14,11 @@ use crate::theme::{ActiveTheme, RADIUS_M, RADIUS_XL, ThemeKind, ThemeMode};
 use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{
     BadgeKind, ButtonKind, ButtonSize, button, button_sized, callout_banner, choice_chip,
-    form_block, form_row, form_row_with_extra, icon_button, progress_bar, section_title_icon,
-    select, setting_card, spinner, toggle_view,
+    form_block, form_row, form_row_with_extra, icon_button, section_title_icon, select,
+    setting_card, toggle_view,
 };
+#[cfg(not(feature = "no-self-update"))]
+use crate::ui::widgets::controls::{progress_bar, spinner};
 use crate::ui::{display_family, fonts};
 use crate::{AppCommand, RustdianApp};
 
@@ -412,59 +415,72 @@ pub fn date_format_example(date: Date, fmt: &str) -> String {
 impl RustdianApp {
     /// Checks for application updates from GitHub. If `manual` is true, displays toast notifications.
     pub fn trigger_check_update(&mut self, manual: bool, cx: &mut Context<Self>) {
-        if matches!(
-            self.settings.update,
-            crate::update::UpdateState::Checking | crate::update::UpdateState::Downloading { .. }
-        ) {
-            return;
+        #[cfg(feature = "no-self-update")]
+        {
+            let _ = (manual, cx);
         }
-        self.settings.update = crate::update::UpdateState::Checking;
-        cx.notify();
+        #[cfg(not(feature = "no-self-update"))]
+        {
+            if crate::update::is_update_disabled() {
+                return;
+            }
+            if matches!(
+                self.settings.update,
+                crate::update::UpdateState::Checking
+                    | crate::update::UpdateState::Downloading { .. }
+            ) {
+                return;
+            }
+            self.settings.update = crate::update::UpdateState::Checking;
+            cx.notify();
 
-        let current_version = env!("CARGO_PKG_VERSION");
-        let owner = crate::update::DEFAULT_REPO_OWNER;
-        let repo = crate::update::DEFAULT_REPO_NAME;
+            let current_version = env!("CARGO_PKG_VERSION");
+            let owner = crate::update::DEFAULT_REPO_OWNER;
+            let repo = crate::update::DEFAULT_REPO_NAME;
 
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { crate::update::check_for_update(owner, repo, current_version) })
-                .await;
-            let _ = this.update(cx, |app, cx| {
-                match res {
-                    Ok(Some(info)) => {
-                        let ver = info.version.clone();
-                        app.settings.update = crate::update::UpdateState::Available(info);
-                        app.toast(
-                            crate::ui::ext::ToastKind::Info,
-                            format!("发现新版本 v{ver}，可前往设置查看"),
-                        );
-                    }
-                    Ok(None) => {
-                        let now = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_secs())
-                            .unwrap_or(0);
-                        app.settings.update =
-                            crate::update::UpdateState::UpToDate { checked_at: now };
-                        if manual {
-                            app.toast(crate::ui::ext::ToastKind::Success, "当前已是最新版本");
-                        }
-                    }
-                    Err(err) => {
-                        app.settings.update = crate::update::UpdateState::Failed(err.clone());
-                        if manual {
+            cx.spawn(async move |this, cx| {
+                let res =
+                    cx.background_executor()
+                        .spawn(async move {
+                            crate::update::check_for_update(owner, repo, current_version)
+                        })
+                        .await;
+                let _ = this.update(cx, |app, cx| {
+                    match res {
+                        Ok(Some(info)) => {
+                            let ver = info.version.clone();
+                            app.settings.update = crate::update::UpdateState::Available(info);
                             app.toast(
-                                crate::ui::ext::ToastKind::Error,
-                                format!("检查更新失败: {err}"),
+                                crate::ui::ext::ToastKind::Info,
+                                format!("发现新版本 v{ver}，可前往设置查看"),
                             );
                         }
+                        Ok(None) => {
+                            let now = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_secs())
+                                .unwrap_or(0);
+                            app.settings.update =
+                                crate::update::UpdateState::UpToDate { checked_at: now };
+                            if manual {
+                                app.toast(crate::ui::ext::ToastKind::Success, "当前已是最新版本");
+                            }
+                        }
+                        Err(err) => {
+                            app.settings.update = crate::update::UpdateState::Failed(err.clone());
+                            if manual {
+                                app.toast(
+                                    crate::ui::ext::ToastKind::Error,
+                                    format!("检查更新失败: {err}"),
+                                );
+                            }
+                        }
                     }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
     }
 
     /// Downloads the available update installer.
@@ -473,73 +489,83 @@ impl RustdianApp {
         info: crate::update::UpdateInfo,
         cx: &mut Context<Self>,
     ) {
-        let version = info.version.clone();
-        let total = info.file_size;
-        self.settings.update = crate::update::UpdateState::Downloading {
-            version: version.clone(),
-            progress: 0.0,
-            downloaded: 0,
-            total,
-        };
-        cx.notify();
-
-        let (tx, mut rx) = futures_channel::mpsc::unbounded::<(f32, u64, u64)>();
-        let info_clone = info.clone();
-
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    crate::update::download_installer(&info_clone, move |p, d, t| {
-                        let _ = tx.unbounded_send((p, d, t));
-                    })
-                })
-                .await;
-
-            let _ = this.update(cx, |app, cx| {
-                match res {
-                    Ok(installer_path) => {
-                        app.settings.update = crate::update::UpdateState::Ready {
-                            version: version.clone(),
-                            installer_path,
-                        };
-                        app.toast(
-                            crate::ui::ext::ToastKind::Success,
-                            format!("新版本 v{version} 已下载就绪，可立即重启更新"),
-                        );
-                    }
-                    Err(err) => {
-                        app.settings.update = crate::update::UpdateState::Failed(err.clone());
-                        app.toast(
-                            crate::ui::ext::ToastKind::Error,
-                            format!("下载更新失败: {err}"),
-                        );
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-
-        cx.spawn(async move |this, cx| {
-            while let Some((p, d, t)) = rx.next().await {
-                let _ = this.update(cx, |app, cx| {
-                    if let crate::update::UpdateState::Downloading {
-                        progress,
-                        downloaded,
-                        total,
-                        ..
-                    } = &mut app.settings.update
-                    {
-                        *progress = p;
-                        *downloaded = d;
-                        *total = t;
-                        cx.notify();
-                    }
-                });
+        #[cfg(feature = "no-self-update")]
+        {
+            let _ = (info, cx);
+        }
+        #[cfg(not(feature = "no-self-update"))]
+        {
+            if crate::update::is_update_disabled() {
+                return;
             }
-        })
-        .detach();
+            let version = info.version.clone();
+            let total = info.file_size;
+            self.settings.update = crate::update::UpdateState::Downloading {
+                version: version.clone(),
+                progress: 0.0,
+                downloaded: 0,
+                total,
+            };
+            cx.notify();
+
+            let (tx, mut rx) = futures_channel::mpsc::unbounded::<(f32, u64, u64)>();
+            let info_clone = info.clone();
+
+            cx.spawn(async move |this, cx| {
+                let res = cx
+                    .background_executor()
+                    .spawn(async move {
+                        crate::update::download_installer(&info_clone, move |p, d, t| {
+                            let _ = tx.unbounded_send((p, d, t));
+                        })
+                    })
+                    .await;
+
+                let _ = this.update(cx, |app, cx| {
+                    match res {
+                        Ok(installer_path) => {
+                            app.settings.update = crate::update::UpdateState::Ready {
+                                version: version.clone(),
+                                installer_path,
+                            };
+                            app.toast(
+                                crate::ui::ext::ToastKind::Success,
+                                format!("新版本 v{version} 已下载就绪，可立即重启更新"),
+                            );
+                        }
+                        Err(err) => {
+                            app.settings.update = crate::update::UpdateState::Failed(err.clone());
+                            app.toast(
+                                crate::ui::ext::ToastKind::Error,
+                                format!("下载更新失败: {err}"),
+                            );
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+
+            cx.spawn(async move |this, cx| {
+                while let Some((p, d, t)) = rx.next().await {
+                    let _ = this.update(cx, |app, cx| {
+                        if let crate::update::UpdateState::Downloading {
+                            progress,
+                            downloaded,
+                            total,
+                            ..
+                        } = &mut app.settings.update
+                        {
+                            *progress = p;
+                            *downloaded = d;
+                            *total = t;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
     }
 
     /// Triggers silent installation and app relaunch.
@@ -548,13 +574,23 @@ impl RustdianApp {
         installer_path: std::path::PathBuf,
         cx: &mut Context<Self>,
     ) {
-        self.prepare_exit(cx);
-        if let Err(err) = crate::update::apply_update_and_restart(&installer_path) {
-            self.toast(
-                crate::ui::ext::ToastKind::Error,
-                format!("启动更新失败: {err}"),
-            );
-            cx.notify();
+        #[cfg(feature = "no-self-update")]
+        {
+            let _ = (installer_path, cx);
+        }
+        #[cfg(not(feature = "no-self-update"))]
+        {
+            if crate::update::is_update_disabled() {
+                return;
+            }
+            self.prepare_exit(cx);
+            if let Err(err) = crate::update::apply_update_and_restart(&installer_path) {
+                self.toast(
+                    crate::ui::ext::ToastKind::Error,
+                    format!("启动更新失败: {err}"),
+                );
+                cx.notify();
+            }
         }
     }
 
@@ -1641,280 +1677,311 @@ fn about_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
 
 fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let t = app.theme;
-    let card = setting_card(&t).py(px(14.0)).gap(px(10.0));
-
-    match &app.settings.update {
-        crate::update::UpdateState::Idle => {
-            let btn = button(
-                &t,
-                &crate::t!("update-check-now"),
-                ButtonKind::Secondary,
-                Some("refresh"),
-                cx.listener(|this, _, _, cx| {
-                    this.trigger_check_update(true, cx);
-                }),
-            );
-            card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(t.tx)
-                                    .child(SharedString::from(crate::t!("update-channel"))),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(t.tx3)
-                                    .child(SharedString::from(crate::t!("update-channel-desc"))),
-                            ),
-                    )
-                    .child(btn),
-            )
-        }
-        crate::update::UpdateState::Checking => card.child(
+    let managed_card = || {
+        setting_card(&t).py(px(14.0)).gap(px(10.0)).child(
             div()
                 .flex()
-                .items_center()
-                .gap(px(10.0))
-                .child(spinner(&t, 16.0))
+                .flex_col()
+                .gap(px(2.0))
                 .child(
                     div()
-                        .text_size(px(13.0))
-                        .text_color(t.tx2)
-                        .child(SharedString::from(crate::t!("update-checking"))),
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.tx)
+                        .child(SharedString::from(crate::t!("update-managed-by-pkg"))),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(t.tx3)
+                        .child(SharedString::from(crate::t!("update-managed-by-pkg-desc"))),
                 ),
-        ),
-        crate::update::UpdateState::UpToDate { .. } => {
-            let recheck = button(
-                &t,
-                &crate::t!("update-check-now"),
-                ButtonKind::Secondary,
-                Some("refresh"),
-                cx.listener(|this, _, _, cx| {
-                    this.trigger_check_update(true, cx);
-                }),
-            );
-            card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(icon("check", 16.0, t.ac))
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .text_color(t.tx)
-                                    .child(SharedString::from(crate::t!("update-up-to-date"))),
-                            ),
-                    )
-                    .child(recheck),
-            )
+        )
+    };
+
+    #[cfg(feature = "no-self-update")]
+    {
+        let _ = cx;
+        managed_card()
+    }
+
+    #[cfg(not(feature = "no-self-update"))]
+    {
+        if crate::update::is_update_disabled() {
+            return managed_card();
         }
-        crate::update::UpdateState::Available(info) => {
-            let info_clone = info.clone();
-            let dl_btn = button(
-                &t,
-                &crate::t!("update-download"),
-                ButtonKind::Primary,
-                Some("download"),
-                cx.listener(move |this, _, _, cx| {
-                    this.trigger_download_update(info_clone.clone(), cx);
-                }),
-            );
-            let mb = (info.file_size as f64) / (1024.0 * 1024.0);
-            let size_text = if info.file_size > 0 {
-                format!("({:.1} MB)", mb)
-            } else {
-                String::new()
-            };
-            let mut col = div().flex().flex_col().gap(px(10.0));
-            col = col.child(
+        let card = setting_card(&t).py(px(14.0)).gap(px(10.0));
+        match &app.settings.update {
+            crate::update::UpdateState::Idle => {
+                let btn = button(
+                    &t,
+                    &crate::t!("update-check-now"),
+                    ButtonKind::Secondary,
+                    Some("refresh"),
+                    cx.listener(|this, _, _, cx| {
+                        this.trigger_check_update(true, cx);
+                    }),
+                );
+                card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(16.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(t.tx)
+                                        .child(SharedString::from(crate::t!("update-channel"))),
+                                )
+                                .child(
+                                    div().text_size(px(12.0)).text_color(t.tx3).child(
+                                        SharedString::from(crate::t!("update-channel-desc")),
+                                    ),
+                                ),
+                        )
+                        .child(btn),
+                )
+            }
+            crate::update::UpdateState::Checking => card.child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap(px(10.0))
+                    .child(spinner(&t, 16.0))
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(icon("arrow-up", 18.0, t.ac))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_size(px(14.0))
-                                    .text_color(t.tx)
-                                    .child(SharedString::from(format!(
-                                        "发现新版本 v{}",
-                                        info.version
-                                    ))),
-                            )
-                            .when(!size_text.is_empty(), |d| {
-                                d.child(
+                            .text_size(px(13.0))
+                            .text_color(t.tx2)
+                            .child(SharedString::from(crate::t!("update-checking"))),
+                    ),
+            ),
+            crate::update::UpdateState::UpToDate { .. } => {
+                let recheck = button(
+                    &t,
+                    &crate::t!("update-check-now"),
+                    ButtonKind::Secondary,
+                    Some("refresh"),
+                    cx.listener(|this, _, _, cx| {
+                        this.trigger_check_update(true, cx);
+                    }),
+                );
+                card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(icon("check", 16.0, t.ac))
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .text_color(t.tx)
+                                        .child(SharedString::from(crate::t!("update-up-to-date"))),
+                                ),
+                        )
+                        .child(recheck),
+                )
+            }
+            crate::update::UpdateState::Available(info) => {
+                let info_clone = info.clone();
+                let dl_btn = button(
+                    &t,
+                    &crate::t!("update-download"),
+                    ButtonKind::Primary,
+                    Some("download"),
+                    cx.listener(move |this, _, _, cx| {
+                        this.trigger_download_update(info_clone.clone(), cx);
+                    }),
+                );
+                let mb = (info.file_size as f64) / (1024.0 * 1024.0);
+                let size_text = if info.file_size > 0 {
+                    format!("({:.1} MB)", mb)
+                } else {
+                    String::new()
+                };
+                let mut col = div().flex().flex_col().gap(px(10.0));
+                col = col.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(icon("arrow-up", 18.0, t.ac))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_size(px(14.0))
+                                        .text_color(t.tx)
+                                        .child(SharedString::from(format!(
+                                            "发现新版本 v{}",
+                                            info.version
+                                        ))),
+                                )
+                                .when(!size_text.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .text_color(t.tx3)
+                                            .child(SharedString::from(size_text)),
+                                    )
+                                }),
+                        )
+                        .child(dl_btn),
+                );
+                let cleaned_notes = crate::update::format_release_notes_plain(&info.release_notes);
+                if !cleaned_notes.is_empty() {
+                    col = col.child(
+                        div()
+                            .id("update_release_notes")
+                            .max_h(px(160.0))
+                            .overflow_y_scroll()
+                            .p(px(10.0))
+                            .rounded(px(RADIUS_M))
+                            .bg(t.surface)
+                            .border_1()
+                            .border_color(t.border_subtle)
+                            .text_size(px(12.0))
+                            .line_height(px(18.0))
+                            .text_color(t.tx2)
+                            .child(SharedString::from(cleaned_notes)),
+                    );
+                }
+                card.child(col)
+            }
+            crate::update::UpdateState::Downloading {
+                version,
+                progress,
+                downloaded,
+                total,
+            } => {
+                let dl_mb = (*downloaded as f64) / (1024.0 * 1024.0);
+                let tot_mb = (*total as f64) / (1024.0 * 1024.0);
+                let pct = (*progress * 100.0).clamp(0.0, 100.0);
+                card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_size(px(13.5))
+                                        .text_color(t.tx)
+                                        .child(SharedString::from(format!(
+                                            "正在下载更新 v{}…",
+                                            version
+                                        ))),
+                                )
+                                .child(div().text_size(px(12.0)).text_color(t.tx2).child(
+                                    SharedString::from(format!(
+                                        "{:.1} MB / {:.1} MB ({:.0}%)",
+                                        dl_mb, tot_mb, pct
+                                    )),
+                                )),
+                        )
+                        .child(progress_bar(&t, *progress)),
+                )
+            }
+            crate::update::UpdateState::Ready {
+                version,
+                installer_path,
+            } => {
+                let path_clone = installer_path.clone();
+                let restart_btn = button(
+                    &t,
+                    &crate::t!("update-install"),
+                    ButtonKind::Primary,
+                    Some("arrow-up"),
+                    cx.listener(move |this, _, _, cx| {
+                        this.trigger_apply_update(path_clone.clone(), cx);
+                    }),
+                );
+                let ready_title = crate::t!("update-ready", version = version.as_str());
+                card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .child(icon("check", 16.0, t.ac))
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_size(px(13.5))
+                                                .text_color(t.tx)
+                                                .child(SharedString::from(ready_title)),
+                                        ),
+                                )
+                                .child(
                                     div()
                                         .text_size(px(12.0))
                                         .text_color(t.tx3)
-                                        .child(SharedString::from(size_text)),
-                                )
-                            }),
-                    )
-                    .child(dl_btn),
-            );
-            let cleaned_notes = crate::update::format_release_notes_plain(&info.release_notes);
-            if !cleaned_notes.is_empty() {
-                col = col.child(
-                    div()
-                        .id("update_release_notes")
-                        .max_h(px(160.0))
-                        .overflow_y_scroll()
-                        .p(px(10.0))
-                        .rounded(px(RADIUS_M))
-                        .bg(t.surface)
-                        .border_1()
-                        .border_color(t.border_subtle)
-                        .text_size(px(12.0))
-                        .line_height(px(18.0))
-                        .text_color(t.tx2)
-                        .child(SharedString::from(cleaned_notes)),
-                );
+                                        .child(SharedString::from(crate::t!("update-ready-desc"))),
+                                ),
+                        )
+                        .child(restart_btn),
+                )
             }
-            card.child(col)
-        }
-        crate::update::UpdateState::Downloading {
-            version,
-            progress,
-            downloaded,
-            total,
-        } => {
-            let dl_mb = (*downloaded as f64) / (1024.0 * 1024.0);
-            let tot_mb = (*total as f64) / (1024.0 * 1024.0);
-            let pct = (*progress * 100.0).clamp(0.0, 100.0);
-            card.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_size(px(13.5))
-                                    .text_color(t.tx)
-                                    .child(SharedString::from(format!(
-                                        "正在下载更新 v{}…",
-                                        version
-                                    ))),
-                            )
-                            .child(div().text_size(px(12.0)).text_color(t.tx2).child(
-                                SharedString::from(format!(
-                                    "{:.1} MB / {:.1} MB ({:.0}%)",
-                                    dl_mb, tot_mb, pct
-                                )),
-                            )),
-                    )
-                    .child(progress_bar(&t, *progress)),
-            )
-        }
-        crate::update::UpdateState::Ready {
-            version,
-            installer_path,
-        } => {
-            let path_clone = installer_path.clone();
-            let restart_btn = button(
-                &t,
-                &crate::t!("update-install"),
-                ButtonKind::Primary,
-                Some("arrow-up"),
-                cx.listener(move |this, _, _, cx| {
-                    this.trigger_apply_update(path_clone.clone(), cx);
-                }),
-            );
-            let ready_title = crate::t!("update-ready", version = version.as_str());
-            card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.0))
-                                    .child(icon("check", 16.0, t.ac))
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_size(px(13.5))
-                                            .text_color(t.tx)
-                                            .child(SharedString::from(ready_title)),
+            crate::update::UpdateState::Failed(err) => {
+                let err_clone = err.clone();
+                let retry_btn = button(
+                    &t,
+                    &crate::t!("update-retry"),
+                    ButtonKind::Secondary,
+                    Some("refresh"),
+                    cx.listener(|this, _, _, cx| {
+                        this.trigger_check_update(true, cx);
+                    }),
+                );
+                card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(icon("alert-triangle", 16.0, t.danger))
+                                .child(
+                                    div().text_size(px(12.5)).text_color(t.tx2).child(
+                                        SharedString::from(format!("更新出错: {err_clone}")),
                                     ),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(t.tx3)
-                                    .child(SharedString::from(crate::t!("update-ready-desc"))),
-                            ),
-                    )
-                    .child(restart_btn),
-            )
-        }
-        crate::update::UpdateState::Failed(err) => {
-            let err_clone = err.clone();
-            let retry_btn = button(
-                &t,
-                &crate::t!("update-retry"),
-                ButtonKind::Secondary,
-                Some("refresh"),
-                cx.listener(|this, _, _, cx| {
-                    this.trigger_check_update(true, cx);
-                }),
-            );
-            card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(icon("alert-triangle", 16.0, t.danger))
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .text_color(t.tx2)
-                                    .child(SharedString::from(format!("更新出错: {err_clone}"))),
-                            ),
-                    )
-                    .child(retry_btn),
-            )
+                                ),
+                        )
+                        .child(retry_btn),
+                )
+            }
         }
     }
 }
