@@ -1,0 +1,2 @@
+- 升级 Android 构建链至 Gradle 9.5.0 / AGP 9.3.1 / Kotlin 2.4.20 以匹配 Flutter 3.50.1。
+- 将 kotlinOptions 迁移至顶层 kotlin.compilerOptions DSL，并保留现有插件兼容开关。

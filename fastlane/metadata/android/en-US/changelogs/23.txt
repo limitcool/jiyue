@@ -1,0 +1,2 @@
+- Upgrade Android toolchain to Gradle 9.5.0, AGP 9.3.1, and Kotlin 2.4.20 to match Flutter 3.50.1.
+- Migrate kotlinOptions to top-level kotlin.compilerOptions DSL and keep legacy plugin/DSL compatibility flags for existing Flutter plugins.
