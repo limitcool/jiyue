@@ -24,7 +24,6 @@
   "crates/jiyue-app/src/ui/ai_ui/indexer.rs": 2,
   "crates/jiyue-app/src/ui/ai_ui/modal.rs": 24,
   "crates/jiyue-app/src/ui/ai_ui/notes.rs": 13,
-  "crates/jiyue-app/src/ui/ai_ui/panel.rs": 48,
   "crates/jiyue-app/src/ui/ai_ui/runner.rs": 1,
   "crates/jiyue-app/src/ui/ai_ui/selection.rs": 35,
   "crates/jiyue-app/src/ui/ai_ui/settings.rs": 35,

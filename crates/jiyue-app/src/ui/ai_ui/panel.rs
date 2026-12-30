@@ -26,8 +26,8 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     let cfg = effective_config(s);
     let model_line = match cfg.chat_provider() {
         Some(p) => format!("{} · {}", p.name, p.chat_model),
-        None if s.config.enabled => "尚未选择对话服务".to_string(),
-        None => "AI 功能未开启".to_string(),
+        None if s.config.enabled => crate::t!("ai-panel-no-chat-service"),
+        None => crate::t!("ai-panel-disabled"),
     };
 
     let header = div()
@@ -43,7 +43,11 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("AI 助手"))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(crate::t!("ai-panel-title")),
+                )
                 .child(
                     div()
                         .text_size(px(11.5))
@@ -58,7 +62,7 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                 .gap(px(4.0))
                 .child(button(
                     &t,
-                    "清空",
+                    &crate::t!("ai-panel-clear"),
                     ButtonKind::Ghost,
                     None,
                     cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -97,10 +101,10 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                 .rounded(px(10.0))
                 .bg(t.sheet)
                 .text_color(t.tx2)
-                .child("AI 功能默认关闭。开启后，提问前会先显示将发送的内容。")
+                .child(crate::t!("ai-panel-disabled-notice"))
                 .child(button(
                     &t,
-                    "打开 AI 设置",
+                    &crate::t!("ai-panel-open-settings"),
                     ButtonKind::Secondary,
                     Some("settings"),
                     cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -113,7 +117,7 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         list = list.child(
             div()
                 .text_color(t.tx3)
-                .child("问点什么。可以勾选“当前笔记”“选中文字”或“全库检索”作为依据。选中文字后按 Ctrl+J 可以改写、缩写、翻译等。"),
+                .child(crate::t!("ai-panel-placeholder")),
         );
     }
     for m in &s.messages {
@@ -171,9 +175,9 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         })
         .unwrap_or(false);
     let note_label = if note_excluded {
-        "当前笔记（已排除）"
+        crate::t!("ai-panel-chip-note-excluded")
     } else {
-        "当前笔记"
+        crate::t!("ai-panel-chip-note")
     };
     let chip_row = div()
         .flex()
@@ -181,7 +185,7 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .gap(px(6.0))
         .child(chip(
             &t,
-            note_label,
+            &note_label,
             chips.note && !note_excluded,
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.ext.ai.chips.note = !this.ext.ai.chips.note;
@@ -190,7 +194,7 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         ))
         .child(chip(
             &t,
-            "选中文字",
+            &crate::t!("ai-panel-chip-selection"),
             chips.selection,
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.ext.ai.chips.selection = !this.ext.ai.chips.selection;
@@ -199,7 +203,7 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         ))
         .child(chip(
             &t,
-            "全库检索",
+            &crate::t!("ai-panel-chip-vault"),
             chips.vault,
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.ext.ai.chips.vault = !this.ext.ai.chips.vault;
@@ -210,7 +214,7 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let send: AnyElement = if s.busy.is_some() {
         button(
             &t,
-            "停止",
+            &crate::t!("ai-panel-stop"),
             ButtonKind::Secondary,
             Some("square"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -221,13 +225,13 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .into_any_element()
     } else {
         let label = if s.preparing {
-            "准备中…"
+            crate::t!("ai-panel-preparing")
         } else {
-            "发送"
+            crate::t!("ai-panel-send")
         };
         button(
             &t,
-            label,
+            &label,
             ButtonKind::Primary,
             Some("corner-down-left"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -249,7 +253,7 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .child(action_chip(
             &t,
             Some("bulb"),
-            "润色笔记",
+            &crate::t!("ai-panel-quick-polish"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 super::notes::polish_note(this, cx);
             }),
@@ -257,7 +261,7 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .child(action_chip(
             &t,
             Some("file-text"),
-            "提炼摘要",
+            &crate::t!("ai-panel-quick-summarize"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 super::notes::ask_summarize(this, cx);
             }),
@@ -265,7 +269,7 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .child(action_chip(
             &t,
             Some("tag"),
-            "建议标签",
+            &crate::t!("ai-panel-quick-tags"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 super::notes::suggest_tags(this, cx);
             }),
@@ -273,7 +277,7 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .child(action_chip(
             &t,
             Some("pencil"),
-            "建议标题",
+            &crate::t!("ai-panel-quick-title"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 super::notes::suggest_title(this, cx);
             }),
@@ -414,7 +418,7 @@ fn reasoning_block(
             12.0,
             t.tx3,
         ))
-        .child("思考过程")
+        .child(crate::t!("ai-panel-reasoning"))
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             if let Some(m) = super::chat::message_mut(this, id) {
                 m.reasoning_open = !m.reasoning_open;
@@ -443,7 +447,7 @@ pub(crate) fn answered_note(configured: Option<&str>, answered: Option<&str>) ->
     if configured.map(str::trim) == Some(answered) {
         return None;
     }
-    Some(format!("实际回答的模型：{answered}"))
+    Some(crate::t!("ai-panel-answered-by", model = answered))
 }
 
 fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp>) -> AnyElement {
@@ -469,18 +473,32 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
     match &m.kind {
         Kind::Chat => {
             if m.text.is_empty() && m.streaming {
-                col = col.child(div().text_color(t.tx3).child("生成中…"));
+                col = col.child(
+                    div()
+                        .text_color(t.tx3)
+                        .child(crate::t!("ai-panel-generating")),
+                );
             } else {
                 col = col.child(render_blocks(app, &m.text, cx));
             }
             if m.streaming && !m.text.is_empty() {
-                col = col.child(div().text_size(px(11.5)).text_color(t.tx3).child("生成中…"));
+                col = col.child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.tx3)
+                        .child(crate::t!("ai-panel-generating")),
+                );
             }
             if let Some(reasoning) = m.reasoning.as_ref().filter(|r| !r.trim().is_empty()) {
                 col = col.child(reasoning_block(&t, id, m.reasoning_open, reasoning, cx));
             }
             if m.stopped {
-                col = col.child(div().text_size(px(11.5)).text_color(t.tx3).child("已停止"));
+                col = col.child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.tx3)
+                        .child(crate::t!("ai-panel-stopped")),
+                );
             }
             if let Some(e) = &m.error {
                 col = col.child(
@@ -495,7 +513,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
                         .when(errors::can_retry(e), |d| {
                             d.child(div().flex().child(small_button(
                                 &t,
-                                "重试",
+                                &crate::t!("ai-panel-retry"),
                                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                                     super::chat::retry(this, id, cx);
                                 }),
@@ -517,7 +535,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
                 let copy_text = text.clone();
                 row = row.child(small_button(
                     &t,
-                    "复制",
+                    &crate::t!("ai-panel-copy"),
                     cx.listener(move |_, _: &MouseDownEvent, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
                     }),
@@ -525,7 +543,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
                 let append_text = text.clone();
                 row = row.child(small_button(
                     &t,
-                    "插入到笔记末尾",
+                    &crate::t!("ai-panel-append-to-note"),
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         if let Some(path) = this.active_path().map(str::to_string) {
                             let result = editing::append_to_note(this, &path, &append_text, cx);
@@ -539,7 +557,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
                 let replace_text = text.clone();
                 row = row.child(small_button(
                     &t,
-                    "替换选区",
+                    &crate::t!("ai-panel-replace-selection"),
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         match editing::selection(this, cx) {
                             Some(target) => {
@@ -556,7 +574,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
                             }
                             None => this.toast(
                                 crate::ui::ext::ToastKind::Info,
-                                "请先在笔记里选中要替换的文字",
+                                crate::t!("ai-panel-select-text-first"),
                             ),
                         }
                         cx.notify();
@@ -564,7 +582,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
                 ));
                 row = row.child(small_button(
                     &t,
-                    "重新生成",
+                    &crate::t!("ai-panel-regenerate"),
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         super::chat::regenerate(this, id, cx);
                     }),
@@ -577,7 +595,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
                 div()
                     .text_size(px(11.5))
                     .text_color(t.tx3)
-                    .child("建议标题"),
+                    .child(crate::t!("ai-panel-suggested-title")),
             );
             col = col.child(
                 div()
@@ -591,14 +609,14 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
             let copy = text.clone();
             row = row.child(small_button(
                 &t,
-                "复制",
+                &crate::t!("ai-panel-copy"),
                 cx.listener(move |_, _: &MouseDownEvent, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                 }),
             ));
             row = row.child(small_button(
                 &t,
-                "插入为标题",
+                &crate::t!("ai-panel-insert-as-title"),
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                     if let Some(p) = path.clone() {
                         super::notes::insert_title(this, &p, &text, cx);
@@ -612,7 +630,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
                 div()
                     .text_size(px(11.5))
                     .text_color(t.tx3)
-                    .child("建议标签（点击添加到笔记属性）"),
+                    .child(crate::t!("ai-panel-suggested-tags")),
             );
             let mut row = div().flex().flex_wrap().gap(px(6.0));
             for tag in tags {
@@ -645,7 +663,12 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
             col = col.child(row);
         }
         Kind::Summary => {
-            col = col.child(div().text_size(px(11.5)).text_color(t.tx3).child("摘要"));
+            col = col.child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(t.tx3)
+                    .child(crate::t!("ai-panel-summary")),
+            );
             col = col.child(render_blocks(app, &m.text, cx));
             let text = m.text.clone();
             let path = m.path.clone();
@@ -653,14 +676,14 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
             let copy = text.clone();
             row = row.child(small_button(
                 &t,
-                "复制",
+                &crate::t!("ai-panel-copy"),
                 cx.listener(move |_, _: &MouseDownEvent, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                 }),
             ));
             row = row.child(small_button(
                 &t,
-                "插入到笔记顶部",
+                &crate::t!("ai-panel-insert-at-top"),
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                     if let Some(p) = path.clone() {
                         super::notes::insert_summary(this, &p, &text, cx);
@@ -679,7 +702,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.ac)
                     .child(icon("bulb", 14.0, t.ac))
-                    .child("智能润色结果"),
+                    .child(crate::t!("ai-panel-polish-result")),
             );
             col = col.child(render_blocks(app, &m.text, cx));
             let text = m.text.clone();
@@ -688,7 +711,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
             let copy = text.clone();
             row = row.child(small_button(
                 &t,
-                "复制",
+                &crate::t!("ai-panel-copy"),
                 cx.listener(move |_, _: &MouseDownEvent, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                 }),
@@ -697,7 +720,7 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
             let replace_path = path.clone();
             row = row.child(small_button(
                 &t,
-                "替换整篇笔记",
+                &crate::t!("ai-panel-replace-note"),
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                     if let Some(p) = replace_path.clone() {
                         super::notes::replace_note_content(this, &p, &replace_text, cx);
@@ -790,7 +813,7 @@ fn render_blocks(app: &RustdianApp, text: &str, cx: &mut Context<RustdianApp>) -
                                 .text_size(px(11.0))
                                 .text_color(t.tx3)
                                 .child(if lang.is_empty() {
-                                    "代码".to_string()
+                                    crate::t!("ai-panel-code")
                                 } else {
                                     lang
                                 })
@@ -800,7 +823,7 @@ fn render_blocks(app: &RustdianApp, text: &str, cx: &mut Context<RustdianApp>) -
                                         .px(px(6.0))
                                         .rounded(px(4.0))
                                         .hover(|s| s.bg(t.hover))
-                                        .child("复制")
+                                        .child(crate::t!("ai-panel-copy"))
                                         .on_mouse_down(
                                             MouseButton::Left,
                                             cx.listener(move |_, _: &MouseDownEvent, _, cx| {
@@ -842,7 +865,12 @@ fn render_preview(app: &RustdianApp, p: &Preview, cx: &mut Context<RustdianApp>)
                 .justify_between()
                 .text_size(px(12.0))
                 .child(div().min_w_0().child(label.clone()))
-                .child(div().flex_none().text_color(t.tx3).child(format!("{n} 字"))),
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(t.tx3)
+                        .child(crate::t!("ai-panel-word-count", count = n)),
+                ),
         );
     }
     let mut card = div()
@@ -863,22 +891,25 @@ fn render_preview(app: &RustdianApp, p: &Preview, cx: &mut Context<RustdianApp>)
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("将发送的内容"),
+                        .child(crate::t!("ai-panel-will-send")),
                 )
-                .child(div().text_color(t.tx3).child(format!("共 {total} 字"))),
+                .child(
+                    div()
+                        .text_color(t.tx3)
+                        .child(crate::t!("ai-panel-total-chars", total = total)),
+                ),
         )
-        .child(
-            div()
-                .text_size(px(12.0))
-                .text_color(t.tx2)
-                .child(format!("发送至 {}（{}）", p.provider, p.host)),
-        );
+        .child(div().text_size(px(12.0)).text_color(t.tx2).child(crate::t!(
+            "ai-panel-send-to",
+            provider = p.provider.clone(),
+            host = p.host.clone()
+        )));
     if p.vector_used {
         card = card.child(
             div()
                 .text_size(px(11.5))
                 .text_color(t.tx3)
-                .child("检索时问题文本已先发送给嵌入服务。"),
+                .child(crate::t!("ai-panel-vector-note")),
         );
     }
     if !p.sources.is_empty() {
@@ -895,7 +926,7 @@ fn render_preview(app: &RustdianApp, p: &Preview, cx: &mut Context<RustdianApp>)
             .gap(px(8.0))
             .child(button(
                 &t,
-                "取消",
+                &crate::t!("ai-panel-cancel"),
                 ButtonKind::Secondary,
                 None,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -905,7 +936,7 @@ fn render_preview(app: &RustdianApp, p: &Preview, cx: &mut Context<RustdianApp>)
             ))
             .child(button(
                 &t,
-                "确认发送",
+                &crate::t!("ai-panel-confirm-send"),
                 ButtonKind::Primary,
                 Some("corner-down-left"),
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -921,13 +952,15 @@ mod answered_note_tests {
 
     #[test]
     fn shows_only_when_the_answering_model_differs() {
-        assert_eq!(answered_note(Some("gpt-4o"), None), None);
-        assert_eq!(answered_note(Some("gpt-4o"), Some("gpt-4o")), None);
-        assert_eq!(answered_note(Some("gpt-4o"), Some("  ")), None);
-        assert_eq!(
-            answered_note(Some("gpt-4o"), Some("openai/gpt-4o-2024")).as_deref(),
-            Some("实际回答的模型：openai/gpt-4o-2024")
-        );
-        assert!(answered_note(None, Some("alias")).is_some());
+        crate::i18n::with_locale(crate::i18n::LOCALE_ZH_CN, || {
+            assert_eq!(answered_note(Some("gpt-4o"), None), None);
+            assert_eq!(answered_note(Some("gpt-4o"), Some("gpt-4o")), None);
+            assert_eq!(answered_note(Some("gpt-4o"), Some("  ")), None);
+            assert_eq!(
+                answered_note(Some("gpt-4o"), Some("openai/gpt-4o-2024")).as_deref(),
+                Some("实际回答的模型：openai/gpt-4o-2024")
+            );
+            assert!(answered_note(None, Some("alias")).is_some());
+        });
     }
 }
