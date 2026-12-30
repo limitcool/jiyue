@@ -1,0 +1,1 @@
+- Complete release with Windows, Linux, macOS, and Android builds aligned to Flutter 3.50.1, Gradle 9.5.0, AGP 9.3.1, Kotlin 2.4.20, and Java 21.
