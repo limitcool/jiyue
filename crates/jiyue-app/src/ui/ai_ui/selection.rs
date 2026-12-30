@@ -102,21 +102,21 @@ pub const MENU_ENTRIES: &[MenuEntry] = &[
 ];
 
 impl Action {
-    pub fn label(self) -> &'static str {
-        match self {
-            Action::Polish => "智能润色",
-            Action::FixGrammar => "修正语法与标点",
-            Action::Professional => "专业学术风格",
-            Action::Casual => "生动通俗风格",
-            Action::Shorten => "精简浓缩",
-            Action::Expand => "丰富扩写",
-            Action::Rewrite => "自定义改写…",
-            Action::TranslateEn => "翻译为英文",
-            Action::TranslateZh => "翻译为中文",
-            Action::Summarize => "总结要点",
-            Action::Continue => "继续写作",
-            Action::Explain => "详细解释",
-        }
+    pub fn label(self) -> String {
+        crate::t!(match self {
+            Action::Polish => "ai-sel-polish",
+            Action::FixGrammar => "ai-sel-fix-grammar",
+            Action::Professional => "ai-sel-professional",
+            Action::Casual => "ai-sel-casual",
+            Action::Shorten => "ai-sel-shorten",
+            Action::Expand => "ai-sel-expand",
+            Action::Rewrite => "ai-sel-rewrite",
+            Action::TranslateEn => "ai-sel-translate-en",
+            Action::TranslateZh => "ai-sel-translate-zh",
+            Action::Summarize => "ai-sel-summarize",
+            Action::Continue => "ai-sel-continue",
+            Action::Explain => "ai-sel-explain",
+        })
     }
 
     pub fn icon(self) -> &'static str {
@@ -153,6 +153,7 @@ pub fn build_prompt(action: Action, text: &str, instruction: Option<&str>) -> Pr
         Action::Expand => prompts::expand(text),
         Action::Rewrite => prompts::rewrite(text, instruction.unwrap_or("")),
         Action::TranslateEn => prompts::translate(text, "English"),
+        // i18n-allow-cjk: target language sent to the model, not UI text
         Action::TranslateZh => prompts::translate(text, "简体中文"),
         Action::Summarize => prompts::summarize(text),
         Action::Continue => prompts::continue_writing(&last_chars(text, TAIL_CHARS), None),
@@ -213,18 +214,18 @@ pub fn diff_runs(segs: &[diff::Seg]) -> (String, Vec<(Range<usize>, SegKind)>) {
 /// Ctrl+J and the palette: opens the menu at the selection (or the note's end, without one).
 pub fn open_menu(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     if !app.ext.ai.config.enabled {
-        app.toast(ToastKind::Warn, "AI 功能未开启，请先在 设置 → AI 中开启");
+        app.toast(ToastKind::Warn, crate::t!("ai-sel-ai-off"));
         return;
     }
     let Some((path, editor)) = active_editor(app) else {
-        app.toast(ToastKind::Info, "请先打开一篇笔记");
+        app.toast(ToastKind::Info, crate::t!("ai-sel-open-note-first"));
         return;
     };
     let cfg = effective_config(&app.ext.ai);
     if let Some(note) = app.vault.active_note() {
         let tags = super::exclusion_tags(note.content(), &note.tags);
         if cfg.is_note_excluded(&note.path, &tags) {
-            app.toast(ToastKind::Warn, "该笔记已排除，不能使用 AI 操作");
+            app.toast(ToastKind::Warn, crate::t!("ai-sel-note-excluded"));
             return;
         }
     }
@@ -320,10 +321,7 @@ fn menu_pick(
         }
         _ => {
             if menu.target.selected && menu.target.text.chars().count() > MAX_ACTION_CHARS {
-                app.toast(
-                    ToastKind::Warn,
-                    "选中的文字太长（超过 8000 字），请分段选择",
-                );
+                app.toast(ToastKind::Warn, crate::t!("ai-sel-too-long"));
                 return;
             }
             start_action(app, action, menu.target, None, cx);
@@ -335,7 +333,7 @@ fn menu_pick(
 /// Palette command 改写选区: needs a selection, then asks for the instruction.
 pub fn start_rewrite(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     if !app.ext.ai.config.enabled {
-        app.toast(ToastKind::Warn, "AI 功能未开启，请先在 设置 → AI 中开启");
+        app.toast(ToastKind::Warn, crate::t!("ai-sel-ai-off"));
         return;
     }
     match editing::selection(app, cx) {
@@ -344,7 +342,7 @@ pub fn start_rewrite(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
             app.ext.ai.modal = Modal::Rewrite;
             cx.notify();
         }
-        None => app.toast(ToastKind::Info, "请先选中要改写的文字"),
+        None => app.toast(ToastKind::Info, crate::t!("ai-sel-select-text-first")),
     }
 }
 
@@ -354,7 +352,10 @@ pub fn confirm_rewrite_from_modal(app: &mut RustdianApp, cx: &mut Context<Rustdi
         .trim()
         .to_string();
     if instruction.is_empty() {
-        app.toast(ToastKind::Warn, "请输入改写要求");
+        app.toast(
+            ToastKind::Warn,
+            crate::t!("ai-sel-rewrite-instruction-missing"),
+        );
         return;
     }
     let Some(target) = app.ext.ai.target.take() else {
@@ -376,7 +377,7 @@ pub fn start_action(
     cx: &mut Context<RustdianApp>,
 ) {
     if !app.ext.ai.config.enabled || effective_config(&app.ext.ai).chat_provider().is_none() {
-        app.toast(ToastKind::Warn, "请先在 设置 → AI 中开启 AI 并选择对话服务");
+        app.toast(ToastKind::Warn, crate::t!("ai-sel-ai-service-missing"));
         return;
     }
     if let Some(prev) = app.ext.ai.card.as_mut()
@@ -495,7 +496,7 @@ pub fn accept(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
         return;
     };
     if card.streaming || card.error.is_some() || card.output.trim().is_empty() {
-        app.toast(ToastKind::Warn, "结果还没有生成完成");
+        app.toast(ToastKind::Warn, crate::t!("ai-sel-not-finished"));
         return;
     }
     let output = card.output.clone();
@@ -519,7 +520,7 @@ pub fn accept(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
             {
                 c.cancel();
             }
-            app.toast(ToastKind::Success, "已应用到笔记");
+            app.toast(ToastKind::Success, crate::t!("ai-sel-applied"));
         }
         Err(msg) => app.toast(ToastKind::Error, msg),
     }
@@ -540,19 +541,22 @@ pub fn render_card(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
         return div().into_any_element();
     };
     let status: (String, gpui::Rgba) = if card.streaming {
-        ("生成中…".into(), t.tx3)
+        (crate::t!("ai-sel-generating"), t.tx3)
     } else if let Some(e) = &card.error {
         (errors::describe(e), t.danger)
     } else if card.output.trim().is_empty() {
-        ("没有结果".into(), t.tx3)
+        (crate::t!("ai-sel-no-result"), t.tx3)
     } else {
-        ("完成：接受后写入笔记".into(), t.tx3)
+        (crate::t!("ai-sel-done-pending-accept"), t.tx3)
     };
     let title = match card.action {
-        Action::Continue => format!("{}（末尾）", card.action.label()),
+        Action::Continue => crate::t!("ai-sel-continue-tail", label = card.action.label()),
         Action::Rewrite => match &card.instruction {
-            Some(i) => format!("改写：{}", i.chars().take(20).collect::<String>()),
-            None => card.action.label().to_string(),
+            Some(i) => crate::t!(
+                "ai-sel-rewrite-prefix",
+                text = i.chars().take(20).collect::<String>()
+            ),
+            None => card.action.label(),
         },
         other => other.label().to_string(),
     };
@@ -602,9 +606,9 @@ pub fn render_card(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
                 t.ac,
             ))
             .child(if card.streaming {
-                "AI 正在思考并生成优化内容…"
+                crate::t!("ai-sel-thinking")
             } else {
-                "暂无生成内容"
+                crate::t!("ai-sel-empty")
             })
             .into_any_element()
     } else {
@@ -650,7 +654,7 @@ pub fn render_card(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
         .bg(t.hover);
     footer = footer.child(button(
         &t,
-        "拒绝",
+        &crate::t!("ai-sel-reject"),
         ButtonKind::Secondary,
         None,
         cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -661,7 +665,7 @@ pub fn render_card(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
     if card.streaming {
         footer = footer.child(button(
             &t,
-            "停止",
+            &crate::t!("ai-sel-stop"),
             ButtonKind::Secondary,
             Some("square"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -672,21 +676,21 @@ pub fn render_card(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
     } else {
         footer = footer.child(button(
             &t,
-            "重试",
+            &crate::t!("ai-sel-retry"),
             ButtonKind::Ghost,
             None,
             cx.listener(|this, _: &MouseDownEvent, _, cx| retry(this, cx)),
         ));
         footer = footer.child(button(
             &t,
-            "复制",
+            &crate::t!("ai-sel-copy"),
             ButtonKind::Ghost,
             Some("copy"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| copy_output(this, cx)),
         ));
         footer = footer.child(button(
             &t,
-            "接受",
+            &crate::t!("ai-sel-accept"),
             ButtonKind::Primary,
             Some("check"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| accept(this, cx)),
@@ -742,8 +746,12 @@ mod tests {
         assert!(!Action::Continue.needs_selection());
         assert!(!Action::Summarize.needs_selection());
         assert_eq!(MENU_ITEMS.len(), 12);
-        let labels: Vec<&str> = MENU_ITEMS.iter().map(|a| a.label()).collect();
-        assert_eq!(labels[0], "智能润色");
+        crate::i18n::with_locale(crate::i18n::LOCALE_ZH_CN, || {
+            assert_eq!(MENU_ITEMS[0].label(), "智能润色");
+        });
+        crate::i18n::with_locale(crate::i18n::LOCALE_EN_US, || {
+            assert_eq!(MENU_ITEMS[0].label(), "Polish");
+        });
     }
 
     #[test]
@@ -813,5 +821,18 @@ mod tests {
                 .expect("user message required");
             assert!(user.content.contains(sample_text));
         }
+    }
+
+    #[test]
+    fn menu_labels_have_no_cjk_in_english() {
+        fn has_cjk(s: &str) -> bool {
+            s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+        }
+        crate::i18n::with_locale(crate::i18n::LOCALE_EN_US, || {
+            for a in MENU_ITEMS {
+                let label = a.label();
+                assert!(!has_cjk(&label), "{a:?} shows {label:?} in English");
+            }
+        });
     }
 }
