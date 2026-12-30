@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/app_localizations.dart';
 import '../theme/jiyue_theme.dart';
 import 'jiyue_icon.dart';
 
@@ -1070,7 +1071,7 @@ class JiyueModalSheet extends StatelessWidget {
                           JiyueIconButton(
                             colors: colors,
                             icon: 'x',
-                            tooltip: '关闭',
+                            tooltip: AppLocalizations.of(context).commonClose,
                             onPressed: onClose ?? () => Navigator.of(context).pop(),
                           ),
                         ],

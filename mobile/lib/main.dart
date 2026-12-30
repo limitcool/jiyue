@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'bridge/vault_service.dart';
+import 'l10n/app_localizations.dart';
+import 'l10n/locale_provider.dart';
 import 'theme/jiyue_theme.dart';
 import 'theme/theme_provider.dart';
 import 'views/onboarding_page.dart';
@@ -13,22 +15,26 @@ void main() async {
   final vaultService = VaultService.instance;
   await vaultService.init();
 
-  // 初始化主题提供者
+  // 初始化主题与语言提供者
   final themeProvider = ThemeProvider();
+  final localeProvider = LocaleProvider();
 
   runApp(JiyueMobileApp(
     themeProvider: themeProvider,
+    localeProvider: localeProvider,
     vaultService: vaultService,
   ));
 }
 
 class JiyueMobileApp extends StatefulWidget {
   final ThemeProvider themeProvider;
+  final LocaleProvider? localeProvider;
   final VaultService vaultService;
 
   const JiyueMobileApp({
     super.key,
     required this.themeProvider,
+    this.localeProvider,
     required this.vaultService,
   });
 
@@ -37,16 +43,26 @@ class JiyueMobileApp extends StatefulWidget {
 }
 
 class _JiyueMobileAppState extends State<JiyueMobileApp> {
+  late final LocaleProvider _localeProvider;
+  late final bool _ownsLocaleProvider;
+
   @override
   void initState() {
     super.initState();
+    _ownsLocaleProvider = widget.localeProvider == null;
+    _localeProvider = widget.localeProvider ?? LocaleProvider();
     widget.themeProvider.addListener(_onStateChanged);
+    _localeProvider.addListener(_onStateChanged);
     widget.vaultService.addListener(_onStateChanged);
   }
 
   @override
   void dispose() {
     widget.themeProvider.removeListener(_onStateChanged);
+    _localeProvider.removeListener(_onStateChanged);
+    if (_ownsLocaleProvider) {
+      _localeProvider.dispose();
+    }
     widget.vaultService.removeListener(_onStateChanged);
     super.dispose();
   }
@@ -72,7 +88,10 @@ class _JiyueMobileAppState extends State<JiyueMobileApp> {
     );
 
     return MaterialApp(
-      title: '霁月 Jiyue',
+      onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
+      locale: _localeProvider.flutterLocale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: colors.isDark ? Brightness.dark : Brightness.light,
@@ -113,10 +132,12 @@ class _JiyueMobileAppState extends State<JiyueMobileApp> {
       home: widget.vaultService.hasActiveVault
           ? VaultPage(
               themeProvider: widget.themeProvider,
+              localeProvider: _localeProvider,
               vaultService: widget.vaultService,
             )
           : OnboardingPage(
               themeProvider: widget.themeProvider,
+              localeProvider: _localeProvider,
               vaultService: widget.vaultService,
             ),
     );

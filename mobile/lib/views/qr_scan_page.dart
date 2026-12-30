@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../l10n/app_localizations.dart';
 import '../services/platform_bridge.dart';
 import '../services/qr_decoder.dart';
 import '../theme/jiyue_theme.dart';
@@ -67,7 +68,7 @@ class _QrScanPageState extends State<QrScanPage> {
         if (mounted) {
           setState(() {
             _initializing = false;
-            _cameraError = '未检测到可用摄像头，可改用相册图片或粘贴代码导入';
+            _cameraError = AppLocalizations.of(context).qrNoCamera;
           });
         }
         return;
@@ -83,7 +84,7 @@ class _QrScanPageState extends State<QrScanPage> {
       if (mounted) {
         setState(() {
           _initializing = false;
-          _cameraError = '摄像头初始化失败：$e';
+          _cameraError = AppLocalizations.of(context).qrCameraInitFailed(e.toString());
         });
       }
     }
@@ -114,7 +115,7 @@ class _QrScanPageState extends State<QrScanPage> {
       if (mounted) {
         setState(() {
           _initializing = false;
-          _cameraError = '无法开启相机预览：$e';
+          _cameraError = AppLocalizations.of(context).qrPreviewFailed(e.toString());
         });
       }
     }
@@ -198,14 +199,18 @@ class _QrScanPageState extends State<QrScanPage> {
         _finishWithPayload(decoded);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('未能在所选图片中识别到有效二维码')),
+          SnackBar(content: Text(AppLocalizations.of(context).qrNotFoundInImage)),
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _decodingFile = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('读取二维码图片失败：$e')),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context).qrReadImageFailed(e.toString()),
+            ),
+          ),
         );
       }
     }
@@ -221,7 +226,7 @@ class _QrScanPageState extends State<QrScanPage> {
     } else {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('剪贴板中没有文本内容')),
+          SnackBar(content: Text(AppLocalizations.of(context).commonClipboardEmpty)),
         );
       }
     }
@@ -229,6 +234,7 @@ class _QrScanPageState extends State<QrScanPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     const cam = JiyueThemeColors.ink;
     final colors = widget.colors;
     final ctrl = _controller;
@@ -249,12 +255,12 @@ class _QrScanPageState extends State<QrScanPage> {
             icon: 'chevron-left',
             size: 34,
             iconSize: 18,
-            tooltip: '返回',
+            tooltip: l10n.commonBack,
             onPressed: () => Navigator.of(context).pop(),
           ),
         ),
         title: Text(
-          '扫描电脑配置二维码',
+          l10n.qrTitle,
           style: TextStyle(
             color: cam.textPrimary,
             fontSize: JiyueTokens.fontLg,
@@ -268,7 +274,7 @@ class _QrScanPageState extends State<QrScanPage> {
             size: 32,
             iconSize: 17,
             selected: _torchOn,
-            tooltip: '补光灯',
+            tooltip: l10n.qrTorchTooltip,
             onPressed: ctrl != null && ctrl.value.isInitialized ? _toggleTorch : null,
           ),
           Padding(
@@ -278,7 +284,7 @@ class _QrScanPageState extends State<QrScanPage> {
               icon: 'camera-rotate',
               size: 32,
               iconSize: 17,
-              tooltip: '切换摄像头',
+              tooltip: l10n.qrSwitchCameraTooltip,
               onPressed: _cameras.length > 1 ? _switchCamera : null,
             ),
           ),
@@ -308,8 +314,8 @@ class _QrScanPageState extends State<QrScanPage> {
                 child: JiyueEmptyState(
                   colors: cam,
                   icon: 'qrcode',
-                  title: '相机不可用',
-                  subtitle: _cameraError ?? '请通过下方从相册选图或剪贴板导入',
+                  title: l10n.qrUnavailableTitle,
+                  subtitle: _cameraError ?? l10n.qrUnavailableSubtitle,
                 ),
               ),
             ),
@@ -348,7 +354,7 @@ class _QrScanPageState extends State<QrScanPage> {
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
-                          '将取景框对准 PC 端「设置 -> 手机扫码同步」二维码',
+                          l10n.qrGuide,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -366,7 +372,7 @@ class _QrScanPageState extends State<QrScanPage> {
                     Expanded(
                       child: JiyueButton(
                         colors: cam,
-                        label: _decodingFile ? '识别中...' : '相册二维码',
+                        label: _decodingFile ? l10n.qrScanningImage : l10n.qrPickGallery,
                         icon: 'photo',
                         loading: _decodingFile,
                         kind: JiyueButtonKind.secondary,
@@ -379,7 +385,7 @@ class _QrScanPageState extends State<QrScanPage> {
                     Expanded(
                       child: JiyueButton(
                         colors: cam,
-                        label: '粘贴配置代码',
+                        label: l10n.qrPasteConfig,
                         icon: 'copy',
                         kind: JiyueButtonKind.secondary,
                         size: JiyueControlSize.md,

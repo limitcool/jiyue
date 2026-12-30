@@ -78,7 +78,7 @@ class AiService {
       final respBody = await response.transform(utf8.decoder).join();
 
       if (response.statusCode != 200) {
-        throw Exception('AI 服务响应异常 (${response.statusCode}): $respBody');
+        throw Exception('AI service error (${response.statusCode}): $respBody');
       }
 
       final json = jsonDecode(respBody) as Map<String, dynamic>;
@@ -100,7 +100,7 @@ class AiService {
           return (msg?['content'] as String? ?? '').trim();
         }
       }
-      throw Exception('AI 未能返回有效内容');
+      throw Exception('AI returned an empty response');
     } finally {
       if (client == null) {
         ioClient.close();

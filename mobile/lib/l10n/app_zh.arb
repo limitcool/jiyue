@@ -1,0 +1,885 @@
+{
+  "@@locale": "zh",
+  "appTitle": "霁月 Jiyue",
+  "appMobileTitle": "霁月 Mobile",
+  "commonCancel": "取消",
+  "commonConfirm": "确定",
+  "commonClose": "关闭",
+  "commonBack": "返回",
+  "commonSave": "保存",
+  "commonCreate": "创建",
+  "commonDelete": "删除",
+  "commonRename": "重命名",
+  "commonCopy": "复制",
+  "commonRetry": "重试",
+  "commonManage": "管理",
+  "commonConfigure": "配置",
+  "commonLater": "稍后",
+  "commonAll": "全部",
+  "commonBookmarked": "已收藏",
+  "commonBookmark": "收藏",
+  "commonUnknown": "未知",
+  "commonRootDir": "根目录",
+  "commonSaveConfig": "保存配置",
+  "commonTestConnection": "测试连接",
+  "commonConnecting": "连接中...",
+  "commonTesting": "测试中...",
+  "commonClipboardEmpty": "剪贴板中没有文本内容",
+
+  "tabVault": "笔记库",
+  "tabInbox": "速记",
+  "tabSearch": "检索",
+  "tabSettings": "设置",
+
+  "syncBadgeLocal": "纯本地",
+  "syncBadgeExternal": "本地目录",
+  "syncButton": "同步",
+  "syncButtonBusy": "同步中...",
+  "syncButtonSetup": "配置同步",
+
+  "themeInkName": "墨 (Ink)",
+  "themeInkDesc": "深夜深黑与极客冰蓝 · OLED 纯粹夜间沉浸",
+  "themeFogName": "雾 (Fog)",
+  "themeFogDesc": "柔冷清透浅白与电光蓝 · 日间阅读清爽锐利",
+  "themePaperName": "纸 (Paper)",
+  "themePaperDesc": "温润宣纸墨韵与松石绿 · 拟物长篇专注阅读",
+  "themeMossName": "苔 (Moss)",
+  "themeMossDesc": "林间暗苔与青绿微光 · 静谧平和护眼",
+  "themeGraphiteName": "石墨 (Graphite)",
+  "themeGraphiteDesc": "工业石墨纯黑与暖橙焦点 · 沉稳内敛",
+
+  "languageSectionTitle": "界面语言",
+  "languageSystem": "跟随系统",
+  "languageSystemDesc": "自动匹配设备系统语言（中文 / English）",
+  "languageZh": "简体中文",
+  "languageEn": "English",
+  "languageActive": "当前",
+
+  "dailyHeroTitle": "今日速记 · {date} {weekday}",
+  "@dailyHeroTitle": {
+    "placeholders": {
+      "date": {"type": "String"},
+      "weekday": {"type": "String"}
+    }
+  },
+  "dailyHeroSubtitle": "点击右侧按钮立即追加灵感便签",
+  "dailyHeroAction": "速记",
+  "weekdayMon": "周一",
+  "weekdayTue": "周二",
+  "weekdayWed": "周三",
+  "weekdayThu": "周四",
+  "weekdayFri": "周五",
+  "weekdaySat": "周六",
+  "weekdaySun": "周日",
+
+  "onboardingSettingsTooltip": "外观与设置",
+  "onboardingTitle": "选择或建立笔记库",
+  "onboardingSubtitle": "兼容 Obsidian 目录结构与 Markdown 纯文本，完全由你掌控。",
+  "onboardingQrTitle": "扫码导入 PC 笔记库",
+  "onboardingQrBadge": "跨端同步推荐",
+  "onboardingQrDesc": "扫描桌面端「设置 -> 手机扫码同步」二维码，自动配置 S3 / WebDAV 前缀并拉取 PC 端的 Obsidian 笔记库。",
+  "onboardingQrNow": "立即扫码",
+  "onboardingPasteJson": "粘贴 JSON 代码",
+  "onboardingOpenFolderTitle": "打开手机现有文件夹",
+  "onboardingOpenFolderBadge": "适配 Obsidian 目录",
+  "onboardingOpenFolderDesc": "直接挂载手机内部存储中的现有 Markdown 笔记目录（如已通过 Syncthing 或其他工具同步的库）。",
+  "onboardingCreateLocalTitle": "新建空白本地笔记库",
+  "onboardingCreateLocalBadge": "纯本地离线",
+  "onboardingCreateLocalDesc": "创建一个干净空白的纯本地笔记库，不写任何示例文档，后续可随时在设置中绑定多库同步。",
+
+  "vaultDrawerTooltip": "目录侧边栏",
+  "vaultSearchHint": "搜索笔记标题、路径、正文或 #标签...",
+  "vaultClearSearchTooltip": "清空搜索",
+  "vaultSectionNotes": "笔记列表 ({count} 篇)",
+  "@vaultSectionNotes": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "vaultViewFolder": "文件夹",
+  "vaultViewFlat": "平铺",
+  "vaultEmptyTitle": "当前笔记库为空",
+  "vaultNoMatchTitle": "未找到匹配的笔记",
+  "vaultEmptySyncSubtitle": "可点击右上角「同步」拉取 PC 笔记，或点击右下角新建笔记",
+  "vaultEmptyLocalSubtitle": "点击右下角「新建笔记」开始记录",
+  "vaultNoMatchSubtitle": "尝试调整搜索关键词或切换其他筛选标签",
+  "vaultNewNote": "新建笔记",
+  "vaultNewNoteTitleLabel": "笔记标题",
+  "vaultNewNoteTitleHint": "输入笔记标题...",
+  "vaultFolderEmptyTitle": "当前目录为空",
+  "vaultFolderEmptySubtitle": "该目录暂时没有笔记或已被移动",
+  "vaultBackToRoot": "返回根目录",
+  "vaultFolderCount": "{count} 篇",
+  "@vaultFolderCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "vaultFolderTitleBoth": "{name} ({dirs} 文件夹 · {notes} 篇)",
+  "@vaultFolderTitleBoth": {
+    "placeholders": {
+      "name": {"type": "String"},
+      "dirs": {"type": "int"},
+      "notes": {"type": "int"}
+    }
+  },
+  "vaultFolderTitleDirs": "{name} ({dirs} 文件夹)",
+  "@vaultFolderTitleDirs": {
+    "placeholders": {
+      "name": {"type": "String"},
+      "dirs": {"type": "int"}
+    }
+  },
+  "vaultFolderTitleNotes": "{name} ({notes} 篇)",
+  "@vaultFolderTitleNotes": {
+    "placeholders": {
+      "name": {"type": "String"},
+      "notes": {"type": "int"}
+    }
+  },
+  "vaultDailyModalTitle": "追加今日速记随笔",
+  "vaultDailyModalSubtitle": "内容将自动附带时间戳写入今日日记",
+  "vaultDailyModalHint": "记录此刻灵感、待办或备忘...",
+  "vaultDailyModalSubmit": "追加到今日笔记",
+
+  "drawerNoteCount": "共 {count} 篇笔记",
+  "@drawerNoteCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "drawerCloseTooltip": "关闭侧边栏",
+  "drawerAllNotes": "全部笔记",
+  "drawerDirectory": "目录结构",
+  "drawerEmpty": "暂无笔记",
+  "drawerSwitchVault": "切换库",
+
+  "readerNotFoundTitle": "笔记不存在",
+  "readerNotFoundSubtitle": "该笔记可能已被移动或删除（{path}）",
+  "@readerNotFoundSubtitle": {
+    "placeholders": {
+      "path": {"type": "String"}
+    }
+  },
+  "readerModeRead": "阅读",
+  "readerModeEdit": "编辑",
+  "readerAiTooltip": "AI 智能润色 / 摘要",
+  "readerThemeTooltip": "切换墨/雾主题",
+  "readerMoreTooltip": "笔记详情与更多操作",
+  "readerMetaLine": "{chars} 字符 · 出链 {outlinks} · 反链 {backlinks}",
+  "@readerMetaLine": {
+    "placeholders": {
+      "chars": {"type": "int"},
+      "outlinks": {"type": "int"},
+      "backlinks": {"type": "int"}
+    }
+  },
+  "readerActionOutline": "大纲",
+  "readerActionLinks": "双链",
+  "readerActionLinksCount": "双链 ({count})",
+  "@readerActionLinksCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "readerBookmarkAdded": "已加入当前笔记库收藏",
+  "readerBookmarkRemoved": "已从收藏中移除",
+  "readerOpenUrlFailed": "无法打开外部链接",
+  "readerCreateLinkTitle": "双链目标尚未创建",
+  "readerCreateLinkContent": "笔记《{title}》尚未创建，是否立即创建并进入编辑？",
+  "@readerCreateLinkContent": {
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "readerCreateLinkAction": "创建笔记",
+  "readerOutlineTitle": "文档大纲",
+  "readerOutlineSubtitle": "共 {count} 个章节标题，点击快速定位",
+  "@readerOutlineSubtitle": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "readerOutlineEmptyTitle": "当前笔记暂无各级标题",
+  "readerOutlineEmptySubtitle": "在正文中使用 # 语法添加标题后即可生成大纲",
+  "readerLinksTitle": "双向链接关联",
+  "readerLinksSubtitle": "反链 {backlinks} 篇 · 出链 {outlinks} 个",
+  "@readerLinksSubtitle": {
+    "placeholders": {
+      "backlinks": {"type": "int"},
+      "outlinks": {"type": "int"}
+    }
+  },
+  "readerBacklinksHeader": "反向链接（引用了当前笔记）",
+  "readerBacklinksEmpty": "暂无其他笔记引用当前文档",
+  "readerOutlinksHeader": "正向出链（当前笔记指向）",
+  "readerOutlinksEmpty": "当前笔记未包含 [[双链]] 引用",
+  "readerMoreTitle": "笔记详情与操作",
+  "readerStatsHeader": "字数统计与元信息",
+  "readerStatCharsLabel": "总字符 / 有效字符",
+  "readerStatCharsValue": "{total} / {nonSpace} 字",
+  "@readerStatCharsValue": {
+    "placeholders": {
+      "total": {"type": "int"},
+      "nonSpace": {"type": "int"}
+    }
+  },
+  "readerStatLinesLabel": "总行数 / 预计阅读",
+  "readerStatLinesValue": "{lines} 行 · 约 {minutes} 分钟",
+  "@readerStatLinesValue": {
+    "placeholders": {
+      "lines": {"type": "int"},
+      "minutes": {"type": "int"}
+    }
+  },
+  "readerStatLinksLabel": "双向链接",
+  "readerStatLinksValue": "出链 {outlinks} 个 · 反链 {backlinks} 篇",
+  "@readerStatLinksValue": {
+    "placeholders": {
+      "outlinks": {"type": "int"},
+      "backlinks": {"type": "int"}
+    }
+  },
+  "readerStatModifiedLabel": "修改时间",
+  "readerStatPathLabel": "库内路径",
+  "readerDocActionsHeader": "文档操作",
+  "readerCopyAll": "复制全文",
+  "readerCopyAllDone": "已复制 Markdown 全文到剪贴板",
+  "readerExportShare": "导出分享",
+  "readerShareFallback": "当前环境不支持系统分享，已复制文件路径",
+  "readerDeleteNote": "删除笔记",
+  "readerRenameTitle": "重命名笔记",
+  "readerRenameLabel": "新笔记标题",
+  "readerRenameHint": "输入新的标题...",
+  "readerRenameDone": "已重命名为《{title}》",
+  "@readerRenameDone": {
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "readerRenameFailed": "重命名失败：可能存在同名文件或标题包含非法字符",
+  "readerDeleteConfirm": "确定永久删除《{title}》吗？该操作不可撤销。",
+  "@readerDeleteConfirm": {
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "readerDeleteAction": "确认删除",
+  "readerDeleteFailed": "删除失败，请检查写入权限",
+  "readerAiEmpty": "笔记内容为空，无法处理",
+  "readerAiReplaced": "已更新笔记内容",
+  "readerAiInserted": "已插入内容到末尾",
+  "readerAiSaveFailed": "保存更新失败",
+
+  "editorSaveFailed": "保存失败，请检查写入权限",
+  "editorAiEmpty": "笔记内容为空，无法润色",
+  "editorSaving": "保存中",
+  "editorDone": "完成",
+  "editorAiPolish": "AI 润色",
+  "editorToolWikilink": "双链",
+  "editorToolH1": "大标题",
+  "editorToolH2": "二级标题",
+  "editorToolTodo": "待办",
+  "editorToolBold": "粗体",
+  "editorToolCode": "代码",
+  "editorToolQuote": "> 引用",
+  "editorToolQuoteTooltip": "引用块",
+  "editorBodyHint": "开始书写笔记正文 (支持标准 Markdown 及 [[双链]])...",
+
+  "inboxSavedStream": "已记入随手记",
+  "inboxSavedTodo": "已添加待办",
+  "inboxSavedDaily": "已追加到今日日记",
+  "inboxImageImported": "图片已导入随手记",
+  "inboxEntryRemoved": "已移除条目",
+  "inboxQuickCapture": "快速捕捉",
+  "inboxTodayDaily": "今日日记",
+  "inboxHintStream": "记录此刻想法、摘录或备忘，写入随手记...",
+  "inboxHintTodo": "输入待办事项（将写入 - [ ] ）...",
+  "inboxHintDaily": "追加到今日日记的时间线...",
+  "inboxModeStream": "随手记",
+  "inboxModeTodo": "待办",
+  "inboxModeDaily": "日记",
+  "inboxImportImageTooltip": "导入图片到随手记",
+  "inboxRecord": "记录",
+  "inboxTabStreamCount": "随手记 ({count})",
+  "@inboxTabStreamCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "inboxTabTodosCount": "笔记待办 ({count})",
+  "@inboxTabTodosCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "inboxHideDone": "隐藏已完成",
+  "inboxShowDone": "显示已完成",
+  "inboxEmptyTitle": "暂无随手记",
+  "inboxEmptySubtitle": "上方输入灵感即可写入 {path}，或从其他应用分享图文到这里",
+  "@inboxEmptySubtitle": {
+    "placeholders": {
+      "path": {"type": "String"}
+    }
+  },
+  "inboxCopyTooltip": "复制内容",
+  "inboxCopied": "已复制随手记内容",
+  "inboxRemoveTooltip": "移除条目",
+  "inboxTodosEmptyTitle": "没有待处理的笔记待办",
+  "inboxTodosEmptySubtitle": "在随手记、日记或笔记中使用 - [ ] 即可在这里汇总并原地勾选",
+  "inboxGroupToday": "今日日记",
+  "inboxGroupCore": "核心目录",
+  "inboxGroupNote": "笔记",
+
+  "settingsTitle": "外观与笔记库设置",
+  "settingsSubtitle": "与桌面端共享同一套 SSOT 主题与多库存储配置",
+  "settingsThemeSection": "主题外观",
+  "settingsThemeActive": "使用中",
+  "settingsVaultsSection": "笔记库管理 ({count} 个)",
+  "@settingsVaultsSection": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "settingsVaultBadge": "{badge} · {count} 篇",
+  "@settingsVaultBadge": {
+    "placeholders": {
+      "badge": {"type": "String"},
+      "count": {"type": "int"}
+    }
+  },
+  "settingsVaultNotOpen": "未打开",
+  "settingsSwitchManage": "切换 / 管理",
+  "settingsCopyPath": "复制路径",
+  "settingsPathCopied": "笔记库路径已复制到剪贴板",
+  "settingsImportSection": "跨端配置导入",
+  "settingsImportBadge": "免手动输入",
+  "settingsImportDesc": "扫描 PC 端设置弹窗中「手机扫码同步」展示的二维码，自动建立同步笔记库并导入 S3 / WebDAV、Memos 与 AI 配置。",
+  "settingsScanImport": "扫码导入",
+  "settingsPasteCode": "粘贴代码",
+  "settingsImportSummaryNone": "已导入配置",
+  "settingsImportSummary": "当前已配置: {items}",
+  "@settingsImportSummary": {
+    "placeholders": {
+      "items": {"type": "String"}
+    }
+  },
+  "settingsSummaryAi": "AI ({count} 服务商)",
+  "@settingsSummaryAi": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "settingsSummaryMemos": "Memos (已绑定)",
+  "settingsAiSection": "AI 助手",
+  "settingsAiDefault": "默认服务: {name}",
+  "@settingsAiDefault": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "settingsAiUnconfigured": "未配置 AI 服务商",
+  "settingsAiModel": "模型: {model}",
+  "@settingsAiModel": {
+    "placeholders": {
+      "model": {"type": "String"}
+    }
+  },
+  "settingsAiAddHint": "点击右侧以添加 OpenAI 或 Anthropic 服务",
+  "settingsSyncSection": "当前库云端同步",
+  "settingsSyncS3Bucket": "S3 存储桶: {bucket}",
+  "@settingsSyncS3Bucket": {
+    "placeholders": {
+      "bucket": {"type": "String"}
+    }
+  },
+  "settingsSyncLocal": "当前为纯本地笔记库",
+  "settingsSyncPrefix": "前缀: {prefix}",
+  "@settingsSyncPrefix": {
+    "placeholders": {
+      "prefix": {"type": "String"}
+    }
+  },
+  "settingsSyncBucketRoot": "(桶根目录)",
+  "settingsSyncDavRoot": "远端目录: {root}",
+  "@settingsSyncDavRoot": {
+    "placeholders": {
+      "root": {"type": "String"}
+    }
+  },
+  "settingsSyncAddHint": "可随时绑定 S3 或 WebDAV 实现跨端漫游",
+  "settingsMemosSection": "Memos 速记",
+  "settingsMemosEndpoint": "端点: {endpoint}",
+  "@settingsMemosEndpoint": {
+    "placeholders": {
+      "endpoint": {"type": "String"}
+    }
+  },
+  "settingsMemosUnconfigured": "未配置 Memos 服务",
+  "settingsMemosSavedHint": "Token 已保存（移动端仅支持配置与测试连接，发布/同步请在桌面端使用）",
+  "settingsMemosAddHint": "移动端仅支持配置与测试连接，发布/同步请在桌面端使用",
+  "settingsAboutSection": "关于应用",
+  "settingsUpdateSection": "版本与更新",
+  "settingsVersionFoss": "当前版本: v{version} (FOSS)",
+  "@settingsVersionFoss": {
+    "placeholders": {
+      "version": {"type": "String"}
+    }
+  },
+  "settingsVersion": "当前版本: v{version}",
+  "@settingsVersion": {
+    "placeholders": {
+      "version": {"type": "String"}
+    }
+  },
+  "settingsOpenReleases": "开源发布页",
+  "settingsCheckingUpdate": "检查中...",
+  "settingsCheckUpdate": "检查更新",
+  "settingsReleaseLinkCopied": "已复制发布页链接至剪贴板，请在浏览器中打开",
+  "settingsAlreadyLatest": "当前已是最新版本 v{version}",
+  "@settingsAlreadyLatest": {
+    "placeholders": {
+      "version": {"type": "String"}
+    }
+  },
+  "settingsCheckUpdateFailed": "检查更新失败: {error}",
+  "@settingsCheckUpdateFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "settingsOpenInBrowser": "前往网页查看",
+
+  "vaultSwitcherTitle": "笔记库切换与管理",
+  "vaultSwitcherSubtitle": "支持纯本地目录、外部 Obsidian 文件夹与多 S3 前缀隔离",
+  "vaultSwitcherEmptyTitle": "尚未添加笔记库",
+  "vaultSwitcherEmptySubtitle": "请使用下方入口新建、打开或扫码导入",
+  "vaultSwitcherAddHeader": "添加笔记库",
+  "vaultSwitcherOpenFolder": "打开文件夹",
+  "vaultSwitcherNewLocal": "新建空白库",
+  "vaultSwitcherRemoveTooltip": "从列表移除",
+  "vaultSwitcherRemoveTitle": "移除笔记库",
+  "vaultSwitcherRemoveContent": "确认从列表移除笔记库「{name}」？手机硬盘中的原有文件夹与 Markdown 文件不会被删除。",
+  "@vaultSwitcherRemoveContent": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "vaultSwitcherRemoveAction": "仅从列表移除",
+
+  "vaultActionDefaultName": "我的笔记",
+  "vaultActionCreateTitle": "新建纯本地笔记库",
+  "vaultActionCreateLabel": "笔记库名称",
+  "vaultActionCreateHint": "例如：个人知识库、工作随记...",
+  "vaultActionCreateDesc": "将创建空白纯本地目录，不写入任何示例笔记，后续随时可在设置中绑定 S3 / WebDAV 同步。",
+  "vaultActionCreated": "已创建纯本地笔记库「{name}」",
+  "@vaultActionCreated": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "vaultActionPermTitle": "需要文件访问权限",
+  "vaultActionPermContent": "打开手机本地的 Obsidian 文件夹需要授予「所有文件访问」权限，授权后才能直接读写目录中的 Markdown 与附件。",
+  "vaultActionPermGrant": "前往授权",
+  "vaultActionPermDenied": "未获得存储访问权限，无法打开外部文件夹",
+  "vaultActionOpened": "已打开目录「{name}」，共索引 {count} 篇笔记",
+  "@vaultActionOpened": {
+    "placeholders": {
+      "name": {"type": "String"},
+      "count": {"type": "int"}
+    }
+  },
+  "vaultActionManualPathTitle": "指定笔记库文件夹路径",
+  "vaultActionManualPathLabel": "文件夹绝对路径",
+  "vaultActionManualPathHint": "例如: /storage/emulated/0/Documents/Obsidian",
+  "vaultActionManualPathOpen": "打开目录",
+  "vaultActionInvalidConfig": "未识别到有效的霁月配置代码",
+  "vaultActionParseFailed": "配置代码解析失败: {error}",
+  "@vaultActionParseFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "vaultActionImportTitle": "确认导入 PC 端配置",
+  "vaultActionImportSubtitleSync": "包含存储同步配置，可一键建库并同步 PC 笔记",
+  "vaultActionImportSubtitlePlain": "包含跨端服务配置",
+  "vaultActionImportModeNew": "新建同步笔记库",
+  "vaultActionImportModeCurrent": "应用到当前库",
+  "vaultActionImportNameLabel": "新建笔记库名称",
+  "vaultActionImportNameHint": "默认与 PC 端笔记库同名",
+  "vaultActionImportS3Header": "S3 云端存储配置",
+  "vaultActionImportBucket": "存储桶: {bucket}",
+  "@vaultActionImportBucket": {
+    "placeholders": {
+      "bucket": {"type": "String"}
+    }
+  },
+  "vaultActionImportEndpoint": "端点: {endpoint}",
+  "@vaultActionImportEndpoint": {
+    "placeholders": {
+      "endpoint": {"type": "String"}
+    }
+  },
+  "vaultActionImportPrefix": "路径前缀: {prefix}",
+  "@vaultActionImportPrefix": {
+    "placeholders": {
+      "prefix": {"type": "String"}
+    }
+  },
+  "vaultActionImportDavHeader": "WebDAV 同步配置",
+  "vaultActionImportDavRoot": "远端路径: {root}",
+  "@vaultActionImportDavRoot": {
+    "placeholders": {
+      "root": {"type": "String"}
+    }
+  },
+  "vaultActionImportPullTitle": "导入后立即从云端同步",
+  "vaultActionImportPullSubtitle": "自动拉取 PC 端笔记目录与 Markdown 文件",
+  "vaultActionImportAiHeader": "AI 助手配置 ({count} 个服务商)",
+  "@vaultActionImportAiHeader": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "vaultActionImportMemosHeader": "Memos 备忘录配置",
+  "vaultActionImportMemosEndpoint": "服务端点: {endpoint}",
+  "@vaultActionImportMemosEndpoint": {
+    "placeholders": {
+      "endpoint": {"type": "String"}
+    }
+  },
+  "vaultActionImportMemosToken": "访问密钥: 已包含凭据",
+  "vaultActionImporting": "正在应用...",
+  "vaultActionImportConfirm": "确认导入",
+  "vaultActionImportDone": "PC 端配置已导入并生效",
+  "vaultActionImportSyncFailed": "库已配置，但首次拉取未成功：{message}",
+  "@vaultActionImportSyncFailed": {
+    "placeholders": {
+      "message": {"type": "String"}
+    }
+  },
+
+  "shareSavedFiles": "已将 {count} 个分享文件存入随手记与附件目录",
+  "@shareSavedFiles": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "shareImportFilesFailed": "导入分享文件失败",
+  "shareTargetTodo": "笔记待办",
+  "shareSavedTo": "已将分享内容存入{target}",
+  "@shareSavedTo": {
+    "placeholders": {
+      "target": {"type": "String"}
+    }
+  },
+  "shareTitleFiles": "导入分享的文件到随手记",
+  "shareTitleText": "收集分享内容到霁月",
+  "shareSubtitleFiles": "共 {count} 个文件，将保存至笔记库附件目录并写入随手记",
+  "@shareSubtitleFiles": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "shareSubtitleText": "可编辑内容后存入随手记、笔记待办或今日日记",
+  "shareLabelFilesNote": "附带说明（可选）",
+  "shareLabelText": "内容",
+  "shareHintFilesNote": "为导入的附件添加一条随手记说明...",
+  "shareHintText": "分享文本内容...",
+  "shareSubmitFiles": "导入并记录",
+  "shareSubmitText": "存入笔记库",
+
+  "s3Title": "笔记库同步设置",
+  "s3Subtitle": "当前库：{name}（多库按前缀独立隔离）",
+  "@s3Subtitle": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "s3TabS3": "S3 对象存储",
+  "s3EndpointLabel": "S3 服务端点 (Endpoint URL)",
+  "s3EndpointHint": "例如: https://s3.init.cool 或 R2 端点",
+  "s3BucketLabel": "存储桶 (Bucket)",
+  "s3BucketHint": "例如: jiyue",
+  "s3RegionLabel": "区域 (Region)",
+  "s3AccessKeyLabel": "Access Key ID",
+  "s3AccessKeyHint": "输入 S3 访问密钥 ID",
+  "s3SecretKeyLabel": "Secret Access Key",
+  "s3SecretKeyHint": "输入 S3 私有访问密钥",
+  "s3PrefixLabel": "路径前缀 (Root Prefix, 用于多库隔离)",
+  "s3PrefixHint": "例如: jiyue/MyObsidian/ (需与 PC 端一致)",
+  "s3PathStyleTitle": "路径寻址模式 (Path-Style)",
+  "s3PathStyleSubtitle": "适用于 MinIO、RustFS 与私有 S3 服务",
+  "s3DavEndpointLabel": "WebDAV 服务端点 (Endpoint URL)",
+  "s3DavEndpointHint": "例如: https://dav.jianguoyun.com/dav/",
+  "s3DavUserLabel": "用户名",
+  "s3DavUserHint": "输入 WebDAV 登录账号",
+  "s3DavPassLabel": "应用密码 / Token",
+  "s3DavPassHint": "输入 WebDAV 授权密码",
+  "s3DavRootLabel": "远端目录路径 (Root)",
+  "s3DavRootHint": "例如: jiyue/MyObsidian/",
+  "s3NeedFields": "请先填写 S3 端点 URL 与存储桶名称",
+  "s3NeedDavEndpoint": "请先填写 WebDAV 服务端点 URL",
+  "s3TestingMsg": "正在通过 Rust 引擎校验可达性、列举与写入权限...",
+  "s3TestOk": "连接校验通过（可读可写）",
+  "s3TestFailed": "连接校验失败",
+  "s3SaveMissing": "S3 存储桶端点与名称不可为空",
+  "s3SaveDone": "已为当前笔记库保存 S3 同步配置",
+  "s3DavSaveMissing": "WebDAV 服务端点不可为空",
+  "s3DavSaveDone": "已为当前笔记库保存 WebDAV 同步配置",
+  "s3UnbindDone": "已解绑远端同步，笔记库已转为纯本地模式",
+  "s3TestingBtn": "校验中...",
+  "s3TestBtn": "测试连通性",
+  "s3UnbindBtn": "解除云端同步绑定（保留本地笔记）",
+
+  "memosTitle": "Memos 备忘录服务配置",
+  "memosSubtitle": "绑定私有部署或云端 Memos 实例",
+  "memosEndpointLabel": "Memos 服务端点 (Endpoint URL)",
+  "memosEndpointHint": "例如: https://memo.init.cool",
+  "memosTokenLabel": "Access Token (个人访问令牌)",
+  "memosTokenHint": "例如: memos_pat_xxx",
+  "memosNeedEndpoint": "请先填写 Memos 服务地址",
+  "memosConnecting": "正在连接 Memos 服务...",
+  "memosTestOk": "Memos 服务响应正常 ({ms}ms, HTTP {status})",
+  "@memosTestOk": {
+    "placeholders": {
+      "ms": {"type": "int"},
+      "status": {"type": "int"}
+    }
+  },
+  "memosTestFailed": "连接 Memos 失败: {error}",
+  "@memosTestFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "memosSaveMissing": "服务地址不可为空",
+  "memosSaveDone": "Memos 备忘录配置已保存",
+
+  "aiTitle": "AI 助手与服务商管理",
+  "aiSubtitle": "配置 OpenAI 兼容或 Anthropic 模型服务并测试连通性",
+  "aiEnableTitle": "开启 AI 智能润色与提炼",
+  "aiEnableSubtitle": "在阅读器与编辑器中提供多风格润色及摘要提炼",
+  "aiConfiguredHeader": "已配置服务商 ({count})",
+  "@aiConfiguredHeader": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "aiAddProvider": "新增服务商",
+  "aiEmptyTitle": "尚未配置 AI 服务商",
+  "aiEmptySubtitle": "点击右上角「新增服务商」或通过扫描 PC 端二维码一键导入",
+  "aiCurrentDefault": "当前默认",
+  "aiEditTooltip": "编辑服务商",
+  "aiDeleteTooltip": "删除服务商",
+  "aiKeySet": "密钥状态: 已配置",
+  "aiKeyUnset": "密钥状态: 未配置 API Key",
+  "aiSetDefault": "设为默认模型",
+  "aiDefaultModel": "默认对话模型",
+  "aiSaveApply": "保存并应用 AI 设置",
+  "aiSaved": "AI 配置已成功保存",
+  "aiProbing": "正在探测 {name} 连接...",
+  "@aiProbing": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "aiProbeOk": "连接成功 ({ms}ms) · 模型 {model} 响应正常",
+  "@aiProbeOk": {
+    "placeholders": {
+      "ms": {"type": "int"},
+      "model": {"type": "String"}
+    }
+  },
+  "aiProbeFailed": "连接测试失败: {error}",
+  "@aiProbeFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "aiDialogAddTitle": "添加 AI 服务商",
+  "aiDialogEditTitle": "编辑服务商「{name}」",
+  "@aiDialogEditTitle": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "aiFieldNameLabel": "服务商名称",
+  "aiFieldNameHint": "例如: Init AI / DeepSeek / 本地 Ollama",
+  "aiFieldProtocolLabel": "接口协议",
+  "aiProtocolOpenAi": "OpenAI 兼容",
+  "aiProtocolAnthropic": "Anthropic (Claude)",
+  "aiFieldBaseUrlLabel": "接口端点 (Base URL)",
+  "aiFieldBaseUrlHint": "例如: https://api.ai.init.cool",
+  "aiFieldModelHint": "例如: deepseek-flash-eco / deepseek-chat",
+  "aiFieldApiKeyLabel": "API 密钥 (API Key)",
+  "aiFieldApiKeyHint": "输入该服务商的 API Key",
+  "aiTestModelHeader": "指定测试模型与连通性",
+  "aiTestModelHint": "测试用指定模型 (留空默认使用上方对话模型)",
+  "aiProbingBtn": "探测中...",
+  "aiNeedBaseUrl": "请先填写接口端点",
+  "aiDialogTesting": "正在测试连接中...",
+  "aiDialogTestOk": "连接成功 ({ms}ms) · 模型 {model}",
+  "@aiDialogTestOk": {
+    "placeholders": {
+      "ms": {"type": "int"},
+      "model": {"type": "String"}
+    }
+  },
+  "aiDialogTestFailed": "失败: {error}",
+  "@aiDialogTestFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "aiSaveProvider": "保存服务商",
+  "aiSaveProviderMissing": "请填写完整的服务商名称、端点及默认模型",
+
+  "polishStyleSmart": "智能润色",
+  "polishStyleProfessional": "学术专业",
+  "polishStyleCasual": "生动通俗",
+  "polishStyleSummarize": "提炼摘要",
+  "polishTitle": "AI 智能润色",
+  "polishEmptyInput": "请先提供需要润色或总结的文本",
+  "polishCopied": "已复制润色内容到剪贴板",
+  "polishNoProviderTitle": "未检测到已配置的 AI 服务商",
+  "polishNoProviderSubtitle": "请在设置中配置服务商，或使用「扫码导入」同步 PC 端配置",
+  "polishInsertBelow": "插入下方",
+  "polishReplace": "替换原内容",
+  "polishGenerating": "正在使用 {style} 模式生成，请稍候...",
+  "@polishGenerating": {
+    "placeholders": {
+      "style": {"type": "String"}
+    }
+  },
+  "polishReshaping": "正在以「{style}」风格重塑文本...",
+  "@polishReshaping": {
+    "placeholders": {
+      "style": {"type": "String"}
+    }
+  },
+  "polishFailedTitle": "润色请求失败",
+  "polishIdleHint": "选择上方风格后开始润色",
+
+  "qrNoCamera": "未检测到可用摄像头，可改用相册图片或粘贴代码导入",
+  "qrCameraInitFailed": "摄像头初始化失败：{error}",
+  "@qrCameraInitFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "qrPreviewFailed": "无法开启相机预览：{error}",
+  "@qrPreviewFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "qrNotFoundInImage": "未能在所选图片中识别到有效二维码",
+  "qrReadImageFailed": "读取二维码图片失败：{error}",
+  "@qrReadImageFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "qrTitle": "扫描电脑配置二维码",
+  "qrTorchTooltip": "补光灯",
+  "qrSwitchCameraTooltip": "切换摄像头",
+  "qrUnavailableTitle": "相机不可用",
+  "qrUnavailableSubtitle": "请通过下方从相册选图或剪贴板导入",
+  "qrGuide": "将取景框对准 PC 端「设置 -> 手机扫码同步」二维码",
+  "qrScanningImage": "识别中...",
+  "qrPickGallery": "相册二维码",
+  "qrPasteConfig": "粘贴配置代码",
+
+  "updateCopyNotice": "未能直接打开浏览器，已将下载链接复制到剪贴板。",
+  "updateReleaseLinkCopied": "已复制 GitHub 发布页链接至剪贴板",
+  "updateUpToDateTitle": "当前已是最新版本",
+  "updateUpToDateSubtitle": "暂无可用更新，您已享受最新特性与安全优化。",
+  "updateNewVersionTitle": "发现新版本",
+  "updateCurrentVersion": "当前版本: v{version}",
+  "@updateCurrentVersion": {
+    "placeholders": {
+      "version": {"type": "String"}
+    }
+  },
+  "updatePackageSize": "安装包: {size}",
+  "@updatePackageSize": {
+    "placeholders": {
+      "size": {"type": "String"}
+    }
+  },
+  "updateDownloading": "下载中",
+  "updateDownloadingProgress": "正在下载安装包 ({received} / {total})",
+  "@updateDownloadingProgress": {
+    "placeholders": {
+      "received": {"type": "String"},
+      "total": {"type": "String"}
+    }
+  },
+  "updateDownloadingBytes": "正在下载安装包 ({received})",
+  "@updateDownloadingBytes": {
+    "placeholders": {
+      "received": {"type": "String"}
+    }
+  },
+  "updateWaitingPermission": "安装包已下载完成。请在系统设置中开启“允许安装来自此来源的应用”，返回后点击“继续安装”。",
+  "updateReadyToInstall": "已拉起系统安装界面；若未自动弹出，可点击下方“重新安装”。",
+  "updateNotesHeader": "更新日志",
+  "updateNotesEmpty": "本次更新包含了性能改进与功能优化。",
+  "updateCancelDownload": "取消下载",
+  "updatePermissionSettings": "权限设置",
+  "updateContinueInstall": "继续安装",
+  "updateReinstall": "重新安装",
+  "updateBrowser": "浏览器",
+  "updateRetryDownload": "重试下载",
+  "updateOpenReleasePage": "打开发布页",
+  "updateCopyReleaseUrlTooltip": "复制发布页链接",
+  "updateViewInBrowserTooltip": "在浏览器中查看",
+  "updateNowWithSize": "立即更新 ({size})",
+  "@updateNowWithSize": {
+    "placeholders": {
+      "size": {"type": "String"}
+    }
+  },
+  "updateNow": "立即下载更新",
+  "updateGoToReleases": "前往发布页",
+  "s3E2eeLabel": "端到端加密口令（可选）",
+  "s3E2eeHint": "留空则明文同步；已配置请勿清空，以免上传未加密内容",
+  "syncOkSummary": "同步完成：上传 {uploaded} 篇，下载 {downloaded} 篇，冲突 {conflicts} 处",
+  "@syncOkSummary": {
+    "placeholders": {
+      "uploaded": {"type": "int"},
+      "downloaded": {"type": "int"},
+      "conflicts": {"type": "int"}
+    }
+  },
+  "syncOkTargetReset": "检测到同步目标变更，已重置本地同步基线 · 上传 {uploaded} 篇，下载 {downloaded} 篇，冲突 {conflicts} 处",
+  "@syncOkTargetReset": {
+    "placeholders": {
+      "uploaded": {"type": "int"},
+      "downloaded": {"type": "int"},
+      "conflicts": {"type": "int"}
+    }
+  },
+  "editorUnsavedTitle": "放弃未保存的修改？",
+  "editorUnsavedBody": "返回将会丢弃本次编辑内容。",
+  "editorDiscard": "放弃修改",
+  "editorKeepEditing": "继续编辑",
+  "editorSaveAndExit": "保存并退出",
+  "editorDraftFoundTitle": "发现未保存的草稿",
+  "editorDraftFoundBody": "上次离开应用时有尚未保存的编辑内容，是否恢复？",
+  "editorDraftRestore": "恢复草稿",
+  "editorDraftDiscard": "丢弃草稿",
+  "editorExternalConflictTitle": "检测到外部修改",
+  "editorExternalConflictBody": "此笔记在你编辑期间已被外部程序或同步修改。覆盖会丢失外部内容。",
+  "editorOverwrite": "保留我的并覆盖",
+  "editorReloadDisk": "重载磁盘版本",
+  "noteReadOnlyNonUtf8": "此文件不是 UTF-8 编码，已按只读模式打开以防损坏原字节。",
+  "readerImageMissing": "找不到图片：{path}",
+  "@readerImageMissing": {
+    "placeholders": {
+      "path": {"type": "String"}
+    }
+  },
+  "vaultCreateFailed": "无法创建笔记（可能已存在同名笔记）"
+}

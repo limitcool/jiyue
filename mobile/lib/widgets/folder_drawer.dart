@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/app_localizations.dart';
 import '../models/note.dart';
 import '../models/note_folder.dart';
 import '../theme/jiyue_theme.dart';
@@ -77,6 +78,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.colors;
     final screenW = MediaQuery.sizeOf(context).width;
     final drawerW = (screenW * 0.82).clamp(260.0, 320.0);
@@ -124,7 +126,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
                             ),
                           ),
                           Text(
-                            '共 ${widget.notes.length} 篇笔记',
+                            l10n.drawerNoteCount(widget.notes.length),
                             style: TextStyle(
                               fontSize: JiyueTokens.fontXs,
                               color: colors.textMuted,
@@ -138,7 +140,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
                       icon: 'x',
                       size: 32,
                       iconSize: 16,
-                      tooltip: '关闭侧边栏',
+                      tooltip: l10n.drawerCloseTooltip,
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
@@ -156,7 +158,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
                   children: [
                     _quickItem(
                       icon: 'file-text',
-                      label: '全部笔记',
+                      label: l10n.drawerAllNotes,
                       count: widget.notes.length,
                       selected: allSelected,
                       onTap: () {
@@ -167,7 +169,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
                     if (widget.bookmarkCount > 0)
                       _quickItem(
                         icon: 'bookmark-filled',
-                        label: '已收藏',
+                        label: l10n.commonBookmarked,
                         count: widget.bookmarkCount,
                         selected: widget.isBookmarkedFilter,
                         onTap: () {
@@ -178,7 +180,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
                       child: Text(
-                        '目录结构',
+                        l10n.drawerDirectory,
                         style: TextStyle(
                           fontSize: JiyueTokens.fontXs,
                           fontWeight: FontWeight.w600,
@@ -193,7 +195,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
                           vertical: 16,
                         ),
                         child: Text(
-                          '暂无笔记',
+                          l10n.drawerEmpty,
                           style: TextStyle(
                             fontSize: JiyueTokens.fontSm,
                             color: colors.textMuted,
@@ -215,7 +217,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
                     Expanded(
                       child: JiyueButton(
                         colors: colors,
-                        label: '切换库',
+                        label: l10n.drawerSwitchVault,
                         icon: 'selector',
                         kind: JiyueButtonKind.secondary,
                         size: JiyueControlSize.sm,
@@ -229,7 +231,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
                     Expanded(
                       child: JiyueButton(
                         colors: colors,
-                        label: '新建笔记',
+                        label: l10n.vaultNewNote,
                         icon: 'plus',
                         kind: JiyueButtonKind.primary,
                         size: JiyueControlSize.sm,

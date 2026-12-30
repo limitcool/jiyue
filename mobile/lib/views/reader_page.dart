@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
 import '../models/note.dart';
 import '../services/platform_bridge.dart';
 import '../theme/jiyue_theme.dart';
@@ -41,7 +42,7 @@ class ReaderPage extends StatefulWidget {
   State<ReaderPage> createState() => _ReaderPageState();
 }
 
-class _ReaderPageState extends State<ReaderPage> {
+class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
 
   late String _currentPath;
@@ -52,17 +53,27 @@ class _ReaderPageState extends State<ReaderPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentPath = widget.notePath;
     _loadNote();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadNote();
+    }
+  }
+
   Future<void> _loadNote() async {
+    widget.vaultService.reloadFromDisk();
     final note = await widget.vaultService.getNote(_currentPath);
     if (mounted) {
       setState(() {
@@ -72,6 +83,163 @@ class _ReaderPageState extends State<ReaderPage> {
         _loading = false;
       });
     }
+  }
+
+  /// Converts Obsidian-style image embeds `![[path|alt]]` outside fenced/inline code
+  /// into standard Markdown image syntax with a `jiyue-embed:` scheme so `imageBuilder`
+  /// can resolve vault-relative paths cleanly.
+  String _preprocessMarkdownEmbeds(String raw) {
+    final lines = raw.split('\n');
+    final out = StringBuffer();
+    var inFence = false;
+    final embedRe = RegExp(r'!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]');
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final trimmed = line.trimLeft();
+      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+        inFence = !inFence;
+        out.write(line);
+      } else if (inFence) {
+        out.write(line);
+      } else {
+        // Leave inline code spans untouched by splitting on backticks.
+        final parts = line.split('`');
+        for (var p = 0; p < parts.length; p++) {
+          if (p.isEven) {
+            out.write(parts[p].replaceAllMapped(embedRe, (m) {
+              final target = (m.group(1) ?? '').trim();
+              final alt = (m.group(2) ?? target).trim();
+              final encoded = Uri.encodeComponent(target);
+              return '![$alt](jiyue-embed:$encoded)';
+            }));
+          } else {
+            out.write('`${parts[p]}`');
+          }
+        }
+      }
+      if (i + 1 < lines.length) out.write('\n');
+    }
+    return out.toString();
+  }
+
+  File? _resolveLocalImageFile(String rawRef) {
+    final vaultPath = widget.vaultService.vaultPath;
+    if (vaultPath.isEmpty) return null;
+    final clean = rawRef.replaceAll('\\', '/').trim();
+    if (clean.isEmpty) return null;
+
+    final sep = Platform.pathSeparator;
+    final noteRel = (_note?.path ?? _currentPath).replaceAll('\\', '/');
+    final slash = noteRel.lastIndexOf('/');
+    final noteDir = slash > 0 ? noteRel.substring(0, slash) : '';
+
+    final candidates = <String>[
+      if (noteDir.isNotEmpty) '$noteDir/$clean',
+      clean,
+      'attachments/$clean',
+      '附件/$clean',
+    ];
+    for (final rel in candidates) {
+      final norm = rel.split('/').where((s) => s.isNotEmpty && s != '.').join(sep);
+      if (norm.contains('..')) continue;
+      final file = File('$vaultPath$sep$norm');
+      if (file.existsSync()) return file;
+    }
+    // Fall back to matching basename anywhere inside the vault.
+    final baseName = clean.split('/').last.toLowerCase();
+    try {
+      final dir = Directory(vaultPath);
+      if (dir.existsSync()) {
+        for (final entity in dir.listSync(recursive: true, followLinks: false)) {
+          if (entity is File) {
+            final name = entity.path.split(sep).last.toLowerCase();
+            if (name == baseName) return entity;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Widget _buildImageMissing(JiyueThemeColors colors, String label) {
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.elevated,
+        borderRadius: BorderRadius.circular(JiyueTokens.radiusSm),
+        border: Border.all(color: colors.borderSubtle, width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          JiyueIcon('photo', color: colors.textMuted, size: 15),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              l10n.readerImageMissing(label),
+              style: TextStyle(
+                fontSize: JiyueTokens.fontSm,
+                color: colors.textMuted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMarkdownImage(
+    JiyueThemeColors colors,
+    Uri uri,
+    String? title,
+    String? alt,
+  ) {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'http' || scheme == 'https') {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(JiyueTokens.radiusMd),
+        child: Image.network(
+          uri.toString(),
+          errorBuilder: (_, _, _) =>
+              _buildImageMissing(colors, alt ?? uri.toString()),
+        ),
+      );
+    }
+    String rawRef;
+    if (scheme == 'jiyue-embed') {
+      rawRef = Uri.decodeComponent(uri.path);
+    } else if (scheme == 'file') {
+      final f = File.fromUri(uri);
+      if (f.existsSync()) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(JiyueTokens.radiusMd),
+          child: Image.file(
+            f,
+            errorBuilder: (_, _, _) =>
+                _buildImageMissing(colors, alt ?? f.path),
+          ),
+        );
+      }
+      return _buildImageMissing(colors, alt ?? uri.toString());
+    } else {
+      rawRef = Uri.decodeComponent(uri.toString());
+    }
+    final resolved = _resolveLocalImageFile(rawRef);
+    if (resolved != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(JiyueTokens.radiusMd),
+          child: Image.file(
+            resolved,
+            errorBuilder: (_, _, _) => _buildImageMissing(colors, rawRef),
+          ),
+        ),
+      );
+    }
+    return _buildImageMissing(colors, rawRef);
   }
 
   String _breadcrumbText() {
@@ -116,6 +284,8 @@ class _ReaderPageState extends State<ReaderPage> {
         builder: (_) => EditorPage(
           notePath: _note!.path,
           initialContent: _note!.content,
+          initialModifiedMs: _note!.modifiedMs,
+          readOnly: _note!.nonUtf8,
           themeProvider: widget.themeProvider,
           vaultService: widget.vaultService,
         ),
@@ -132,7 +302,13 @@ class _ReaderPageState extends State<ReaderPage> {
     if (!mounted) return;
     setState(() => _isBookmarked = added);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(added ? '已加入当前笔记库收藏' : '已从收藏中移除')),
+      SnackBar(
+        content: Text(
+          added
+              ? AppLocalizations.of(context).readerBookmarkAdded
+              : AppLocalizations.of(context).readerBookmarkRemoved,
+        ),
+      ),
     );
   }
 
@@ -149,7 +325,7 @@ class _ReaderPageState extends State<ReaderPage> {
         );
         if (!launched && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('无法打开外部链接')),
+            SnackBar(content: Text(AppLocalizations.of(context).readerOpenUrlFailed)),
           );
         }
       }
@@ -179,6 +355,7 @@ class _ReaderPageState extends State<ReaderPage> {
         beforePipe.split('#').first.replaceAll(RegExp(r'\.md$', caseSensitive: false), '').trim();
     if (cleanTitle.isEmpty) return;
 
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final shouldCreate = await showDialog<bool>(
       context: context,
@@ -186,9 +363,9 @@ class _ReaderPageState extends State<ReaderPage> {
         return JiyueDialog(
           colors: colors,
           icon: 'file-plus',
-          title: '双链目标尚未创建',
+          title: l10n.readerCreateLinkTitle,
           content: Text(
-            '笔记《$cleanTitle》尚未创建，是否立即创建并进入编辑？',
+            l10n.readerCreateLinkContent(cleanTitle),
             style: TextStyle(
               fontSize: JiyueTokens.fontBase,
               color: colors.textSecondary,
@@ -198,7 +375,7 @@ class _ReaderPageState extends State<ReaderPage> {
           actions: [
             JiyueButton(
               colors: colors,
-              label: '取消',
+              label: l10n.commonCancel,
               kind: JiyueButtonKind.secondary,
               size: JiyueControlSize.sm,
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -206,7 +383,7 @@ class _ReaderPageState extends State<ReaderPage> {
             const SizedBox(width: 8),
             JiyueButton(
               colors: colors,
-              label: '创建笔记',
+              label: l10n.readerCreateLinkAction,
               icon: 'plus',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,
@@ -240,6 +417,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   void _openOutlineSheet() {
     if (_note == null) return;
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final content = _note!.content;
     final totalLines = content.split('\n').length.clamp(1, 1000000);
@@ -253,14 +431,14 @@ class _ReaderPageState extends State<ReaderPage> {
         return JiyueModalSheet(
           colors: colors,
           icon: 'hierarchy-2',
-          title: '文档大纲',
-          subtitle: '共 ${headings.length} 个章节标题，点击快速定位',
+          title: l10n.readerOutlineTitle,
+          subtitle: l10n.readerOutlineSubtitle(headings.length),
           child: headings.isEmpty
               ? JiyueEmptyState(
                   colors: colors,
                   icon: 'hierarchy-2',
-                  title: '当前笔记暂无各级标题',
-                  subtitle: '在正文中使用 # 语法添加标题后即可生成大纲',
+                  title: l10n.readerOutlineEmptyTitle,
+                  subtitle: l10n.readerOutlineEmptySubtitle,
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -327,6 +505,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   void _openLinksSheet() {
     if (_note == null) return;
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final backlinks = _note!.backlinks;
     final outlinks = _note!.wikilinks;
@@ -339,20 +518,20 @@ class _ReaderPageState extends State<ReaderPage> {
         return JiyueModalSheet(
           colors: colors,
           icon: 'affiliate',
-          title: '双向链接关联',
-          subtitle: '反链 ${backlinks.length} 篇 · 出链 ${outlinks.length} 个',
+          title: l10n.readerLinksTitle,
+          subtitle: l10n.readerLinksSubtitle(backlinks.length, outlinks.length),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               JiyueSectionHeader(
                 colors: colors,
-                title: '反向链接（引用了当前笔记）',
+                title: l10n.readerBacklinksHeader,
               ),
               if (backlinks.isEmpty)
                 JiyueBanner(
                   colors: colors,
                   tone: JiyueBadgeTone.neutral,
-                  message: '暂无其他笔记引用当前文档',
+                  message: l10n.readerBacklinksEmpty,
                 )
               else
                 ...backlinks.map((item) {
@@ -416,13 +595,13 @@ class _ReaderPageState extends State<ReaderPage> {
               const SizedBox(height: 14),
               JiyueSectionHeader(
                 colors: colors,
-                title: '正向出链（当前笔记指向）',
+                title: l10n.readerOutlinksHeader,
               ),
               if (outlinks.isEmpty)
                 JiyueBanner(
                   colors: colors,
                   tone: JiyueBadgeTone.neutral,
-                  message: '当前笔记未包含 [[双链]] 引用',
+                  message: l10n.readerOutlinksEmpty,
                 )
               else
                 Wrap(
@@ -448,8 +627,8 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  String _formatModifiedTime(int ms) {
-    if (ms <= 0) return '未知';
+  String _formatModifiedTime(AppLocalizations l10n, int ms) {
+    if (ms <= 0) return l10n.commonUnknown;
     final dt = DateTime.fromMillisecondsSinceEpoch(ms);
     String two(int n) => n.toString().padLeft(2, '0');
     return '${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
@@ -457,6 +636,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   Future<void> _openMoreActionsSheet() async {
     if (_note == null) return;
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final note = _note!;
     final content = note.content;
@@ -473,14 +653,14 @@ class _ReaderPageState extends State<ReaderPage> {
         return JiyueModalSheet(
           colors: colors,
           icon: 'dots',
-          title: '笔记详情与操作',
+          title: l10n.readerMoreTitle,
           subtitle: note.path,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               JiyueSectionHeader(
                 colors: colors,
-                title: '字数统计与元信息',
+                title: l10n.readerStatsHeader,
                 padding: const EdgeInsets.only(bottom: 6),
               ),
               JiyueSectionCard(
@@ -488,23 +668,34 @@ class _ReaderPageState extends State<ReaderPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _statRow(colors, '总字符 / 有效字符', '$totalChars / $nonSpaceChars 字'),
-                    const SizedBox(height: 6),
-                    _statRow(colors, '总行数 / 预计阅读', '$lineCount 行 · 约 $readMinutes 分钟'),
-                    const SizedBox(height: 6),
                     _statRow(
                       colors,
-                      '双向链接',
-                      '出链 ${note.wikilinks.length} 个 · 反链 ${note.backlinks.length} 篇',
+                      l10n.readerStatCharsLabel,
+                      l10n.readerStatCharsValue(totalChars, nonSpaceChars),
                     ),
                     const SizedBox(height: 6),
                     _statRow(
                       colors,
-                      '修改时间',
-                      _formatModifiedTime(note.modifiedMs),
+                      l10n.readerStatLinesLabel,
+                      l10n.readerStatLinesValue(lineCount, readMinutes),
                     ),
                     const SizedBox(height: 6),
-                    _statRow(colors, '库内路径', note.path),
+                    _statRow(
+                      colors,
+                      l10n.readerStatLinksLabel,
+                      l10n.readerStatLinksValue(
+                        note.wikilinks.length,
+                        note.backlinks.length,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _statRow(
+                      colors,
+                      l10n.readerStatModifiedLabel,
+                      _formatModifiedTime(l10n, note.modifiedMs),
+                    ),
+                    const SizedBox(height: 6),
+                    _statRow(colors, l10n.readerStatPathLabel, note.path),
                   ],
                 ),
               ),
@@ -512,7 +703,7 @@ class _ReaderPageState extends State<ReaderPage> {
               const SizedBox(height: 14),
               JiyueSectionHeader(
                 colors: colors,
-                title: '文档操作',
+                title: l10n.readerDocActionsHeader,
                 padding: const EdgeInsets.only(bottom: 8),
               ),
               Row(
@@ -520,7 +711,7 @@ class _ReaderPageState extends State<ReaderPage> {
                   Expanded(
                     child: JiyueButton(
                       colors: colors,
-                      label: '复制全文',
+                      label: l10n.readerCopyAll,
                       icon: 'copy',
                       kind: JiyueButtonKind.secondary,
                       size: JiyueControlSize.md,
@@ -529,7 +720,7 @@ class _ReaderPageState extends State<ReaderPage> {
                         Clipboard.setData(ClipboardData(text: content));
                         Navigator.of(ctx).pop();
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('已复制 Markdown 全文到剪贴板')),
+                          SnackBar(content: Text(l10n.readerCopyAllDone)),
                         );
                       },
                     ),
@@ -538,7 +729,7 @@ class _ReaderPageState extends State<ReaderPage> {
                   Expanded(
                     child: JiyueButton(
                       colors: colors,
-                      label: '导出分享',
+                      label: l10n.readerExportShare,
                       icon: 'download',
                       kind: JiyueButtonKind.secondary,
                       size: JiyueControlSize.md,
@@ -555,9 +746,7 @@ class _ReaderPageState extends State<ReaderPage> {
                         if (!shared && mounted) {
                           Clipboard.setData(ClipboardData(text: fullPath));
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('当前环境不支持系统分享，已复制文件路径'),
-                            ),
+                            SnackBar(content: Text(l10n.readerShareFallback)),
                           );
                         }
                       },
@@ -571,7 +760,7 @@ class _ReaderPageState extends State<ReaderPage> {
                   Expanded(
                     child: JiyueButton(
                       colors: colors,
-                      label: '重命名',
+                      label: l10n.commonRename,
                       icon: 'pencil',
                       kind: JiyueButtonKind.secondary,
                       size: JiyueControlSize.md,
@@ -586,7 +775,7 @@ class _ReaderPageState extends State<ReaderPage> {
                   Expanded(
                     child: JiyueButton(
                       colors: colors,
-                      label: '删除笔记',
+                      label: l10n.readerDeleteNote,
                       icon: 'trash',
                       kind: JiyueButtonKind.danger,
                       size: JiyueControlSize.md,
@@ -636,6 +825,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   Future<void> _renameCurrentNote() async {
     if (_note == null) return;
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final ctrl = TextEditingController(text: _note!.title);
 
@@ -645,19 +835,19 @@ class _ReaderPageState extends State<ReaderPage> {
         return JiyueDialog(
           colors: colors,
           icon: 'pencil',
-          title: '重命名笔记',
+          title: l10n.readerRenameTitle,
           content: JiyueTextField(
             colors: colors,
             controller: ctrl,
             autofocus: true,
-            label: '新笔记标题',
-            hintText: '输入新的标题...',
+            label: l10n.readerRenameLabel,
+            hintText: l10n.readerRenameHint,
             onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
           ),
           actions: [
             JiyueButton(
               colors: colors,
-              label: '取消',
+              label: l10n.commonCancel,
               kind: JiyueButtonKind.secondary,
               size: JiyueControlSize.sm,
               onPressed: () => Navigator.of(ctx).pop(null),
@@ -665,7 +855,7 @@ class _ReaderPageState extends State<ReaderPage> {
             const SizedBox(width: 8),
             JiyueButton(
               colors: colors,
-              label: '保存',
+              label: l10n.commonSave,
               icon: 'check',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,
@@ -690,18 +880,19 @@ class _ReaderPageState extends State<ReaderPage> {
       await _loadNote();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已重命名为《$newTitle》')),
+          SnackBar(content: Text(l10n.readerRenameDone(newTitle))),
         );
       }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('重命名失败：可能存在同名文件或标题包含非法字符')),
+        SnackBar(content: Text(l10n.readerRenameFailed)),
       );
     }
   }
 
   Future<void> _confirmDeleteCurrentNote() async {
     if (_note == null) return;
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -709,9 +900,9 @@ class _ReaderPageState extends State<ReaderPage> {
         return JiyueDialog(
           colors: colors,
           icon: 'trash',
-          title: '删除笔记',
+          title: l10n.readerDeleteNote,
           content: Text(
-            '确定永久删除《${_note!.title}》吗？该操作不可撤销。',
+            l10n.readerDeleteConfirm(_note!.title),
             style: TextStyle(
               fontSize: JiyueTokens.fontBase,
               color: colors.textSecondary,
@@ -721,7 +912,7 @@ class _ReaderPageState extends State<ReaderPage> {
           actions: [
             JiyueButton(
               colors: colors,
-              label: '取消',
+              label: l10n.commonCancel,
               kind: JiyueButtonKind.secondary,
               size: JiyueControlSize.sm,
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -729,7 +920,7 @@ class _ReaderPageState extends State<ReaderPage> {
             const SizedBox(width: 8),
             JiyueButton(
               colors: colors,
-              label: '确认删除',
+              label: l10n.readerDeleteAction,
               icon: 'trash',
               kind: JiyueButtonKind.danger,
               size: JiyueControlSize.sm,
@@ -747,7 +938,7 @@ class _ReaderPageState extends State<ReaderPage> {
           Navigator.of(context).pop(true);
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('删除失败，请检查写入权限')),
+            SnackBar(content: Text(l10n.readerDeleteFailed)),
           );
         }
       }
@@ -755,9 +946,10 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   void _openAiPolish() {
+    final l10n = AppLocalizations.of(context);
     if (_note == null || _note!.content.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('笔记内容为空，无法处理')),
+        SnackBar(content: Text(l10n.readerAiEmpty)),
       );
       return;
     }
@@ -778,12 +970,14 @@ class _ReaderPageState extends State<ReaderPage> {
               _loadNote();
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text(isReplace ? '已更新笔记内容' : '已插入内容到末尾'),
+                  content: Text(
+                    isReplace ? l10n.readerAiReplaced : l10n.readerAiInserted,
+                  ),
                 ),
               );
             } else {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('保存更新失败')),
+                SnackBar(content: Text(l10n.readerAiSaveFailed)),
               );
             }
           }
@@ -794,6 +988,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
 
     if (_loading) {
@@ -829,8 +1024,8 @@ class _ReaderPageState extends State<ReaderPage> {
         body: JiyueEmptyState(
           colors: colors,
           icon: 'file-text',
-          title: '笔记不存在',
-          subtitle: '该笔记可能已被移动或删除（$_currentPath）',
+          title: l10n.readerNotFoundTitle,
+          subtitle: l10n.readerNotFoundSubtitle(_currentPath),
         ),
       );
     }
@@ -855,15 +1050,15 @@ class _ReaderPageState extends State<ReaderPage> {
             icon: 'chevron-left',
             size: 34,
             iconSize: 18,
-            tooltip: '返回',
+            tooltip: l10n.commonBack,
             onPressed: () => Navigator.of(context).pop(),
           ),
         ),
         title: JiyueSegmented(
           colors: colors,
-          items: const [
-            ('阅读', 'eye'),
-            ('编辑', 'pencil'),
+          items: [
+            (l10n.readerModeRead, 'eye'),
+            (l10n.readerModeEdit, 'pencil'),
           ],
           selectedIndex: 0,
           onChanged: (idx) {
@@ -876,7 +1071,7 @@ class _ReaderPageState extends State<ReaderPage> {
             icon: 'sparkles',
             size: 32,
             iconSize: 17,
-            tooltip: 'AI 智能润色 / 摘要',
+            tooltip: l10n.readerAiTooltip,
             onPressed: _openAiPolish,
           ),
           JiyueIconButton(
@@ -884,7 +1079,7 @@ class _ReaderPageState extends State<ReaderPage> {
             icon: 'palette',
             size: 32,
             iconSize: 17,
-            tooltip: '切换墨/雾主题',
+            tooltip: l10n.readerThemeTooltip,
             onPressed: () {
               final next = widget.themeProvider.themeId == JiyueThemeId.ink
                   ? JiyueThemeId.fog
@@ -899,7 +1094,7 @@ class _ReaderPageState extends State<ReaderPage> {
               icon: 'dots',
               size: 32,
               iconSize: 17,
-              tooltip: '笔记详情与更多操作',
+              tooltip: l10n.readerMoreTooltip,
               onPressed: _openMoreActionsSheet,
             ),
           ),
@@ -948,7 +1143,11 @@ class _ReaderPageState extends State<ReaderPage> {
                 JiyueIcon('clock', color: colors.textMuted, size: 12),
                 const SizedBox(width: 6),
                 Text(
-                  '${_note!.content.length} 字符 · 出链 ${_note!.wikilinks.length} · 反链 ${_note!.backlinks.length}',
+                  l10n.readerMetaLine(
+                    _note!.content.length,
+                    _note!.wikilinks.length,
+                    _note!.backlinks.length,
+                  ),
                   style: TextStyle(
                     fontSize: JiyueTokens.fontXs,
                     color: colors.textMuted,
@@ -979,15 +1178,49 @@ class _ReaderPageState extends State<ReaderPage> {
             JiyueDivider(colors: colors),
             const SizedBox(height: 14),
 
-            // Markdown 正文渲染（支持库内路径和外链点击）
+            if (_note!.nonUtf8) ...[
+              JiyueBanner(
+                colors: colors,
+                tone: JiyueBadgeTone.warn,
+                message: l10n.noteReadOnlyNonUtf8,
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            // Markdown 正文渲染（支持库内路径、外链、图片嵌入与高对比度任务复选框）
             MarkdownBody(
-              data: _note!.content,
+              data: _preprocessMarkdownEmbeds(_note!.content),
               selectable: true,
               onTapLink: (_, href, _) {
                 if (href != null && href.isNotEmpty) {
                   _openLinkedTarget(href);
                 }
               },
+              checkboxBuilder: (checked) => Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: checked ? colors.accent : Colors.transparent,
+                    borderRadius: BorderRadius.circular(JiyueTokens.radiusSm),
+                    border: Border.all(
+                      color: checked ? colors.accent : colors.textSecondary,
+                      width: 1.5,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: checked
+                      ? JiyueIcon('check', color: colors.onAccent, size: 11)
+                      : null,
+                ),
+              ),
+              sizedImageBuilder: (config) => _buildMarkdownImage(
+                colors,
+                config.uri,
+                config.title,
+                config.alt,
+              ),
               styleSheet: MarkdownStyleSheet(
                 p: TextStyle(
                   fontSize: JiyueTokens.fontMd,
@@ -1049,28 +1282,30 @@ class _ReaderPageState extends State<ReaderPage> {
                 _readingAction(
                   colors: colors,
                   icon: 'hierarchy-2',
-                  label: '大纲',
+                  label: l10n.readerActionOutline,
                   color: colors.textSecondary,
                   onTap: _openOutlineSheet,
                 ),
                 _readingAction(
                   colors: colors,
                   icon: _isBookmarked ? 'bookmark-filled' : 'bookmark',
-                  label: _isBookmarked ? '已收藏' : '收藏',
+                  label: _isBookmarked ? l10n.commonBookmarked : l10n.commonBookmark,
                   color: _isBookmarked ? colors.accent : colors.textSecondary,
                   onTap: _toggleBookmark,
                 ),
                 _readingAction(
                   colors: colors,
                   icon: 'affiliate',
-                  label: totalLinks > 0 ? '双链 ($totalLinks)' : '双链',
+                  label: totalLinks > 0
+                      ? l10n.readerActionLinksCount(totalLinks)
+                      : l10n.readerActionLinks,
                   color: colors.textSecondary,
                   onTap: _openLinksSheet,
                 ),
                 _readingAction(
                   colors: colors,
                   icon: 'pencil',
-                  label: '编辑',
+                  label: l10n.readerModeEdit,
                   color: colors.accent,
                   onTap: _openEditor,
                 ),

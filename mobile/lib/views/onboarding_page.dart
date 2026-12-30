@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/locale_provider.dart';
 import '../theme/jiyue_theme.dart';
 import '../theme/theme_provider.dart';
 import '../widgets/jiyue_controls.dart';
@@ -9,11 +11,13 @@ import '../widgets/vault_actions.dart';
 
 class OnboardingPage extends StatefulWidget {
   final ThemeProvider themeProvider;
+  final LocaleProvider? localeProvider;
   final VaultService vaultService;
 
   const OnboardingPage({
     super.key,
     required this.themeProvider,
+    this.localeProvider,
     required this.vaultService,
   });
 
@@ -30,6 +34,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       builder:
           (_) => SettingsModalSheet(
             themeProvider: widget.themeProvider,
+            localeProvider: widget.localeProvider,
             vaultService: widget.vaultService,
             noteCount: 0,
           ),
@@ -38,6 +43,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
 
     return Scaffold(
@@ -56,7 +62,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Image.asset('assets/logo/icon-256.png', width: 20, height: 20),
             const SizedBox(width: 8),
             Text(
-              '霁月 Jiyue',
+              l10n.appTitle,
               style: TextStyle(
                 fontSize: JiyueTokens.fontLg,
                 fontWeight: FontWeight.w600,
@@ -71,7 +77,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             child: JiyueIconButton(
               colors: colors,
               icon: 'settings',
-              tooltip: '外观与设置',
+              tooltip: l10n.onboardingSettingsTooltip,
               onPressed: _openSettings,
             ),
           ),
@@ -102,7 +108,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '选择或建立笔记库',
+                          l10n.onboardingTitle,
                           style: TextStyle(
                             fontSize: JiyueTokens.fontXl,
                             fontWeight: FontWeight.w700,
@@ -111,7 +117,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '兼容 Obsidian 目录结构与 Markdown 纯文本，完全由你掌控。',
+                          l10n.onboardingSubtitle,
                           style: TextStyle(
                             fontSize: JiyueTokens.fontSm,
                             color: colors.textMuted,
@@ -163,7 +169,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            '扫码导入 PC 笔记库',
+                            l10n.onboardingQrTitle,
                             style: TextStyle(
                               fontSize: JiyueTokens.fontMd,
                               fontWeight: FontWeight.w600,
@@ -173,14 +179,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         ),
                         JiyueBadge(
                           colors: colors,
-                          label: '跨端同步推荐',
+                          label: l10n.onboardingQrBadge,
                           tone: JiyueBadgeTone.accent,
                         ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      '扫描桌面端「设置 -> 手机扫码同步」二维码，自动配置 S3 / WebDAV 前缀并拉取 PC 端的 Obsidian 笔记库。',
+                      l10n.onboardingQrDesc,
                       style: TextStyle(
                         fontSize: JiyueTokens.fontSm,
                         color: colors.textSecondary,
@@ -193,7 +199,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         Expanded(
                           child: JiyueButton(
                             colors: colors,
-                            label: '立即扫码',
+                            label: l10n.onboardingQrNow,
                             icon: 'qrcode',
                             kind: JiyueButtonKind.primary,
                             size: JiyueControlSize.sm,
@@ -211,7 +217,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         Expanded(
                           child: JiyueButton(
                             colors: colors,
-                            label: '粘贴 JSON 代码',
+                            label: l10n.onboardingPasteJson,
                             icon: 'copy',
                             kind: JiyueButtonKind.secondary,
                             size: JiyueControlSize.sm,
@@ -235,10 +241,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
               _entryCard(
                 colors: colors,
                 icon: 'folder-open',
-                title: '打开手机现有文件夹',
-                badge: '适配 Obsidian 目录',
-                description:
-                    '直接挂载手机内部存储中的现有 Markdown 笔记目录（如已通过 Syncthing 或其他工具同步的库）。',
+                title: l10n.onboardingOpenFolderTitle,
+                badge: l10n.onboardingOpenFolderBadge,
+                description: l10n.onboardingOpenFolderDesc,
                 onTap:
                     () => VaultActions.openExternalFolderFlow(
                       context,
@@ -251,10 +256,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
               _entryCard(
                 colors: colors,
                 icon: 'folder-plus',
-                title: '新建空白本地笔记库',
-                badge: '纯本地离线',
-                description:
-                    '创建一个干净空白的纯本地笔记库，不写任何示例文档，后续可随时在设置中绑定多库同步。',
+                title: l10n.onboardingCreateLocalTitle,
+                badge: l10n.onboardingCreateLocalBadge,
+                description: l10n.onboardingCreateLocalDesc,
                 onTap:
                     () => VaultActions.createLocalVaultFlow(
                       context,

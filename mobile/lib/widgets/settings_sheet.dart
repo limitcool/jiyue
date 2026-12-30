@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/locale_provider.dart';
 import '../services/update_service.dart';
 import '../theme/jiyue_theme.dart';
 import '../theme/theme_provider.dart';
@@ -16,12 +18,14 @@ import 'vault_switcher_sheet.dart';
 
 class SettingsModalSheet extends StatefulWidget {
   final ThemeProvider themeProvider;
+  final LocaleProvider? localeProvider;
   final VaultService vaultService;
   final int noteCount;
 
   const SettingsModalSheet({
     super.key,
     required this.themeProvider,
+    this.localeProvider,
     required this.vaultService,
     required this.noteCount,
   });
@@ -61,7 +65,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
       if (!launched && mounted) {
         Clipboard.setData(ClipboardData(text: uri.toString()));
         setState(() {
-          _updateMessage = '已复制发布页链接至剪贴板，请在浏览器中打开';
+          _updateMessage = AppLocalizations.of(context).settingsReleaseLinkCopied;
           _updateIsError = false;
         });
       }
@@ -69,7 +73,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
       if (mounted) {
         Clipboard.setData(ClipboardData(text: uri.toString()));
         setState(() {
-          _updateMessage = '已复制发布页链接至剪贴板，请在浏览器中打开';
+          _updateMessage = AppLocalizations.of(context).settingsReleaseLinkCopied;
           _updateIsError = false;
         });
       }
@@ -77,6 +81,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
   }
 
   Future<void> _checkUpdate() async {
+    final l10n = AppLocalizations.of(context);
     setState(() {
       _checkingUpdate = true;
       _updateMessage = null;
@@ -89,7 +94,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
       setState(() => _checkingUpdate = false);
       if (!res.hasUpdate) {
         setState(() {
-          _updateMessage = '当前已是最新版本 v${res.currentVersion}';
+          _updateMessage = l10n.settingsAlreadyLatest(res.currentVersion);
           _updateIsError = false;
         });
         return;
@@ -104,13 +109,13 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
       final msg = e.toString().replaceFirst('Exception: ', '');
       setState(() {
         _checkingUpdate = false;
-        _updateMessage = '检查更新失败: $msg';
+        _updateMessage = l10n.settingsCheckUpdateFailed(msg);
         _updateIsError = true;
       });
     }
   }
 
-  String _syncSummaryText() {
+  String _syncSummaryText(AppLocalizations l10n) {
     final parts = <String>[];
     if (widget.vaultService.s3Config != null) {
       parts.add('S3 (${widget.vaultService.s3Config!.bucket})');
@@ -118,16 +123,21 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
       parts.add('WebDAV');
     }
     if (widget.vaultService.aiConfig != null) {
-      parts.add('AI (${widget.vaultService.aiConfig!.providers.length} 服务商)');
+      parts.add(
+        l10n.settingsSummaryAi(widget.vaultService.aiConfig!.providers.length),
+      );
     }
     if (widget.vaultService.memosConfig != null) {
-      parts.add('Memos (已绑定)');
+      parts.add(l10n.settingsSummaryMemos);
     }
-    return parts.isEmpty ? '已导入配置' : '当前已配置: ${parts.join(' · ')}';
+    return parts.isEmpty
+        ? l10n.settingsImportSummaryNone
+        : l10n.settingsImportSummary(parts.join(' · '));
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final aiConfig = widget.vaultService.aiConfig;
     final activeProvider =
@@ -145,15 +155,15 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
     return JiyueModalSheet(
       colors: colors,
       icon: 'settings',
-      title: '外观与笔记库设置',
-      subtitle: '与桌面端共享同一套 SSOT 主题与多库存储配置',
+      title: l10n.settingsTitle,
+      subtitle: l10n.settingsSubtitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 一、主题外观切换
           JiyueSectionHeader(
             colors: colors,
-            title: '主题外观',
+            title: l10n.settingsThemeSection,
           ),
           ...JiyueThemeColors.allThemes.map((theme) {
             final isSelected = theme.id == widget.themeProvider.themeId;
@@ -213,7 +223,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          theme.name,
+                          localizedThemeName(l10n, theme.id),
                           style: TextStyle(
                             fontSize: JiyueTokens.fontBase,
                             fontWeight: FontWeight.w600,
@@ -222,7 +232,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          theme.description,
+                          localizedThemeDescription(l10n, theme.id),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -237,7 +247,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     const SizedBox(width: 8),
                     JiyueBadge(
                       colors: colors,
-                      label: '使用中',
+                      label: l10n.settingsThemeActive,
                       tone: JiyueBadgeTone.accent,
                       icon: 'check',
                     ),
@@ -247,12 +257,59 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
             );
           }),
 
+          if (widget.localeProvider != null) ...[
+            const SizedBox(height: 12),
+            JiyueSectionHeader(
+              colors: colors,
+              title: l10n.languageSectionTitle,
+            ),
+            JiyueSectionCard(
+              colors: colors,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.languageSystemDesc,
+                    style: TextStyle(
+                      fontSize: JiyueTokens.fontXs,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  JiyueSegmented(
+                    colors: colors,
+                    fullWidth: true,
+                    selectedIndex: switch (widget.localeProvider!.mode) {
+                      AppLocaleMode.system => 0,
+                      AppLocaleMode.zh => 1,
+                      AppLocaleMode.en => 2,
+                    },
+                    items: [
+                      (l10n.languageSystem, null),
+                      (l10n.languageZh, null),
+                      (l10n.languageEn, null),
+                    ],
+                    onChanged: (idx) {
+                      final next = switch (idx) {
+                        1 => AppLocaleMode.zh,
+                        2 => AppLocaleMode.en,
+                        _ => AppLocaleMode.system,
+                      };
+                      widget.localeProvider!.setMode(next);
+                      setState(() {});
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           const SizedBox(height: 12),
 
           // 二、当前笔记库（多库管理入口）
           JiyueSectionHeader(
             colors: colors,
-            title: '笔记库管理 (${widget.vaultService.vaults.length} 个)',
+            title: l10n.settingsVaultsSection(widget.vaultService.vaults.length),
           ),
           JiyueSectionCard(
             colors: colors,
@@ -279,8 +336,11 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     JiyueBadge(
                       colors: colors,
                       label: activeVault != null
-                          ? '${activeVault.syncBadgeLabel} · ${widget.noteCount} 篇'
-                          : '未打开',
+                          ? l10n.settingsVaultBadge(
+                              localizedSyncBadgeLabel(l10n, activeVault),
+                              widget.noteCount,
+                            )
+                          : l10n.settingsVaultNotOpen,
                       tone: (activeVault?.hasRemoteSync ?? false)
                           ? JiyueBadgeTone.ok
                           : JiyueBadgeTone.neutral,
@@ -305,7 +365,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     Expanded(
                       child: JiyueButton(
                         colors: colors,
-                        label: '切换 / 管理',
+                        label: l10n.settingsSwitchManage,
                         icon: 'selector',
                         kind: JiyueButtonKind.primary,
                         size: JiyueControlSize.xs,
@@ -324,7 +384,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                       const SizedBox(width: 8),
                       JiyueButton(
                         colors: colors,
-                        label: '复制路径',
+                        label: l10n.settingsCopyPath,
                         icon: 'copy',
                         kind: JiyueButtonKind.secondary,
                         size: JiyueControlSize.xs,
@@ -333,7 +393,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                             ClipboardData(text: widget.vaultService.vaultPath),
                           );
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('笔记库路径已复制到剪贴板')),
+                            SnackBar(content: Text(l10n.settingsPathCopied)),
                           );
                         },
                       ),
@@ -349,10 +409,10 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
           // 三、跨端快捷配置导入
           JiyueSectionHeader(
             colors: colors,
-            title: '跨端配置导入',
+            title: l10n.settingsImportSection,
             trailing: JiyueBadge(
               colors: colors,
-              label: '免手动输入',
+              label: l10n.settingsImportBadge,
               tone: JiyueBadgeTone.accent,
             ),
           ),
@@ -362,7 +422,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '扫描 PC 端设置弹窗中「手机扫码同步」展示的二维码，自动建立同步笔记库并导入 S3 / WebDAV、Memos 与 AI 配置。',
+                  l10n.settingsImportDesc,
                   style: TextStyle(
                     fontSize: JiyueTokens.fontSm,
                     color: colors.textSecondary,
@@ -375,7 +435,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     Expanded(
                       child: JiyueButton(
                         colors: colors,
-                        label: '扫码导入',
+                        label: l10n.settingsScanImport,
                         icon: 'qrcode',
                         kind: JiyueButtonKind.primary,
                         size: JiyueControlSize.sm,
@@ -396,7 +456,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     Expanded(
                       child: JiyueButton(
                         colors: colors,
-                        label: '粘贴代码',
+                        label: l10n.settingsPasteCode,
                         icon: 'copy',
                         kind: JiyueButtonKind.secondary,
                         size: JiyueControlSize.sm,
@@ -427,7 +487,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     colors: colors,
                     tone: JiyueBadgeTone.ok,
                     icon: 'check',
-                    message: _syncSummaryText(),
+                    message: _syncSummaryText(l10n),
                   ),
                 ],
               ],
@@ -439,7 +499,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
           // 四、AI 助手
           JiyueSectionHeader(
             colors: colors,
-            title: 'AI 助手',
+            title: l10n.settingsAiSection,
           ),
           JiyueSectionCard(
             colors: colors,
@@ -462,8 +522,8 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     children: [
                       Text(
                         activeProvider != null
-                            ? '默认服务: ${activeProvider.name}'
-                            : '未配置 AI 服务商',
+                            ? l10n.settingsAiDefault(activeProvider.name)
+                            : l10n.settingsAiUnconfigured,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -475,8 +535,8 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                       const SizedBox(height: 2),
                       Text(
                         activeProvider != null
-                            ? '模型: ${activeProvider.chatModel}'
-                            : '点击右侧以添加 OpenAI 或 Anthropic 服务',
+                            ? l10n.settingsAiModel(activeProvider.chatModel)
+                            : l10n.settingsAiAddHint,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -490,7 +550,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                 const SizedBox(width: 8),
                 JiyueButton(
                   colors: colors,
-                  label: activeProvider != null ? '管理' : '配置',
+                  label: activeProvider != null ? l10n.commonManage : l10n.commonConfigure,
                   kind: JiyueButtonKind.secondary,
                   size: JiyueControlSize.sm,
                   onPressed: () async {
@@ -511,7 +571,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
           // 五、当前库云端同步
           JiyueSectionHeader(
             colors: colors,
-            title: '当前库云端同步',
+            title: l10n.settingsSyncSection,
           ),
           JiyueSectionCard(
             colors: colors,
@@ -534,10 +594,10 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     children: [
                       Text(
                         s3Config != null
-                            ? 'S3 存储桶: ${s3Config.bucket}'
+                            ? l10n.settingsSyncS3Bucket(s3Config.bucket)
                             : (davConfig != null
                                 ? 'WebDAV: ${davConfig.endpoint}'
-                                : '当前为纯本地笔记库'),
+                                : l10n.settingsSyncLocal),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -549,10 +609,16 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                       const SizedBox(height: 2),
                       Text(
                         s3Config != null
-                            ? '前缀: ${s3Config.rootPrefix.isEmpty ? '(桶根目录)' : s3Config.rootPrefix}'
+                            ? l10n.settingsSyncPrefix(
+                                s3Config.rootPrefix.isEmpty
+                                    ? l10n.settingsSyncBucketRoot
+                                    : s3Config.rootPrefix,
+                              )
                             : (davConfig != null
-                                ? '远端目录: ${davConfig.root.isEmpty ? '/' : davConfig.root}'
-                                : '可随时绑定 S3 或 WebDAV 实现跨端漫游'),
+                                ? l10n.settingsSyncDavRoot(
+                                    davConfig.root.isEmpty ? '/' : davConfig.root,
+                                  )
+                                : l10n.settingsSyncAddHint),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -566,7 +632,9 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                 const SizedBox(width: 8),
                 JiyueButton(
                   colors: colors,
-                  label: (s3Config != null || davConfig != null) ? '管理' : '配置',
+                  label: (s3Config != null || davConfig != null)
+                      ? l10n.commonManage
+                      : l10n.commonConfigure,
                   kind: JiyueButtonKind.secondary,
                   size: JiyueControlSize.sm,
                   onPressed: widget.vaultService.hasActiveVault
@@ -589,7 +657,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
           // 六、Memos 速记
           JiyueSectionHeader(
             colors: colors,
-            title: 'Memos 速记',
+            title: l10n.settingsMemosSection,
           ),
           JiyueSectionCard(
             colors: colors,
@@ -612,8 +680,8 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     children: [
                       Text(
                         memosConfig != null
-                            ? '端点: ${memosConfig.endpoint}'
-                            : '未配置 Memos 服务',
+                            ? l10n.settingsMemosEndpoint(memosConfig.endpoint)
+                            : l10n.settingsMemosUnconfigured,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -625,8 +693,8 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                       const SizedBox(height: 2),
                       Text(
                         memosConfig != null
-                            ? 'Token 已保存，点击右侧可测试连接与修改'
-                            : '点击右侧按钮以绑定私有或自建 Memos 服务',
+                            ? l10n.settingsMemosSavedHint
+                            : l10n.settingsMemosAddHint,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -640,7 +708,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                 const SizedBox(width: 8),
                 JiyueButton(
                   colors: colors,
-                  label: memosConfig != null ? '管理' : '配置',
+                  label: memosConfig != null ? l10n.commonManage : l10n.commonConfigure,
                   kind: JiyueButtonKind.secondary,
                   size: JiyueControlSize.sm,
                   onPressed: () async {
@@ -661,7 +729,9 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
           // 七、版本与更新
           JiyueSectionHeader(
             colors: colors,
-            title: kIsFossBuild ? '关于应用' : '版本与更新',
+            title: kIsFossBuild
+                ? l10n.settingsAboutSection
+                : l10n.settingsUpdateSection,
           ),
           JiyueSectionCard(
             colors: colors,
@@ -692,7 +762,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '霁月 Mobile',
+                            l10n.appMobileTitle,
                             style: TextStyle(
                               fontSize: JiyueTokens.fontBase,
                               fontWeight: FontWeight.w600,
@@ -702,8 +772,8 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                           const SizedBox(height: 2),
                           Text(
                             kIsFossBuild
-                                ? '当前版本: v$_installedVersion (FOSS)'
-                                : '当前版本: v$_installedVersion',
+                                ? l10n.settingsVersionFoss(_installedVersion)
+                                : l10n.settingsVersion(_installedVersion),
                             style: TextStyle(
                               fontSize: JiyueTokens.fontXs,
                               color: colors.textMuted,
@@ -716,7 +786,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     if (kIsFossBuild)
                       JiyueButton(
                         colors: colors,
-                        label: '开源发布页',
+                        label: l10n.settingsOpenReleases,
                         icon: 'link',
                         kind: JiyueButtonKind.secondary,
                         size: JiyueControlSize.sm,
@@ -725,7 +795,9 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                     else
                       JiyueButton(
                         colors: colors,
-                        label: _checkingUpdate ? '检查中...' : '检查更新',
+                        label: _checkingUpdate
+                            ? l10n.settingsCheckingUpdate
+                            : l10n.settingsCheckUpdate,
                         icon: 'refresh',
                         loading: _checkingUpdate,
                         kind: JiyueButtonKind.primary,
@@ -753,7 +825,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                       alignment: Alignment.centerRight,
                       child: JiyueButton(
                         colors: colors,
-                        label: '前往网页查看',
+                        label: l10n.settingsOpenInBrowser,
                         icon: 'link',
                         kind: JiyueButtonKind.secondary,
                         size: JiyueControlSize.xs,

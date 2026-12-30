@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
 import '../models/exported_config.dart';
 import '../services/ai_service.dart';
 import '../theme/jiyue_theme.dart';
@@ -66,7 +67,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
     await widget.vaultService.saveAiConfig(updated);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('AI 配置已成功保存')),
+        SnackBar(content: Text(AppLocalizations.of(context).aiSaved)),
       );
       Navigator.of(context).pop();
     }
@@ -76,10 +77,11 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
     ExportedAiProvider p, [
     String? customModel,
   ]) async {
+    final l10n = AppLocalizations.of(context);
     setState(() {
       _testingProviderId = p.id;
       _testTone = JiyueBadgeTone.neutral;
-      _testMessage = '正在探测 ${p.name} 连接...';
+      _testMessage = l10n.aiProbing(p.name);
     });
 
     try {
@@ -91,8 +93,10 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
         setState(() {
           _testingProviderId = null;
           _testTone = JiyueBadgeTone.ok;
-          _testMessage =
-              '连接成功 (${res["latency_ms"]}ms) · 模型 ${res["model"]} 响应正常';
+          _testMessage = l10n.aiProbeOk(
+            res['latency_ms'] as int,
+            res['model'].toString(),
+          );
         });
       }
     } catch (e) {
@@ -100,14 +104,16 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
         setState(() {
           _testingProviderId = null;
           _testTone = JiyueBadgeTone.danger;
-          _testMessage =
-              '连接测试失败: ${e.toString().replaceAll("Exception: ", "")}';
+          _testMessage = l10n.aiProbeFailed(
+            e.toString().replaceAll('Exception: ', ''),
+          );
         });
       }
     }
   }
 
   void _openEditDialog([ExportedAiProvider? existing]) {
+    final l10n = AppLocalizations.of(context);
     final isNew = existing == null;
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final urlCtrl = TextEditingController(text: existing?.baseUrl ?? '');
@@ -134,19 +140,21 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
             return JiyueModalSheet(
               colors: colors,
               icon: 'sparkles',
-              title: isNew ? '添加 AI 服务商' : '编辑服务商「${existing.name}」',
+              title: isNew
+                  ? l10n.aiDialogAddTitle
+                  : l10n.aiDialogEditTitle(existing.name),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   JiyueTextField(
                     colors: colors,
                     controller: nameCtrl,
-                    label: '服务商名称',
-                    hintText: '例如: Init AI / DeepSeek / 本地 Ollama',
+                    label: l10n.aiFieldNameLabel,
+                    hintText: l10n.aiFieldNameHint,
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    '接口协议',
+                    l10n.aiFieldProtocolLabel,
                     style: TextStyle(
                       fontSize: JiyueTokens.fontSm,
                       fontWeight: FontWeight.w500,
@@ -157,9 +165,9 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                   JiyueSegmented(
                     colors: colors,
                     fullWidth: true,
-                    items: const [
-                      ('OpenAI 兼容', null),
-                      ('Anthropic (Claude)', null),
+                    items: [
+                      (l10n.aiProtocolOpenAi, null),
+                      (l10n.aiProtocolAnthropic, null),
                     ],
                     selectedIndex: isAnthropic ? 1 : 0,
                     onChanged: (idx) {
@@ -172,23 +180,23 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                   JiyueTextField(
                     colors: colors,
                     controller: urlCtrl,
-                    label: '接口端点 (Base URL)',
-                    hintText: '例如: https://api.ai.init.cool',
+                    label: l10n.aiFieldBaseUrlLabel,
+                    hintText: l10n.aiFieldBaseUrlHint,
                   ),
                   const SizedBox(height: 12),
                   JiyueTextField(
                     colors: colors,
                     controller: modelCtrl,
-                    label: '默认对话模型',
-                    hintText: '例如: deepseek-flash-eco / deepseek-chat',
+                    label: l10n.aiDefaultModel,
+                    hintText: l10n.aiFieldModelHint,
                   ),
                   const SizedBox(height: 12),
                   JiyueTextField(
                     colors: colors,
                     controller: keyCtrl,
                     obscureText: true,
-                    label: 'API 密钥 (API Key)',
-                    hintText: '输入该服务商的 API Key',
+                    label: l10n.aiFieldApiKeyLabel,
+                    hintText: l10n.aiFieldApiKeyHint,
                   ),
                   const SizedBox(height: 14),
                   JiyueSectionCard(
@@ -201,7 +209,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                             JiyueIcon('bolt', color: colors.accent, size: 14),
                             const SizedBox(width: 6),
                             Text(
-                              '指定测试模型与连通性',
+                              l10n.aiTestModelHeader,
                               style: TextStyle(
                                 fontSize: JiyueTokens.fontSm,
                                 fontWeight: FontWeight.w600,
@@ -214,7 +222,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                         JiyueTextField(
                           colors: colors,
                           controller: testModelCtrl,
-                          hintText: '测试用指定模型 (留空默认使用上方对话模型)',
+                          hintText: l10n.aiTestModelHint,
                         ),
                         const SizedBox(height: 10),
                         if (dialogTestResult != null && dialogTone != null) ...[
@@ -229,7 +237,9 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                           alignment: Alignment.centerRight,
                           child: JiyueButton(
                             colors: colors,
-                            label: dialogTesting ? '探测中...' : '测试连接',
+                            label: dialogTesting
+                                ? l10n.aiProbingBtn
+                                : l10n.commonTestConnection,
                             icon: 'bolt',
                             loading: dialogTesting,
                             kind: JiyueButtonKind.secondary,
@@ -240,14 +250,14 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                                     if (urlCtrl.text.trim().isEmpty) {
                                       setDialogState(() {
                                         dialogTone = JiyueBadgeTone.warn;
-                                        dialogTestResult = '请先填写接口端点';
+                                        dialogTestResult = l10n.aiNeedBaseUrl;
                                       });
                                       return;
                                     }
                                     setDialogState(() {
                                       dialogTesting = true;
                                       dialogTone = JiyueBadgeTone.neutral;
-                                      dialogTestResult = '正在测试连接中...';
+                                      dialogTestResult = l10n.aiDialogTesting;
                                     });
 
                                     final tempProvider = ExportedAiProvider(
@@ -270,15 +280,18 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                                       setDialogState(() {
                                         dialogTesting = false;
                                         dialogTone = JiyueBadgeTone.ok;
-                                        dialogTestResult =
-                                            '连接成功 (${res["latency_ms"]}ms) · 模型 ${res["model"]}';
+                                        dialogTestResult = l10n.aiDialogTestOk(
+                                          res['latency_ms'] as int,
+                                          res['model'].toString(),
+                                        );
                                       });
                                     } catch (e) {
                                       setDialogState(() {
                                         dialogTesting = false;
                                         dialogTone = JiyueBadgeTone.danger;
-                                        dialogTestResult =
-                                            '失败: ${e.toString().replaceAll("Exception: ", "")}';
+                                        dialogTestResult = l10n.aiDialogTestFailed(
+                                          e.toString().replaceAll('Exception: ', ''),
+                                        );
                                       });
                                     }
                                   },
@@ -293,7 +306,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                       Expanded(
                         child: JiyueButton(
                           colors: colors,
-                          label: '取消',
+                          label: l10n.commonCancel,
                           kind: JiyueButtonKind.secondary,
                           expand: true,
                           onPressed: () => Navigator.of(ctx).pop(),
@@ -303,7 +316,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                       Expanded(
                         child: JiyueButton(
                           colors: colors,
-                          label: '保存服务商',
+                          label: l10n.aiSaveProvider,
                           icon: 'check',
                           kind: JiyueButtonKind.primary,
                           expand: true,
@@ -316,8 +329,8 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                                 url.isEmpty ||
                                 model.isEmpty) {
                               ScaffoldMessenger.of(ctx).showSnackBar(
-                                const SnackBar(
-                                  content: Text('请填写完整的服务商名称、端点及默认模型'),
+                                SnackBar(
+                                  content: Text(l10n.aiSaveProviderMissing),
                                 ),
                               );
                               return;
@@ -364,13 +377,14 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.colors;
 
     return JiyueModalSheet(
       colors: colors,
       icon: 'sparkles',
-      title: 'AI 助手与服务商管理',
-      subtitle: '配置 OpenAI 兼容或 Anthropic 模型服务并测试连通性',
+      title: l10n.aiTitle,
+      subtitle: l10n.aiSubtitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -379,8 +393,8 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: JiyueSwitchRow(
               colors: colors,
-              title: '开启 AI 智能润色与提炼',
-              subtitle: '在阅读器与编辑器中提供多风格润色及摘要提炼',
+              title: l10n.aiEnableTitle,
+              subtitle: l10n.aiEnableSubtitle,
               value: _enabled,
               onChanged: (v) => setState(() => _enabled = v),
             ),
@@ -396,10 +410,10 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
           ],
           JiyueSectionHeader(
             colors: colors,
-            title: '已配置服务商 (${_providers.length})',
+            title: l10n.aiConfiguredHeader(_providers.length),
             trailing: JiyueButton(
               colors: colors,
-              label: '新增服务商',
+              label: l10n.aiAddProvider,
               icon: 'plus',
               kind: JiyueButtonKind.ghost,
               size: JiyueControlSize.xs,
@@ -412,11 +426,11 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
               child: JiyueEmptyState(
                 colors: colors,
                 icon: 'bulb',
-                title: '尚未配置 AI 服务商',
-                subtitle: '点击右上角「新增服务商」或通过扫描 PC 端二维码一键导入',
+                title: l10n.aiEmptyTitle,
+                subtitle: l10n.aiEmptySubtitle,
                 action: JiyueButton(
                   colors: colors,
-                  label: '新增服务商',
+                  label: l10n.aiAddProvider,
                   icon: 'plus',
                   kind: JiyueButtonKind.primary,
                   size: JiyueControlSize.sm,
@@ -466,7 +480,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                                 const SizedBox(width: 6),
                                 JiyueBadge(
                                   colors: colors,
-                                  label: '当前默认',
+                                  label: l10n.aiCurrentDefault,
                                   tone: JiyueBadgeTone.accent,
                                 ),
                               ],
@@ -479,7 +493,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                           icon: 'pencil',
                           size: 28,
                           iconSize: 14,
-                          tooltip: '编辑服务商',
+                          tooltip: l10n.aiEditTooltip,
                           onPressed: () => _openEditDialog(p),
                         ),
                         const SizedBox(width: 2),
@@ -489,7 +503,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                           size: 28,
                           iconSize: 14,
                           danger: true,
-                          tooltip: '删除服务商',
+                          tooltip: l10n.aiDeleteTooltip,
                           onPressed: () {
                             setState(() {
                               _providers
@@ -516,7 +530,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      p.apiKey.isNotEmpty ? '密钥状态: 已配置' : '密钥状态: 未配置 API Key',
+                      p.apiKey.isNotEmpty ? l10n.aiKeySet : l10n.aiKeyUnset,
                       style: TextStyle(
                         fontSize: JiyueTokens.fontXs,
                         color: p.apiKey.isNotEmpty ? colors.ok : colors.warn,
@@ -532,7 +546,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                         if (!isActive)
                           JiyueButton(
                             colors: colors,
-                            label: '设为默认模型',
+                            label: l10n.aiSetDefault,
                             kind: JiyueButtonKind.ghost,
                             size: JiyueControlSize.xs,
                             onPressed: () =>
@@ -541,13 +555,15 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                         else
                           JiyueBadge(
                             colors: colors,
-                            label: '默认对话模型',
+                            label: l10n.aiDefaultModel,
                             tone: JiyueBadgeTone.accent,
                             icon: 'check',
                           ),
                         JiyueButton(
                           colors: colors,
-                          label: isTesting ? '测试中...' : '测试连接',
+                          label: isTesting
+                              ? l10n.commonTesting
+                              : l10n.commonTestConnection,
                           icon: 'bolt',
                           loading: isTesting,
                           kind: JiyueButtonKind.secondary,
@@ -563,7 +579,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
           const SizedBox(height: 10),
           JiyueButton(
             colors: colors,
-            label: '保存并应用 AI 设置',
+            label: l10n.aiSaveApply,
             icon: 'check',
             kind: JiyueButtonKind.primary,
             size: JiyueControlSize.lg,

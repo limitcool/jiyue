@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/locale_provider.dart';
 import '../models/note.dart';
 import '../models/note_folder.dart';
 import '../services/platform_bridge.dart';
@@ -21,11 +23,13 @@ import 'reader_page.dart';
 
 class VaultPage extends StatefulWidget {
   final ThemeProvider themeProvider;
+  final LocaleProvider? localeProvider;
   final VaultService vaultService;
 
   const VaultPage({
     super.key,
     required this.themeProvider,
+    this.localeProvider,
     required this.vaultService,
   });
 
@@ -33,9 +37,9 @@ class VaultPage extends StatefulWidget {
   State<VaultPage> createState() => _VaultPageState();
 }
 
-class _VaultPageState extends State<VaultPage> {
-  static const String _kAllFilter = '全部';
-  static const String _kBookmarkedFilter = '已收藏';
+class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
+  static const String _kAllFilter = '__all__';
+  static const String _kBookmarkedFilter = '__bookmarked__';
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
@@ -55,6 +59,7 @@ class _VaultPageState extends State<VaultPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _lastVaultId = widget.vaultService.activeVault?.id;
     widget.vaultService.addListener(_onVaultChanged);
     PlatformBridge.setShareListener(_handleIncomingShare);
@@ -66,11 +71,19 @@ class _VaultPageState extends State<VaultPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     PlatformBridge.setShareListener(null);
     widget.vaultService.removeListener(_onVaultChanged);
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshNotes();
+    }
   }
 
   Future<void> _checkPendingShare() async {
@@ -123,6 +136,7 @@ class _VaultPageState extends State<VaultPage> {
   }
 
   Future<void> _refreshNotes() async {
+    widget.vaultService.reloadFromDisk();
     final list = await widget.vaultService.listNotes();
     if (mounted) {
       setState(() {
@@ -174,8 +188,22 @@ class _VaultPageState extends State<VaultPage> {
       await _refreshNotes();
     }
     if (mounted) {
+      final l10n = AppLocalizations.of(context);
+      final msg = report.success
+          ? (report.targetReset
+              ? l10n.syncOkTargetReset(
+                  report.uploaded,
+                  report.downloaded,
+                  report.conflicts,
+                )
+              : l10n.syncOkSummary(
+                  report.uploaded,
+                  report.downloaded,
+                  report.conflicts,
+                ))
+          : report.message;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(report.message)),
+        SnackBar(content: Text(msg)),
       );
     }
   }
@@ -214,6 +242,7 @@ class _VaultPageState extends State<VaultPage> {
   }
 
   Future<void> _openDailyQuickLog() async {
+    final l10n = AppLocalizations.of(context);
     final controller = TextEditingController();
     final colors = widget.themeProvider.colors;
 
@@ -225,8 +254,8 @@ class _VaultPageState extends State<VaultPage> {
         return JiyueModalSheet(
           colors: colors,
           icon: 'calendar-event',
-          title: '追加今日速记随笔',
-          subtitle: '内容将自动附带时间戳写入今日日记',
+          title: l10n.vaultDailyModalTitle,
+          subtitle: l10n.vaultDailyModalSubtitle,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -235,12 +264,12 @@ class _VaultPageState extends State<VaultPage> {
                 controller: controller,
                 autofocus: true,
                 maxLines: 4,
-                hintText: '记录此刻灵感、待办或备忘...',
+                hintText: l10n.vaultDailyModalHint,
               ),
               const SizedBox(height: 14),
               JiyueButton(
                 colors: colors,
-                label: '追加到今日笔记',
+                label: l10n.vaultDailyModalSubmit,
                 icon: 'check',
                 kind: JiyueButtonKind.primary,
                 size: JiyueControlSize.lg,
@@ -262,6 +291,7 @@ class _VaultPageState extends State<VaultPage> {
   }
 
   Future<void> _createNewNote() async {
+    final l10n = AppLocalizations.of(context);
     final titleController = TextEditingController();
     final colors = widget.themeProvider.colors;
 
@@ -271,19 +301,19 @@ class _VaultPageState extends State<VaultPage> {
         return JiyueDialog(
           colors: colors,
           icon: 'file-plus',
-          title: '新建笔记',
+          title: l10n.vaultNewNote,
           content: JiyueTextField(
             colors: colors,
             controller: titleController,
             autofocus: true,
-            label: '笔记标题',
-            hintText: '输入笔记标题...',
+            label: l10n.vaultNewNoteTitleLabel,
+            hintText: l10n.vaultNewNoteTitleHint,
             onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
           ),
           actions: [
             JiyueButton(
               colors: colors,
-              label: '取消',
+              label: l10n.commonCancel,
               kind: JiyueButtonKind.secondary,
               size: JiyueControlSize.sm,
               onPressed: () => Navigator.of(ctx).pop(null),
@@ -291,7 +321,7 @@ class _VaultPageState extends State<VaultPage> {
             const SizedBox(width: 8),
             JiyueButton(
               colors: colors,
-              label: '创建',
+              label: l10n.commonCreate,
               icon: 'check',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,
@@ -313,12 +343,19 @@ class _VaultPageState extends State<VaultPage> {
                 builder: (_) => EditorPage(
                   notePath: note.path,
                   initialContent: '# $title\n\n',
+                  initialModifiedMs: note.modifiedMs,
                   themeProvider: widget.themeProvider,
                   vaultService: widget.vaultService,
                 ),
               ),
             )
             .then((_) => _refreshNotes());
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context).vaultCreateFailed),
+          ),
+        );
       }
     }
   }
@@ -330,6 +367,7 @@ class _VaultPageState extends State<VaultPage> {
       backgroundColor: Colors.transparent,
       builder: (_) => SettingsModalSheet(
         themeProvider: widget.themeProvider,
+        localeProvider: widget.localeProvider,
         vaultService: widget.vaultService,
         noteCount: _notes.length,
       ),
@@ -342,6 +380,7 @@ class _VaultPageState extends State<VaultPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final activeProfile = widget.vaultService.activeVault;
     final hasRemoteSync = activeProfile?.hasRemoteSync ?? false;
@@ -378,10 +417,11 @@ class _VaultPageState extends State<VaultPage> {
         : null;
     final sectionTitle = isFolderMode && _currentFolder.isNotEmpty
         ? _formatFolderTitle(
+            l10n,
             folderSegmentsOf(_currentFolder).last,
             folderListing!,
           )
-        : '笔记列表 (${filteredNotes.length} 篇)';
+        : l10n.vaultSectionNotes(filteredNotes.length);
 
     return PopScope(
       canPop: _drawerOpen || !(isFolderMode && _currentFolder.isNotEmpty),
@@ -453,7 +493,7 @@ class _VaultPageState extends State<VaultPage> {
               icon: 'layout-sidebar',
               size: 32,
               iconSize: 17,
-              tooltip: '目录侧边栏',
+              tooltip: l10n.vaultDrawerTooltip,
               onPressed: () => _scaffoldKey.currentState?.openDrawer(),
             ),
           ),
@@ -516,8 +556,8 @@ class _VaultPageState extends State<VaultPage> {
               child: JiyueButton(
                 colors: colors,
                 label: hasRemoteSync
-                    ? (_syncing ? '同步中...' : '同步')
-                    : '配置同步',
+                    ? (_syncing ? l10n.syncButtonBusy : l10n.syncButton)
+                    : l10n.syncButtonSetup,
                 icon: hasRemoteSync ? 'refresh' : 'link',
                 loading: _syncing,
                 kind: JiyueButtonKind.secondary,
@@ -555,7 +595,7 @@ class _VaultPageState extends State<VaultPage> {
                           controller: _searchController,
                           focusNode: _searchFocusNode,
                           prefixIcon: 'search',
-                          hintText: '搜索笔记标题、路径、正文或 #标签...',
+                          hintText: l10n.vaultSearchHint,
                           onChanged: _onSearchChanged,
                           suffix: _searchQuery.isNotEmpty
                               ? JiyueIconButton(
@@ -563,7 +603,7 @@ class _VaultPageState extends State<VaultPage> {
                                   icon: 'x',
                                   size: 28,
                                   iconSize: 14,
-                                  tooltip: '清空搜索',
+                                  tooltip: l10n.vaultClearSearchTooltip,
                                   onPressed: () {
                                     _searchController.clear();
                                     _onSearchChanged('');
@@ -587,7 +627,11 @@ class _VaultPageState extends State<VaultPage> {
                                 padding: const EdgeInsets.only(right: 6),
                                 child: JiyueChoiceChip(
                                   colors: colors,
-                                  label: chip,
+                                  label: switch (chip) {
+                                    _kAllFilter => l10n.commonAll,
+                                    _kBookmarkedFilter => l10n.commonBookmarked,
+                                    _ => chip,
+                                  },
                                   icon: chip == _kBookmarkedFilter
                                       ? 'bookmark-filled'
                                       : null,
@@ -623,7 +667,9 @@ class _VaultPageState extends State<VaultPage> {
                                   activeFilter == _kAllFilter) ...[
                                 JiyueChoiceChip(
                                   colors: colors,
-                                  label: _groupByFolder ? '文件夹' : '平铺',
+                                  label: _groupByFolder
+                                      ? l10n.vaultViewFolder
+                                      : l10n.vaultViewFlat,
                                   icon: _groupByFolder ? 'folder' : 'list',
                                   selected: _groupByFolder,
                                   onTap: () {
@@ -639,7 +685,9 @@ class _VaultPageState extends State<VaultPage> {
                               ],
                               JiyueBadge(
                                 colors: colors,
-                                label: activeProfile?.syncBadgeLabel ?? '纯本地',
+                                label: activeProfile != null
+                                    ? localizedSyncBadgeLabel(l10n, activeProfile)
+                                    : l10n.syncBadgeLocal,
                                 tone: hasRemoteSync
                                     ? JiyueBadgeTone.ok
                                     : JiyueBadgeTone.neutral,
@@ -651,21 +699,23 @@ class _VaultPageState extends State<VaultPage> {
 
                       // 目录面包屑（进入子目录后显示）
                       if (isFolderMode && _currentFolder.isNotEmpty)
-                        _buildFolderBreadcrumb(colors),
+                        _buildFolderBreadcrumb(l10n, colors),
 
                       // 笔记列表（支持按文件夹浏览）
                       if (isFolderMode)
-                        ..._buildFolderEntries(colors, folderListing!)
+                        ..._buildFolderEntries(l10n, colors, folderListing!)
                       else if (filteredNotes.isEmpty)
                         JiyueEmptyState(
                           colors: colors,
                           icon: 'file-text',
-                          title: _notes.isEmpty ? '当前笔记库为空' : '未找到匹配的笔记',
+                          title: _notes.isEmpty
+                              ? l10n.vaultEmptyTitle
+                              : l10n.vaultNoMatchTitle,
                           subtitle: _notes.isEmpty
                               ? (hasRemoteSync
-                                  ? '可点击右上角「同步」拉取 PC 笔记，或点击右下角新建笔记'
-                                  : '点击右下角「新建笔记」开始记录')
-                              : '尝试调整搜索关键词或切换其他筛选标签',
+                                  ? l10n.vaultEmptySyncSubtitle
+                                  : l10n.vaultEmptyLocalSubtitle)
+                              : l10n.vaultNoMatchSubtitle,
                         )
                       else
                         ...filteredNotes.map((note) {
@@ -686,7 +736,7 @@ class _VaultPageState extends State<VaultPage> {
                   bottom: 16,
                   child: JiyueButton(
                     colors: colors,
-                    label: '新建笔记',
+                    label: l10n.vaultNewNote,
                     icon: 'plus',
                     kind: JiyueButtonKind.primary,
                     size: JiyueControlSize.lg,
@@ -720,15 +770,22 @@ class _VaultPageState extends State<VaultPage> {
     );
   }
 
-  String _formatFolderTitle(String name, FolderListing listing) {
+  String _formatFolderTitle(
+    AppLocalizations l10n,
+    String name,
+    FolderListing listing,
+  ) {
     final dirs = listing.subfolders.length;
     final notes = listing.directNotes.length;
-    if (dirs > 0 && notes > 0) return '$name ($dirs 文件夹 · $notes 篇)';
-    if (dirs > 0) return '$name ($dirs 文件夹)';
-    return '$name ($notes 篇)';
+    if (dirs > 0 && notes > 0) return l10n.vaultFolderTitleBoth(name, dirs, notes);
+    if (dirs > 0) return l10n.vaultFolderTitleDirs(name, dirs);
+    return l10n.vaultFolderTitleNotes(name, notes);
   }
 
-  Widget _buildFolderBreadcrumb(JiyueThemeColors colors) {
+  Widget _buildFolderBreadcrumb(
+    AppLocalizations l10n,
+    JiyueThemeColors colors,
+  ) {
     final segments = folderSegmentsOf(_currentFolder);
     return Container(
       height: 34,
@@ -739,7 +796,7 @@ class _VaultPageState extends State<VaultPage> {
         children: [
           _breadcrumbItem(
             colors: colors,
-            label: '根目录',
+            label: l10n.commonRootDir,
             icon: 'folder',
             active: false,
             onTap: () => setState(() => _currentFolder = ''),
@@ -808,6 +865,7 @@ class _VaultPageState extends State<VaultPage> {
   }
 
   List<Widget> _buildFolderEntries(
+    AppLocalizations l10n,
     JiyueThemeColors colors,
     FolderListing listing,
   ) {
@@ -816,11 +874,11 @@ class _VaultPageState extends State<VaultPage> {
         JiyueEmptyState(
           colors: colors,
           icon: 'folder-open',
-          title: '当前目录为空',
-          subtitle: '该目录暂时没有笔记或已被移动',
+          title: l10n.vaultFolderEmptyTitle,
+          subtitle: l10n.vaultFolderEmptySubtitle,
           action: JiyueButton(
             colors: colors,
-            label: '返回根目录',
+            label: l10n.vaultBackToRoot,
             kind: JiyueButtonKind.secondary,
             size: JiyueControlSize.sm,
             onPressed: () => setState(() => _currentFolder = ''),
@@ -854,7 +912,7 @@ class _VaultPageState extends State<VaultPage> {
               ),
               const SizedBox(width: 8),
               Text(
-                '${folder.noteCount} 篇',
+                l10n.vaultFolderCount(folder.noteCount),
                 style: TextStyle(
                   fontSize: JiyueTokens.fontXs,
                   color: colors.textMuted,

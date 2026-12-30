@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
 import '../models/note.dart';
 import '../theme/jiyue_theme.dart';
 import 'jiyue_controls.dart';
@@ -86,14 +87,15 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
           }
         }
         if (mounted) {
+          final l10n = AppLocalizations.of(context);
           Navigator.of(context).pop();
           widget.onImported();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
                 successCount > 0
-                    ? '已将 $successCount 个分享文件存入随手记与附件目录'
-                    : (lastError ?? '导入分享文件失败'),
+                    ? l10n.shareSavedFiles(successCount)
+                    : (lastError ?? l10n.shareImportFilesFailed),
               ),
             ),
           );
@@ -119,15 +121,16 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
       }
 
       if (mounted) {
+        final l10n = AppLocalizations.of(context);
         Navigator.of(context).pop();
         widget.onImported();
         final label = switch (_target) {
-          _ShareTarget.inbox => '随手记',
-          _ShareTarget.todo => '笔记待办',
-          _ShareTarget.daily => '今日日记',
+          _ShareTarget.inbox => l10n.inboxModeStream,
+          _ShareTarget.todo => l10n.shareTargetTodo,
+          _ShareTarget.daily => l10n.inboxTodayDaily,
         };
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已将分享内容存入$label')),
+          SnackBar(content: Text(l10n.shareSavedTo(label))),
         );
       }
     } finally {
@@ -137,14 +140,15 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.colors;
     return JiyueModalSheet(
       colors: colors,
       icon: _hasFiles ? 'photo' : 'bolt',
-      title: _hasFiles ? '导入分享的文件到随手记' : '收集分享内容到霁月',
+      title: _hasFiles ? l10n.shareTitleFiles : l10n.shareTitleText,
       subtitle: _hasFiles
-          ? '共 ${widget.payload.filePaths.length} 个文件，将保存至笔记库附件目录并写入随手记'
-          : '可编辑内容后存入随手记、笔记待办或今日日记',
+          ? l10n.shareSubtitleFiles(widget.payload.filePaths.length)
+          : l10n.shareSubtitleText,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -189,8 +193,8 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
             colors: colors,
             controller: _textCtrl,
             maxLines: 4,
-            label: _hasFiles ? '附带说明（可选）' : '内容',
-            hintText: _hasFiles ? '为导入的附件添加一条随手记说明...' : '分享文本内容...',
+            label: _hasFiles ? l10n.shareLabelFilesNote : l10n.shareLabelText,
+            hintText: _hasFiles ? l10n.shareHintFilesNote : l10n.shareHintText,
           ),
           if (!_hasFiles) ...[
             const SizedBox(height: 10),
@@ -198,7 +202,7 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
               children: [
                 JiyueChoiceChip(
                   colors: colors,
-                  label: '随手记',
+                  label: l10n.inboxModeStream,
                   icon: 'bulb',
                   selected: _target == _ShareTarget.inbox,
                   onTap: () => setState(() => _target = _ShareTarget.inbox),
@@ -206,7 +210,7 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
                 const SizedBox(width: 6),
                 JiyueChoiceChip(
                   colors: colors,
-                  label: '待办',
+                  label: l10n.inboxModeTodo,
                   icon: 'checkbox',
                   selected: _target == _ShareTarget.todo,
                   onTap: () => setState(() => _target = _ShareTarget.todo),
@@ -214,7 +218,7 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
                 const SizedBox(width: 6),
                 JiyueChoiceChip(
                   colors: colors,
-                  label: '今日日记',
+                  label: l10n.inboxTodayDaily,
                   icon: 'calendar',
                   selected: _target == _ShareTarget.daily,
                   onTap: () => setState(() => _target = _ShareTarget.daily),
@@ -225,7 +229,7 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
           const SizedBox(height: 14),
           JiyueButton(
             colors: colors,
-            label: _hasFiles ? '导入并记录' : '存入笔记库',
+            label: _hasFiles ? l10n.shareSubmitFiles : l10n.shareSubmitText,
             icon: 'check',
             kind: JiyueButtonKind.primary,
             size: JiyueControlSize.lg,

@@ -1,7 +1,7 @@
 name: jiyue_mobile
 description: "Jiyue Mobile (霁月) - Fast, elegant local-first Markdown notes with S3/WebDAV sync."
 publish_to: 'none'
-version: 0.5.7+20
+version: 0.6.0+21
 
 environment:
   sdk: ^3.7.2
@@ -9,12 +9,14 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   cupertino_icons: ^1.0.8
   flutter_svg: ^2.0.17
   flutter_markdown: ^0.7.6+1
   ffi: ^2.1.3
   path_provider: ^2.1.5
-  intl: ^0.20.2
+  intl: any
   shared_preferences: ^2.5.2
   camera: ^0.11.2+1
   zxing2: ^0.2.4
@@ -27,6 +29,7 @@ dev_dependencies:
   flutter_lints: ^5.0.0
 
 flutter:
+  generate: true
   uses-material-design: true
   assets:
     - assets/icons/

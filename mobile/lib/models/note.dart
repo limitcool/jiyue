@@ -25,6 +25,7 @@ class NoteSummary {
   final String preview;
   final List<String> tags;
   final int modifiedMs;
+  final bool nonUtf8;
 
   NoteSummary({
     required this.id,
@@ -33,6 +34,7 @@ class NoteSummary {
     required this.preview,
     required this.tags,
     required this.modifiedMs,
+    this.nonUtf8 = false,
   });
 
   factory NoteSummary.fromJson(Map<String, dynamic> json) {
@@ -45,6 +47,7 @@ class NoteSummary {
           (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
               [],
       modifiedMs: json['modified_ms'] as int? ?? 0,
+      nonUtf8: json['non_utf8'] as bool? ?? false,
     );
   }
 }
@@ -58,6 +61,7 @@ class NoteDetail {
   final List<String> wikilinks;
   final List<BacklinkItem> backlinks;
   final int modifiedMs;
+  final bool nonUtf8;
 
   NoteDetail({
     required this.id,
@@ -68,6 +72,7 @@ class NoteDetail {
     required this.wikilinks,
     this.backlinks = const [],
     required this.modifiedMs,
+    this.nonUtf8 = false,
   });
 
   factory NoteDetail.fromJson(Map<String, dynamic> json) {
@@ -91,6 +96,7 @@ class NoteDetail {
               .map(BacklinkItem.fromJson)
               .toList(),
       modifiedMs: json['modified_ms'] as int? ?? 0,
+      nonUtf8: json['non_utf8'] as bool? ?? false,
     );
   }
 }

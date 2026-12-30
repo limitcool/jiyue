@@ -248,7 +248,7 @@ ConnectionTestResult _runSyncTestInIsolate(String configJson) {
       reachable: false,
       canList: false,
       canWrite: false,
-      message: '原生同步引擎未加载，无法测试存储桶读写权限',
+      message: 'Native sync engine is not loaded; cannot test remote storage.',
     );
   }
   try {
@@ -269,7 +269,7 @@ ConnectionTestResult _runSyncTestInIsolate(String configJson) {
       reachable: false,
       canList: false,
       canWrite: false,
-      message: '原生同步检测调用失败: $e',
+      message: 'Native sync test failed: $e',
     );
   }
 }
@@ -288,7 +288,7 @@ SyncResultReport _runSyncPathInIsolate(
       deletedRemote: 0,
       deletedLocal: 0,
       conflicts: 0,
-      message: '原生同步引擎未加载，请确保 APK 已打包 libjiyue_ffi.so',
+      message: 'Native sync engine is not loaded (missing libjiyue_ffi.so).',
     );
   }
   try {
@@ -315,7 +315,7 @@ SyncResultReport _runSyncPathInIsolate(
       deletedRemote: 0,
       deletedLocal: 0,
       conflicts: 0,
-      message: '原生同步执行失败: $e',
+      message: 'Native sync failed: $e',
     );
   }
 }
@@ -906,6 +906,13 @@ class VaultService extends ChangeNotifier {
     return Isolate.run(() => _runSyncTestInIsolate(encoded));
   }
 
+  /// Reloads the native vault index from disk so external edits are visible.
+  void reloadFromDisk() {
+    if (_useFfi && _fnReload != null && _ffiBridge != null) {
+      _fnReload!(_ffiBridge!);
+    }
+  }
+
   Future<SyncResultReport> executeSync({String deviceName = 'Android'}) async {
     if (_vaultDir == null || activeVault == null) {
       return SyncResultReport(
@@ -915,7 +922,7 @@ class VaultService extends ChangeNotifier {
         deletedRemote: 0,
         deletedLocal: 0,
         conflicts: 0,
-        message: '当前未打开任何笔记库',
+        message: 'No active vault is open.',
       );
     }
     final storeMap = activeVault!.activeStoreConfigJson;
@@ -927,7 +934,7 @@ class VaultService extends ChangeNotifier {
         deletedRemote: 0,
         deletedLocal: 0,
         conflicts: 0,
-        message: '当前笔记库尚未配置 S3 或 WebDAV 同步参数',
+        message: 'Sync is not configured for this vault.',
       );
     }
 
@@ -1019,7 +1026,15 @@ class VaultService extends ChangeNotifier {
     final notes = <NoteSummary>[];
     for (final (rel, file) in files) {
       try {
-        final content = await file.readAsString();
+        final bytes = await file.readAsBytes();
+        var nonUtf8 = false;
+        String content;
+        try {
+          content = utf8.decode(bytes, allowMalformed: false);
+        } on FormatException {
+          nonUtf8 = true;
+          content = utf8.decode(bytes, allowMalformed: true);
+        }
         final stat = await file.stat();
         final title = _titleFromRelPath(rel);
         final preview = content
@@ -1040,6 +1055,7 @@ class VaultService extends ChangeNotifier {
                     : preview,
             tags: tags,
             modifiedMs: stat.modified.millisecondsSinceEpoch,
+            nonUtf8: nonUtf8,
           ),
         );
       } catch (_) {}
@@ -1063,7 +1079,15 @@ class VaultService extends ChangeNotifier {
 
     final file = _vaultFile(norm);
     if (!await file.exists()) return null;
-    final content = await file.readAsString();
+    final bytes = await file.readAsBytes();
+    var nonUtf8 = false;
+    String content;
+    try {
+      content = utf8.decode(bytes, allowMalformed: false);
+    } on FormatException {
+      nonUtf8 = true;
+      content = utf8.decode(bytes, allowMalformed: true);
+    }
     final stat = await file.stat();
     final title = _titleFromRelPath(norm);
     final wikilinks = _extractWikilinksDart(content);
@@ -1079,6 +1103,7 @@ class VaultService extends ChangeNotifier {
       wikilinks: wikilinks,
       backlinks: backlinks,
       modifiedMs: stat.modified.millisecondsSinceEpoch,
+      nonUtf8: nonUtf8,
     );
   }
 
@@ -1154,6 +1179,14 @@ class VaultService extends ChangeNotifier {
     }
 
     final file = _vaultFile(norm);
+    if (await file.exists()) {
+      final bytes = await file.readAsBytes();
+      try {
+        utf8.decode(bytes, allowMalformed: false);
+      } on FormatException {
+        return false;
+      }
+    }
     if (!await file.parent.exists()) {
       await file.parent.create(recursive: true);
     }
@@ -1177,10 +1210,20 @@ class VaultService extends ChangeNotifier {
 
     var safeTitle = _sanitizeTitle(title);
     if (safeTitle.isEmpty) {
-      safeTitle = '未命名';
+      safeTitle = 'Untitled';
     }
     final filename = '$safeTitle.md';
+    final existing = await _scanMarkdownFiles();
+    final dup = existing.any(
+      (entry) => entry.$1.toLowerCase() == filename.toLowerCase(),
+    );
+    if (dup) {
+      return null;
+    }
     final file = _vaultFile(filename);
+    if (await file.exists()) {
+      return null;
+    }
     await file.writeAsString(content);
 
     return NoteSummary(

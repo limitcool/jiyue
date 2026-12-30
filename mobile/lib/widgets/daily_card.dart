@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../l10n/app_localizations.dart';
 import '../theme/jiyue_theme.dart';
 import 'jiyue_controls.dart';
 import 'jiyue_icon.dart';
@@ -16,9 +17,18 @@ class DailyHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final now = DateTime.now();
     final dateStr = DateFormat('yyyy-MM-dd').format(now);
-    const weekdayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    final weekdayNames = [
+      l10n.weekdayMon,
+      l10n.weekdayTue,
+      l10n.weekdayWed,
+      l10n.weekdayThu,
+      l10n.weekdayFri,
+      l10n.weekdaySat,
+      l10n.weekdaySun,
+    ];
     final weekdayStr = weekdayNames[now.weekday - 1];
 
     return JiyueSectionCard(
@@ -52,7 +62,7 @@ class DailyHeroCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '今日速记 · $dateStr $weekdayStr',
+                  l10n.dailyHeroTitle(dateStr, weekdayStr),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -63,7 +73,7 @@ class DailyHeroCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '点击右侧按钮立即追加灵感便签',
+                  l10n.dailyHeroSubtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -77,7 +87,7 @@ class DailyHeroCard extends StatelessWidget {
           const SizedBox(width: 8),
           JiyueButton(
             colors: colors,
-            label: '速记',
+            label: l10n.dailyHeroAction,
             icon: 'pencil',
             kind: JiyueButtonKind.secondary,
             size: JiyueControlSize.sm,

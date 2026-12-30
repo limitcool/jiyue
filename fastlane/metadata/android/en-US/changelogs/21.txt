@@ -1,0 +1,6 @@
+- Fix sync baseline reset when switching S3/WebDAV targets (prevents deleting local files).
+- Refuse case-insensitive duplicate note creation and rewrite wikilinks on rename (mobile).
+- Reload external file changes from disk and guard against silent overwrites on save.
+- Preserve E2EE passphrase in mobile sync settings.
+- Add English and Simplified Chinese localization, unsaved-change prompt/draft recovery, embedded image rendering, high-contrast checkboxes, and non-UTF-8 read-only protection.
+- Remove unused RECORD_AUDIO permission and vendor X11 non-compositor visual fix for GPUI 0.3.0.

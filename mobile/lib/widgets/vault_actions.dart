@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
 import '../models/exported_config.dart';
 import '../services/platform_bridge.dart';
 import '../theme/jiyue_theme.dart';
@@ -16,14 +17,15 @@ class VaultActions {
     required VaultService vaultService,
     required JiyueThemeColors colors,
   }) async {
-    final ctrl = TextEditingController(text: '我的笔记');
+    final l10n = AppLocalizations.of(context);
+    final ctrl = TextEditingController(text: l10n.vaultActionDefaultName);
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) {
         return JiyueDialog(
           colors: colors,
           icon: 'folder-plus',
-          title: '新建纯本地笔记库',
+          title: l10n.vaultActionCreateTitle,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -32,13 +34,13 @@ class VaultActions {
                 colors: colors,
                 controller: ctrl,
                 autofocus: true,
-                label: '笔记库名称',
-                hintText: '例如：个人知识库、工作随记...',
+                label: l10n.vaultActionCreateLabel,
+                hintText: l10n.vaultActionCreateHint,
                 onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
               ),
               const SizedBox(height: 10),
               Text(
-                '将创建空白纯本地目录，不写入任何示例笔记，后续随时可在设置中绑定 S3 / WebDAV 同步。',
+                l10n.vaultActionCreateDesc,
                 style: TextStyle(
                   fontSize: JiyueTokens.fontXs,
                   color: colors.textMuted,
@@ -50,7 +52,7 @@ class VaultActions {
           actions: [
             JiyueButton(
               colors: colors,
-              label: '取消',
+              label: l10n.commonCancel,
               kind: JiyueButtonKind.secondary,
               size: JiyueControlSize.sm,
               onPressed: () => Navigator.of(ctx).pop(null),
@@ -58,7 +60,7 @@ class VaultActions {
             const SizedBox(width: 8),
             JiyueButton(
               colors: colors,
-              label: '创建',
+              label: l10n.commonCreate,
               icon: 'check',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,
@@ -73,7 +75,7 @@ class VaultActions {
     await vaultService.createLocalVault(name);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已创建纯本地笔记库「$name」')),
+        SnackBar(content: Text(l10n.vaultActionCreated(name))),
       );
     }
     return true;
@@ -84,6 +86,7 @@ class VaultActions {
     required VaultService vaultService,
     required JiyueThemeColors colors,
   }) async {
+    final l10n = AppLocalizations.of(context);
     final hasPerm = await PlatformBridge.hasStoragePermission();
     if (!hasPerm && context.mounted) {
       final grant = await showDialog<bool>(
@@ -92,9 +95,9 @@ class VaultActions {
           return JiyueDialog(
             colors: colors,
             icon: 'folder-open',
-            title: '需要文件访问权限',
+            title: l10n.vaultActionPermTitle,
             content: Text(
-              '打开手机本地的 Obsidian 文件夹需要授予「所有文件访问」权限，授权后才能直接读写目录中的 Markdown 与附件。',
+              l10n.vaultActionPermContent,
               style: TextStyle(
                 fontSize: JiyueTokens.fontBase,
                 color: colors.textSecondary,
@@ -104,7 +107,7 @@ class VaultActions {
             actions: [
               JiyueButton(
                 colors: colors,
-                label: '取消',
+                label: l10n.commonCancel,
                 kind: JiyueButtonKind.secondary,
                 size: JiyueControlSize.sm,
                 onPressed: () => Navigator.of(ctx).pop(false),
@@ -112,7 +115,7 @@ class VaultActions {
               const SizedBox(width: 8),
               JiyueButton(
                 colors: colors,
-                label: '前往授权',
+                label: l10n.vaultActionPermGrant,
                 icon: 'check',
                 kind: JiyueButtonKind.primary,
                 size: JiyueControlSize.sm,
@@ -126,7 +129,7 @@ class VaultActions {
       final granted = await PlatformBridge.requestStoragePermission();
       if (!granted && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('未获得存储访问权限，无法打开外部文件夹')),
+          SnackBar(content: Text(l10n.vaultActionPermDenied)),
         );
         return false;
       }
@@ -156,7 +159,7 @@ class VaultActions {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('已打开目录「${profile.name}」，共索引 ${notes.length} 篇笔记'),
+          content: Text(l10n.vaultActionOpened(profile.name, notes.length)),
         ),
       );
     }
@@ -168,6 +171,7 @@ class VaultActions {
     required JiyueThemeColors colors,
     String? warningText,
   }) {
+    final l10n = AppLocalizations.of(context);
     final pathCtrl = TextEditingController();
     return showDialog<String>(
       context: context,
@@ -175,7 +179,7 @@ class VaultActions {
         return JiyueDialog(
           colors: colors,
           icon: 'folder-open',
-          title: '指定笔记库文件夹路径',
+          title: l10n.vaultActionManualPathTitle,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -192,8 +196,8 @@ class VaultActions {
                 colors: colors,
                 controller: pathCtrl,
                 autofocus: true,
-                label: '文件夹绝对路径',
-                hintText: '例如: /storage/emulated/0/Documents/Obsidian',
+                label: l10n.vaultActionManualPathLabel,
+                hintText: l10n.vaultActionManualPathHint,
                 onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
               ),
             ],
@@ -201,7 +205,7 @@ class VaultActions {
           actions: [
             JiyueButton(
               colors: colors,
-              label: '取消',
+              label: l10n.commonCancel,
               kind: JiyueButtonKind.secondary,
               size: JiyueControlSize.sm,
               onPressed: () => Navigator.of(ctx).pop(null),
@@ -209,7 +213,7 @@ class VaultActions {
             const SizedBox(width: 8),
             JiyueButton(
               colors: colors,
-              label: '打开目录',
+              label: l10n.vaultActionManualPathOpen,
               icon: 'check',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,
@@ -228,6 +232,7 @@ class VaultActions {
     bool fromScanner = true,
     bool allowUpdateCurrent = false,
   }) async {
+    final l10n = AppLocalizations.of(context);
     String? rawPayload;
     if (fromScanner) {
       rawPayload = await Navigator.of(context).push<String>(
@@ -240,7 +245,7 @@ class VaultActions {
       rawPayload = clip?.text?.trim();
       if ((rawPayload == null || rawPayload.isEmpty) && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('剪贴板中没有文本内容')),
+          SnackBar(content: Text(l10n.commonClipboardEmpty)),
         );
         return false;
       }
@@ -256,7 +261,7 @@ class VaultActions {
       if (json['jiyue'] != 'config_export') {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('未识别到有效的霁月配置代码')),
+            SnackBar(content: Text(l10n.vaultActionInvalidConfig)),
           );
         }
         return false;
@@ -265,7 +270,7 @@ class VaultActions {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('配置代码解析失败: $e')),
+          SnackBar(content: Text(l10n.vaultActionParseFailed(e.toString()))),
         );
       }
       return false;
@@ -287,6 +292,7 @@ class VaultActions {
     required JiyueThemeColors colors,
     bool allowUpdateCurrent = false,
   }) async {
+    final l10n = AppLocalizations.of(context);
     final hasSync = config.s3 != null || config.webdav != null;
     final nameCtrl = TextEditingController(text: config.suggestedVaultName);
     var createNewVault = !allowUpdateCurrent;
@@ -303,9 +309,10 @@ class VaultActions {
             return JiyueModalSheet(
               colors: colors,
               icon: 'check',
-              title: '确认导入 PC 端配置',
-              subtitle:
-                  hasSync ? '包含存储同步配置，可一键建库并同步 PC 笔记' : '包含跨端服务配置',
+              title: l10n.vaultActionImportTitle,
+              subtitle: hasSync
+                  ? l10n.vaultActionImportSubtitleSync
+                  : l10n.vaultActionImportSubtitlePlain,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -315,9 +322,9 @@ class VaultActions {
                         colors: colors,
                         fullWidth: true,
                         selectedIndex: createNewVault ? 0 : 1,
-                        items: const [
-                          ('新建同步笔记库', 'folder-plus'),
-                          ('应用到当前库', 'settings'),
+                        items: [
+                          (l10n.vaultActionImportModeNew, 'folder-plus'),
+                          (l10n.vaultActionImportModeCurrent, 'settings'),
                         ],
                         onChanged:
                             (i) =>
@@ -329,8 +336,8 @@ class VaultActions {
                       JiyueTextField(
                         colors: colors,
                         controller: nameCtrl,
-                        label: '新建笔记库名称',
-                        hintText: '默认与 PC 端笔记库同名',
+                        label: l10n.vaultActionImportNameLabel,
+                        hintText: l10n.vaultActionImportNameHint,
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -338,7 +345,7 @@ class VaultActions {
                   if (config.s3 != null) ...[
                     JiyueSectionHeader(
                       colors: colors,
-                      title: 'S3 云端存储配置',
+                      title: l10n.vaultActionImportS3Header,
                       padding: const EdgeInsets.only(bottom: 6),
                     ),
                     JiyueSectionCard(
@@ -347,7 +354,7 @@ class VaultActions {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '存储桶: ${config.s3!.bucket}',
+                            l10n.vaultActionImportBucket(config.s3!.bucket),
                             style: TextStyle(
                               fontSize: JiyueTokens.fontSm,
                               fontWeight: FontWeight.w600,
@@ -356,7 +363,7 @@ class VaultActions {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '端点: ${config.s3!.endpoint}',
+                            l10n.vaultActionImportEndpoint(config.s3!.endpoint),
                             style: TextStyle(
                               fontSize: JiyueTokens.fontXs,
                               color: colors.textSecondary,
@@ -365,7 +372,7 @@ class VaultActions {
                           if (config.s3!.rootPrefix.isNotEmpty) ...[
                             const SizedBox(height: 3),
                             Text(
-                              '路径前缀: ${config.s3!.rootPrefix}',
+                              l10n.vaultActionImportPrefix(config.s3!.rootPrefix),
                               style: TextStyle(
                                 fontSize: JiyueTokens.fontXs,
                                 color: colors.textMuted,
@@ -380,7 +387,7 @@ class VaultActions {
                   if (config.webdav != null) ...[
                     JiyueSectionHeader(
                       colors: colors,
-                      title: 'WebDAV 同步配置',
+                      title: l10n.vaultActionImportDavHeader,
                       padding: const EdgeInsets.only(bottom: 6),
                     ),
                     JiyueSectionCard(
@@ -389,7 +396,7 @@ class VaultActions {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '端点: ${config.webdav!.endpoint}',
+                            l10n.vaultActionImportEndpoint(config.webdav!.endpoint),
                             style: TextStyle(
                               fontSize: JiyueTokens.fontSm,
                               fontWeight: FontWeight.w600,
@@ -399,7 +406,7 @@ class VaultActions {
                           if (config.webdav!.root.isNotEmpty) ...[
                             const SizedBox(height: 3),
                             Text(
-                              '远端路径: ${config.webdav!.root}',
+                              l10n.vaultActionImportDavRoot(config.webdav!.root),
                               style: TextStyle(
                                 fontSize: JiyueTokens.fontXs,
                                 color: colors.textMuted,
@@ -420,8 +427,8 @@ class VaultActions {
                       ),
                       child: JiyueSwitchRow(
                         colors: colors,
-                        title: '导入后立即从云端同步',
-                        subtitle: '自动拉取 PC 端笔记目录与 Markdown 文件',
+                        title: l10n.vaultActionImportPullTitle,
+                        subtitle: l10n.vaultActionImportPullSubtitle,
                         value: pullNow,
                         onChanged: (v) => setSheetState(() => pullNow = v),
                       ),
@@ -431,7 +438,9 @@ class VaultActions {
                   if (config.ai != null) ...[
                     JiyueSectionHeader(
                       colors: colors,
-                      title: 'AI 助手配置 (${config.ai!.providers.length} 个服务商)',
+                      title: l10n.vaultActionImportAiHeader(
+                        config.ai!.providers.length,
+                      ),
                       padding: const EdgeInsets.only(bottom: 6),
                     ),
                     JiyueSectionCard(
@@ -458,7 +467,7 @@ class VaultActions {
                   if (config.memos != null) ...[
                     JiyueSectionHeader(
                       colors: colors,
-                      title: 'Memos 备忘录配置',
+                      title: l10n.vaultActionImportMemosHeader,
                       padding: const EdgeInsets.only(bottom: 6),
                     ),
                     JiyueSectionCard(
@@ -467,7 +476,9 @@ class VaultActions {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '服务端点: ${config.memos!.endpoint}',
+                            l10n.vaultActionImportMemosEndpoint(
+                              config.memos!.endpoint,
+                            ),
                             style: TextStyle(
                               fontSize: JiyueTokens.fontSm,
                               color: colors.textPrimary,
@@ -476,7 +487,7 @@ class VaultActions {
                           if (config.memos!.token.isNotEmpty) ...[
                             const SizedBox(height: 3),
                             Text(
-                              '访问密钥: 已包含凭据',
+                              l10n.vaultActionImportMemosToken,
                               style: TextStyle(
                                 fontSize: JiyueTokens.fontXs,
                                 color: colors.textMuted,
@@ -493,7 +504,7 @@ class VaultActions {
                       Expanded(
                         child: JiyueButton(
                           colors: colors,
-                          label: '取消',
+                          label: l10n.commonCancel,
                           kind: JiyueButtonKind.secondary,
                           expand: true,
                           onPressed:
@@ -504,7 +515,9 @@ class VaultActions {
                       Expanded(
                         child: JiyueButton(
                           colors: colors,
-                          label: importing ? '正在应用...' : '确认导入',
+                          label: importing
+                              ? l10n.vaultActionImporting
+                              : l10n.vaultActionImportConfirm,
                           icon: 'check',
                           loading: importing,
                           kind: JiyueButtonKind.primary,
@@ -542,14 +555,16 @@ class VaultActions {
                                       }
                                     }
 
-                                    String syncFeedback = 'PC 端配置已导入并生效';
+                                    String syncFeedback =
+                                        l10n.vaultActionImportDone;
                                     if (hasSync && pullNow) {
                                       final report =
                                           await vaultService.executeSync();
-                                      syncFeedback =
-                                          report.success
-                                              ? report.message
-                                              : '库已配置，但首次拉取未成功：${report.message}';
+                                      syncFeedback = report.success
+                                          ? report.message
+                                          : l10n.vaultActionImportSyncFailed(
+                                              report.message,
+                                            );
                                     }
 
                                     if (ctx.mounted) {

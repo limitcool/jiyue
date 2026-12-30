@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
 import '../theme/jiyue_theme.dart';
 import '../theme/theme_provider.dart';
 import '../widgets/ai_polish_sheet.dart';
@@ -9,6 +11,8 @@ import '../widgets/jiyue_icon.dart';
 class EditorPage extends StatefulWidget {
   final String notePath;
   final String initialContent;
+  final int? initialModifiedMs;
+  final bool readOnly;
   final ThemeProvider themeProvider;
   final VaultService vaultService;
 
@@ -16,6 +20,8 @@ class EditorPage extends StatefulWidget {
     super.key,
     required this.notePath,
     required this.initialContent,
+    this.initialModifiedMs,
+    this.readOnly = false,
     required this.themeProvider,
     required this.vaultService,
   });
@@ -24,24 +30,275 @@ class EditorPage extends StatefulWidget {
   State<EditorPage> createState() => _EditorPageState();
 }
 
-class _EditorPageState extends State<EditorPage> {
+class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late TextEditingController _controller;
+  late String _baseContent;
   bool _saving = false;
+  bool _allowPop = false;
+  bool _dirty = false;
+
+  String get _draftKey {
+    final vaultId = widget.vaultService.activeVault?.id ?? 'default';
+    return 'jiyue_draft_${vaultId}_${widget.notePath}';
+  }
+
+  bool get _hasUnsavedChanges =>
+      !widget.readOnly && _controller.text != _baseContent;
+
+  void _onTextChanged() {
+    final dirty = _hasUnsavedChanges;
+    if (dirty != _dirty && mounted) {
+      setState(() => _dirty = dirty);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _baseContent = widget.initialContent;
     _controller = TextEditingController(text: widget.initialContent);
+    _controller.addListener(_onTextChanged);
+    if (!widget.readOnly) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkDraft());
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller.removeListener(_onTextChanged);
     _controller.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _persistDraftIfDirty();
+    }
+  }
+
+  Future<void> _persistDraftIfDirty() async {
+    if (!_hasUnsavedChanges) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_draftKey, _controller.text);
+  }
+
+  Future<void> _clearDraft() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_draftKey);
+  }
+
+  Future<void> _checkDraft() async {
+    final prefs = await SharedPreferences.getInstance();
+    final draft = prefs.getString(_draftKey);
+    if (draft == null || draft == _baseContent || !mounted) {
+      if (draft != null && draft == _baseContent) {
+        await prefs.remove(_draftKey);
+      }
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    final colors = widget.themeProvider.colors;
+    final restore = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => JiyueDialog(
+        colors: colors,
+        icon: 'clock',
+        title: l10n.editorDraftFoundTitle,
+        content: Text(
+          l10n.editorDraftFoundBody,
+          style: TextStyle(
+            fontSize: JiyueTokens.fontBase,
+            color: colors.textSecondary,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          JiyueButton(
+            colors: colors,
+            label: l10n.editorDraftDiscard,
+            kind: JiyueButtonKind.secondary,
+            size: JiyueControlSize.sm,
+            onPressed: () => Navigator.of(ctx).pop(false),
+          ),
+          const SizedBox(width: 8),
+          JiyueButton(
+            colors: colors,
+            label: l10n.editorDraftRestore,
+            kind: JiyueButtonKind.primary,
+            size: JiyueControlSize.sm,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (restore == true) {
+      setState(() {
+        _controller.text = draft;
+        _controller.selection = TextSelection.collapsed(offset: draft.length);
+      });
+    } else if (restore == false) {
+      await _clearDraft();
+    }
+  }
+
+  Future<bool> _confirmDiscardOrSave() async {
+    if (!_hasUnsavedChanges) return true;
+    final l10n = AppLocalizations.of(context);
+    final colors = widget.themeProvider.colors;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => JiyueDialog(
+        colors: colors,
+        icon: 'alert-triangle',
+        title: l10n.editorUnsavedTitle,
+        content: Text(
+          l10n.editorUnsavedBody,
+          style: TextStyle(
+            fontSize: JiyueTokens.fontBase,
+            color: colors.textSecondary,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          JiyueButton(
+            colors: colors,
+            label: l10n.editorKeepEditing,
+            kind: JiyueButtonKind.secondary,
+            size: JiyueControlSize.sm,
+            onPressed: () => Navigator.of(ctx).pop('keep'),
+          ),
+          const SizedBox(width: 6),
+          JiyueButton(
+            colors: colors,
+            label: l10n.editorDiscard,
+            kind: JiyueButtonKind.danger,
+            size: JiyueControlSize.sm,
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+          ),
+          const SizedBox(width: 6),
+          JiyueButton(
+            colors: colors,
+            label: l10n.editorSaveAndExit,
+            kind: JiyueButtonKind.primary,
+            size: JiyueControlSize.sm,
+            onPressed: () => Navigator.of(ctx).pop('save'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return false;
+    if (choice == 'discard') {
+      await _clearDraft();
+      return true;
+    }
+    if (choice == 'save') {
+      await _save();
+      return false;
+    }
+    return false;
+  }
+
+  Future<void> _requestBack() async {
+    final canLeave = await _confirmDiscardOrSave();
+    if (canLeave && mounted) {
+      setState(() => _allowPop = true);
+      Navigator.of(context).pop(false);
+    }
+  }
+
   Future<void> _save() async {
+    if (widget.readOnly) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).noteReadOnlyNonUtf8)),
+      );
+      return;
+    }
     setState(() => _saving = true);
+
+    // Check whether the file changed on disk since this editor session began.
+    final latest = await widget.vaultService.getNote(widget.notePath);
+    if (!mounted) return;
+    if (latest != null && latest.nonUtf8) {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).noteReadOnlyNonUtf8)),
+      );
+      return;
+    }
+    final changedExternally = latest != null &&
+        (latest.content != _baseContent ||
+            (widget.initialModifiedMs != null &&
+                latest.modifiedMs != widget.initialModifiedMs &&
+                latest.content != _baseContent));
+    if (changedExternally) {
+      setState(() => _saving = false);
+      final l10n = AppLocalizations.of(context);
+      final colors = widget.themeProvider.colors;
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => JiyueDialog(
+          colors: colors,
+          icon: 'alert-triangle',
+          title: l10n.editorExternalConflictTitle,
+          content: Text(
+            l10n.editorExternalConflictBody,
+            style: TextStyle(
+              fontSize: JiyueTokens.fontBase,
+              color: colors.textSecondary,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            JiyueButton(
+              colors: colors,
+              label: l10n.commonCancel,
+              kind: JiyueButtonKind.secondary,
+              size: JiyueControlSize.sm,
+              onPressed: () => Navigator.of(ctx).pop('cancel'),
+            ),
+            const SizedBox(width: 6),
+            JiyueButton(
+              colors: colors,
+              label: l10n.editorReloadDisk,
+              kind: JiyueButtonKind.secondary,
+              size: JiyueControlSize.sm,
+              onPressed: () => Navigator.of(ctx).pop('reload'),
+            ),
+            const SizedBox(width: 6),
+            JiyueButton(
+              colors: colors,
+              label: l10n.editorOverwrite,
+              kind: JiyueButtonKind.danger,
+              size: JiyueControlSize.sm,
+              onPressed: () => Navigator.of(ctx).pop('overwrite'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (choice == 'reload') {
+        await _clearDraft();
+        setState(() {
+          _baseContent = latest.content;
+          _controller.text = latest.content;
+          _controller.selection =
+              TextSelection.collapsed(offset: latest.content.length);
+          _dirty = false;
+        });
+        return;
+      }
+      if (choice != 'overwrite') {
+        return;
+      }
+      setState(() => _saving = true);
+    }
+
     final ok = await widget.vaultService.saveNote(
       widget.notePath,
       _controller.text,
@@ -49,10 +306,13 @@ class _EditorPageState extends State<EditorPage> {
     if (mounted) {
       setState(() => _saving = false);
       if (ok) {
+        await _clearDraft();
+        if (!mounted) return;
+        setState(() => _allowPop = true);
         Navigator.of(context).pop(true);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('保存失败，请检查写入权限')),
+          SnackBar(content: Text(AppLocalizations.of(context).editorSaveFailed)),
         );
       }
     }
@@ -91,7 +351,7 @@ class _EditorPageState extends State<EditorPage> {
 
     if (targetText.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('笔记内容为空，无法润色')),
+        SnackBar(content: Text(AppLocalizations.of(context).editorAiEmpty)),
       );
       return;
     }
@@ -146,9 +406,17 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
 
-    return Scaffold(
+    return PopScope(
+      canPop: _allowPop || !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _requestBack();
+        }
+      },
+      child: Scaffold(
       backgroundColor: colors.surface,
       appBar: AppBar(
         backgroundColor: colors.panel,
@@ -165,8 +433,8 @@ class _EditorPageState extends State<EditorPage> {
             icon: 'chevron-left',
             size: 34,
             iconSize: 18,
-            tooltip: '返回',
-            onPressed: () => Navigator.of(context).pop(false),
+            tooltip: l10n.commonBack,
+            onPressed: _requestBack,
           ),
         ),
         title: Text(
@@ -185,12 +453,12 @@ class _EditorPageState extends State<EditorPage> {
             child: Center(
               child: JiyueButton(
                 colors: colors,
-                label: _saving ? '保存中' : '完成',
+                label: _saving ? l10n.editorSaving : l10n.editorDone,
                 icon: 'check',
                 loading: _saving,
                 kind: JiyueButtonKind.primary,
                 size: JiyueControlSize.xs,
-                onPressed: _saving ? null : _save,
+                onPressed: (_saving || widget.readOnly) ? null : _save,
               ),
             ),
           ),
@@ -198,6 +466,15 @@ class _EditorPageState extends State<EditorPage> {
       ),
       body: Column(
         children: [
+          if (widget.readOnly)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+              child: JiyueBanner(
+                colors: colors,
+                tone: JiyueBadgeTone.warn,
+                message: l10n.noteReadOnlyNonUtf8,
+              ),
+            ),
           // 快捷编辑栏
           Container(
             height: 40,
@@ -211,34 +488,39 @@ class _EditorPageState extends State<EditorPage> {
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
-                _aiToolButton(colors, () => _openAiPolish()),
+                _aiToolButton(colors, l10n.editorAiPolish, () => _openAiPolish()),
                 _toolButton(
                   '[[ ]]',
-                  '双链',
+                  l10n.editorToolWikilink,
                   () => _insertMarkdown('[[', ']]'),
                   colors,
                 ),
-                _toolButton('#', '大标题', () => _insertMarkdown('# '), colors),
-                _toolButton('##', '二级标题', () => _insertMarkdown('## '), colors),
+                _toolButton('#', l10n.editorToolH1, () => _insertMarkdown('# '), colors),
+                _toolButton('##', l10n.editorToolH2, () => _insertMarkdown('## '), colors),
                 _toolButton(
                   '- [ ]',
-                  '待办',
+                  l10n.editorToolTodo,
                   () => _insertMarkdown('- [ ] '),
                   colors,
                 ),
                 _toolButton(
                   '**B**',
-                  '粗体',
+                  l10n.editorToolBold,
                   () => _insertMarkdown('**', '**'),
                   colors,
                 ),
                 _toolButton(
                   '`code`',
-                  '代码',
+                  l10n.editorToolCode,
                   () => _insertMarkdown('`', '`'),
                   colors,
                 ),
-                _toolButton('> 引用', '引用块', () => _insertMarkdown('> '), colors),
+                _toolButton(
+                  l10n.editorToolQuote,
+                  l10n.editorToolQuoteTooltip,
+                  () => _insertMarkdown('> '),
+                  colors,
+                ),
               ],
             ),
           ),
@@ -248,6 +530,7 @@ class _EditorPageState extends State<EditorPage> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: TextField(
                 controller: _controller,
+                readOnly: widget.readOnly,
                 maxLines: null,
                 expands: true,
                 cursorColor: colors.accent,
@@ -258,7 +541,7 @@ class _EditorPageState extends State<EditorPage> {
                   buttonItems.insert(
                     0,
                     ContextMenuButtonItem(
-                      label: 'AI 润色',
+                      label: l10n.editorAiPolish,
                       onPressed: () {
                         editableTextState.hideToolbar();
                         _openAiPolish();
@@ -278,7 +561,7 @@ class _EditorPageState extends State<EditorPage> {
                 ),
                 decoration: InputDecoration(
                   border: InputBorder.none,
-                  hintText: '开始书写笔记正文 (支持标准 Markdown 及 [[双链]])...',
+                  hintText: l10n.editorBodyHint,
                   hintStyle: TextStyle(
                     fontSize: JiyueTokens.fontBase,
                     color: colors.textMuted,
@@ -289,10 +572,15 @@ class _EditorPageState extends State<EditorPage> {
           ),
         ],
       ),
+      ),
     );
   }
 
-  Widget _aiToolButton(JiyueThemeColors colors, VoidCallback onTap) {
+  Widget _aiToolButton(
+    JiyueThemeColors colors,
+    String label,
+    VoidCallback onTap,
+  ) {
     final radius = BorderRadius.circular(JiyueTokens.radiusSm);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
@@ -320,7 +608,7 @@ class _EditorPageState extends State<EditorPage> {
                 JiyueIcon('sparkles', color: colors.accent, size: 12),
                 const SizedBox(width: 4),
                 Text(
-                  'AI 润色',
+                  label,
                   style: TextStyle(
                     fontSize: JiyueTokens.fontSm,
                     fontWeight: FontWeight.w600,

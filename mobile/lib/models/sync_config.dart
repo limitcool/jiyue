@@ -157,6 +157,7 @@ class SyncResultReport {
   final int deletedRemote;
   final int deletedLocal;
   final int conflicts;
+  final bool targetReset;
   final String message;
 
   SyncResultReport({
@@ -166,6 +167,7 @@ class SyncResultReport {
     required this.deletedRemote,
     required this.deletedLocal,
     required this.conflicts,
+    this.targetReset = false,
     required this.message,
   });
 
@@ -177,6 +179,7 @@ class SyncResultReport {
       deletedRemote: json['deleted_remote'] as int? ?? 0,
       deletedLocal: json['deleted_local'] as int? ?? 0,
       conflicts: json['conflicts'] as int? ?? 0,
+      targetReset: json['target_reset'] as bool? ?? false,
       message: json['message'] as String? ?? '',
     );
   }
@@ -214,7 +217,7 @@ class VaultProfile {
     if (webdavConfig != null) {
       return 'WebDAV';
     }
-    return isExternal ? '本地目录' : '纯本地';
+    return isExternal ? 'Local folder' : 'Local';
   }
 
   Map<String, dynamic>? get activeStoreConfigJson {
@@ -255,7 +258,7 @@ class VaultProfile {
     final rawBookmarks = json['bookmarks'] as List<dynamic>? ?? const [];
     return VaultProfile(
       id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? '未命名笔记库',
+      name: json['name'] as String? ?? 'Untitled Vault',
       path: json['path'] as String? ?? '',
       isExternal: json['is_external'] as bool? ?? false,
       s3Config: s3Map != null ? S3Config.fromJson(s3Map) : null,

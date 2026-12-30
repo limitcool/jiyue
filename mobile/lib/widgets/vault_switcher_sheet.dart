@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/locale_provider.dart';
 import '../theme/jiyue_theme.dart';
 import 'jiyue_controls.dart';
 import 'jiyue_icon.dart';
@@ -37,6 +39,7 @@ class VaultSwitcherSheet extends StatefulWidget {
 
 class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
   Future<void> _confirmRemoveVault(String vaultId, String vaultName) async {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.colors;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -44,9 +47,9 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
         return JiyueDialog(
           colors: colors,
           icon: 'trash',
-          title: '移除笔记库',
+          title: l10n.vaultSwitcherRemoveTitle,
           content: Text(
-            '确认从列表移除笔记库「$vaultName」？手机硬盘中的原有文件夹与 Markdown 文件不会被删除。',
+            l10n.vaultSwitcherRemoveContent(vaultName),
             style: TextStyle(
               fontSize: JiyueTokens.fontBase,
               color: colors.textSecondary,
@@ -56,7 +59,7 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
           actions: [
             JiyueButton(
               colors: colors,
-              label: '取消',
+              label: l10n.commonCancel,
               kind: JiyueButtonKind.secondary,
               size: JiyueControlSize.sm,
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -64,7 +67,7 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
             const SizedBox(width: 8),
             JiyueButton(
               colors: colors,
-              label: '仅从列表移除',
+              label: l10n.vaultSwitcherRemoveAction,
               icon: 'trash',
               kind: JiyueButtonKind.danger,
               size: JiyueControlSize.sm,
@@ -89,6 +92,7 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.colors;
     final vaults = widget.vaultService.vaults;
     final activeId = widget.vaultService.activeVault?.id;
@@ -96,8 +100,8 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
     return JiyueModalSheet(
       colors: colors,
       icon: 'folder',
-      title: '笔记库切换与管理',
-      subtitle: '支持纯本地目录、外部 Obsidian 文件夹与多 S3 前缀隔离',
+      title: l10n.vaultSwitcherTitle,
+      subtitle: l10n.vaultSwitcherSubtitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -105,8 +109,8 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
             JiyueEmptyState(
               colors: colors,
               icon: 'folder',
-              title: '尚未添加笔记库',
-              subtitle: '请使用下方入口新建、打开或扫码导入',
+              title: l10n.vaultSwitcherEmptyTitle,
+              subtitle: l10n.vaultSwitcherEmptySubtitle,
             )
           else
             ...vaults.map((v) {
@@ -167,7 +171,7 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
                               const SizedBox(width: 6),
                               JiyueBadge(
                                 colors: colors,
-                                label: v.syncBadgeLabel,
+                                label: localizedSyncBadgeLabel(l10n, v),
                                 tone:
                                     v.hasRemoteSync
                                         ? JiyueBadgeTone.ok
@@ -195,7 +199,7 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
                       size: 30,
                       iconSize: 15,
                       danger: true,
-                      tooltip: '从列表移除',
+                      tooltip: l10n.vaultSwitcherRemoveTooltip,
                       onPressed: () => _confirmRemoveVault(v.id, v.name),
                     ),
                   ],
@@ -206,7 +210,7 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
           const SizedBox(height: 8),
           JiyueSectionHeader(
             colors: colors,
-            title: '添加笔记库',
+            title: l10n.vaultSwitcherAddHeader,
             padding: const EdgeInsets.only(bottom: 8),
           ),
           Row(
@@ -214,7 +218,7 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
               Expanded(
                 child: JiyueButton(
                   colors: colors,
-                  label: '扫码导入',
+                  label: l10n.settingsScanImport,
                   icon: 'qrcode',
                   kind: JiyueButtonKind.primary,
                   size: JiyueControlSize.sm,
@@ -237,7 +241,7 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
               Expanded(
                 child: JiyueButton(
                   colors: colors,
-                  label: '打开文件夹',
+                  label: l10n.vaultSwitcherOpenFolder,
                   icon: 'folder-open',
                   kind: JiyueButtonKind.secondary,
                   size: JiyueControlSize.sm,
@@ -258,7 +262,7 @@ class _VaultSwitcherSheetState extends State<VaultSwitcherSheet> {
               Expanded(
                 child: JiyueButton(
                   colors: colors,
-                  label: '新建空白库',
+                  label: l10n.vaultSwitcherNewLocal,
                   icon: 'folder-plus',
                   kind: JiyueButtonKind.secondary,
                   size: JiyueControlSize.sm,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
 import '../models/note.dart';
 import '../services/platform_bridge.dart';
 import '../theme/jiyue_theme.dart';
@@ -87,10 +88,11 @@ class _InboxPageState extends State<InboxPage> {
       await _load();
       widget.onVaultMutated();
       if (mounted) {
+        final l10n = AppLocalizations.of(context);
         final msg = switch (_mode) {
-          _CaptureMode.stream => '已记入随手记',
-          _CaptureMode.todo => '已添加待办',
-          _CaptureMode.daily => '已追加到今日日记',
+          _CaptureMode.stream => l10n.inboxSavedStream,
+          _CaptureMode.todo => l10n.inboxSavedTodo,
+          _CaptureMode.daily => l10n.inboxSavedDaily,
         };
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(msg)),
@@ -124,7 +126,11 @@ class _InboxPageState extends State<InboxPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(res.success ? '图片已导入随手记' : res.message),
+            content: Text(
+              res.success
+                  ? AppLocalizations.of(context).inboxImageImported
+                  : res.message,
+            ),
           ),
         );
       }
@@ -161,7 +167,7 @@ class _InboxPageState extends State<InboxPage> {
       widget.onVaultMutated();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已移除条目')),
+          SnackBar(content: Text(AppLocalizations.of(context).inboxEntryRemoved)),
         );
       }
     }
@@ -169,6 +175,7 @@ class _InboxPageState extends State<InboxPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.colors;
     final openTodos = _summary.todos.where((t) => !t.done).toList();
     final visibleTodos =
@@ -195,7 +202,7 @@ class _InboxPageState extends State<InboxPage> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '快速捕捉',
+                        l10n.inboxQuickCapture,
                         style: TextStyle(
                           fontSize: JiyueTokens.fontBase,
                           fontWeight: FontWeight.w600,
@@ -205,7 +212,7 @@ class _InboxPageState extends State<InboxPage> {
                     ),
                     JiyueButton(
                       colors: colors,
-                      label: '今日日记',
+                      label: l10n.inboxTodayDaily,
                       icon: 'calendar-event',
                       kind: JiyueButtonKind.ghost,
                       size: JiyueControlSize.xs,
@@ -219,9 +226,9 @@ class _InboxPageState extends State<InboxPage> {
                   controller: _inputCtrl,
                   maxLines: 3,
                   hintText: switch (_mode) {
-                    _CaptureMode.stream => '记录此刻想法、摘录或备忘，写入随手记...',
-                    _CaptureMode.todo => '输入待办事项（将写入 - [ ] ）...',
-                    _CaptureMode.daily => '追加到今日日记的时间线...',
+                    _CaptureMode.stream => l10n.inboxHintStream,
+                    _CaptureMode.todo => l10n.inboxHintTodo,
+                    _CaptureMode.daily => l10n.inboxHintDaily,
                   },
                 ),
                 const SizedBox(height: 10),
@@ -234,7 +241,7 @@ class _InboxPageState extends State<InboxPage> {
                           children: [
                             JiyueChoiceChip(
                               colors: colors,
-                              label: '随手记',
+                              label: l10n.inboxModeStream,
                               icon: 'bulb',
                               selected: _mode == _CaptureMode.stream,
                               onTap: () => setState(() => _mode = _CaptureMode.stream),
@@ -242,7 +249,7 @@ class _InboxPageState extends State<InboxPage> {
                             const SizedBox(width: 6),
                             JiyueChoiceChip(
                               colors: colors,
-                              label: '待办',
+                              label: l10n.inboxModeTodo,
                               icon: 'checkbox',
                               selected: _mode == _CaptureMode.todo,
                               onTap: () => setState(() => _mode = _CaptureMode.todo),
@@ -250,7 +257,7 @@ class _InboxPageState extends State<InboxPage> {
                             const SizedBox(width: 6),
                             JiyueChoiceChip(
                               colors: colors,
-                              label: '日记',
+                              label: l10n.inboxModeDaily,
                               icon: 'calendar',
                               selected: _mode == _CaptureMode.daily,
                               onTap: () => setState(() => _mode = _CaptureMode.daily),
@@ -263,13 +270,13 @@ class _InboxPageState extends State<InboxPage> {
                     JiyueIconButton(
                       colors: colors,
                       icon: 'photo',
-                      tooltip: '导入图片到随手记',
+                      tooltip: l10n.inboxImportImageTooltip,
                       onPressed: _submitting ? null : _pickAndImportImage,
                     ),
                     const SizedBox(width: 6),
                     JiyueButton(
                       colors: colors,
-                      label: '记录',
+                      label: l10n.inboxRecord,
                       icon: 'check',
                       kind: JiyueButtonKind.primary,
                       size: JiyueControlSize.sm,
@@ -289,7 +296,7 @@ class _InboxPageState extends State<InboxPage> {
               children: [
                 JiyueChoiceChip(
                   colors: colors,
-                  label: '随手记 (${_summary.captures.length})',
+                  label: l10n.inboxTabStreamCount(_summary.captures.length),
                   icon: 'bulb',
                   selected: _section == 0,
                   onTap: () => setState(() => _section = 0),
@@ -297,7 +304,7 @@ class _InboxPageState extends State<InboxPage> {
                 const SizedBox(width: 8),
                 JiyueChoiceChip(
                   colors: colors,
-                  label: '笔记待办 (${openTodos.length})',
+                  label: l10n.inboxTabTodosCount(openTodos.length),
                   icon: 'checkbox',
                   selected: _section == 1,
                   onTap: () => setState(() => _section = 1),
@@ -306,7 +313,7 @@ class _InboxPageState extends State<InboxPage> {
                 if (_section == 1)
                   JiyueChoiceChip(
                     colors: colors,
-                    label: _showDoneTodos ? '隐藏已完成' : '显示已完成',
+                    label: _showDoneTodos ? l10n.inboxHideDone : l10n.inboxShowDone,
                     selected: _showDoneTodos,
                     onTap: () => setState(() => _showDoneTodos = !_showDoneTodos),
                   ),
@@ -320,22 +327,25 @@ class _InboxPageState extends State<InboxPage> {
               child: Center(child: CircularProgressIndicator()),
             )
           else if (_section == 0)
-            ..._buildCapturesList(colors)
+            ..._buildCapturesList(l10n, colors)
           else
-            ..._buildTodosList(colors, visibleTodos),
+            ..._buildTodosList(l10n, colors, visibleTodos),
         ],
       ),
     );
   }
 
-  List<Widget> _buildCapturesList(JiyueThemeColors colors) {
+  List<Widget> _buildCapturesList(
+    AppLocalizations l10n,
+    JiyueThemeColors colors,
+  ) {
     if (_summary.captures.isEmpty) {
       return [
         JiyueEmptyState(
           colors: colors,
           icon: 'bulb',
-          title: '暂无随手记',
-          subtitle: '上方输入灵感即可写入 ${_summary.streamPath}，或从其他应用分享图文到这里',
+          title: l10n.inboxEmptyTitle,
+          subtitle: l10n.inboxEmptySubtitle(_summary.streamPath),
         ),
       ];
     }
@@ -375,11 +385,11 @@ class _InboxPageState extends State<InboxPage> {
                   icon: 'copy',
                   size: 26,
                   iconSize: 13,
-                  tooltip: '复制内容',
+                  tooltip: l10n.inboxCopyTooltip,
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: item.content));
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('已复制随手记内容')),
+                      SnackBar(content: Text(l10n.inboxCopied)),
                     );
                   },
                 ),
@@ -388,7 +398,7 @@ class _InboxPageState extends State<InboxPage> {
                   icon: 'trash',
                   size: 26,
                   iconSize: 13,
-                  tooltip: '移除条目',
+                  tooltip: l10n.inboxRemoveTooltip,
                   onPressed: () => _deleteCapture(item),
                 ),
               ],
@@ -437,6 +447,7 @@ class _InboxPageState extends State<InboxPage> {
   }
 
   List<Widget> _buildTodosList(
+    AppLocalizations l10n,
     JiyueThemeColors colors,
     List<InboxTodo> items,
   ) {
@@ -445,8 +456,8 @@ class _InboxPageState extends State<InboxPage> {
         JiyueEmptyState(
           colors: colors,
           icon: 'checkbox',
-          title: '没有待处理的笔记待办',
-          subtitle: '在随手记、日记或笔记中使用 - [ ] 即可在这里汇总并原地勾选',
+          title: l10n.inboxTodosEmptyTitle,
+          subtitle: l10n.inboxTodosEmptySubtitle,
         ),
       ];
     }
@@ -492,9 +503,9 @@ class _InboxPageState extends State<InboxPage> {
                       JiyueBadge(
                         colors: colors,
                         label: switch (todo.group) {
-                          'today' => '今日日记',
-                          'core' => '核心目录',
-                          _ => '笔记',
+                          'today' => l10n.inboxGroupToday,
+                          'core' => l10n.inboxGroupCore,
+                          _ => l10n.inboxGroupNote,
                         },
                         tone: todo.group == 'today'
                             ? JiyueBadgeTone.accent

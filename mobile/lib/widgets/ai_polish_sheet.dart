@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/locale_provider.dart';
 import '../models/exported_config.dart';
 import '../services/ai_service.dart';
 import '../theme/jiyue_theme.dart';
@@ -61,7 +63,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
     final text = widget.initialText.trim();
     if (text.isEmpty) {
       setState(() {
-        _errorMessage = '请先提供需要润色或总结的文本';
+        _errorMessage = AppLocalizations.of(context).polishEmptyInput;
       });
       return;
     }
@@ -98,15 +100,16 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
     if (_resultText == null) return;
     Clipboard.setData(ClipboardData(text: _resultText!));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('已复制润色内容到剪贴板'),
-        duration: Duration(seconds: 1),
+      SnackBar(
+        content: Text(AppLocalizations.of(context).polishCopied),
+        duration: const Duration(seconds: 1),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final aiConfig = widget.vaultService.aiConfig;
 
@@ -161,7 +164,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
     return JiyueModalSheet(
       colors: colors,
       icon: 'sparkles',
-      title: 'AI 智能润色',
+      title: l10n.polishTitle,
       headerTrailing: providerPicker,
       scrollable: false,
       maxHeightFactor: 0.85,
@@ -174,14 +177,14 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
                   child: JiyueEmptyState(
                     colors: colors,
                     icon: 'info-circle',
-                    title: '未检测到已配置的 AI 服务商',
-                    subtitle: '请在设置中配置服务商，或使用「扫码导入」同步 PC 端配置',
+                    title: l10n.polishNoProviderTitle,
+                    subtitle: l10n.polishNoProviderSubtitle,
                   ),
                 ),
                 const SizedBox(height: 12),
                 JiyueButton(
                   colors: colors,
-                  label: '关闭',
+                  label: l10n.commonClose,
                   kind: JiyueButtonKind.secondary,
                   expand: true,
                   onPressed: () => Navigator.of(context).pop(),
@@ -202,7 +205,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
                         child: JiyueChoiceChip(
                           colors: colors,
                           icon: style.icon,
-                          label: style.label,
+                          label: localizedPolishStyleLabel(l10n, style),
                           selected: isSelected,
                           onTap: () {
                             setState(() => _currentStyle = style);
@@ -220,7 +223,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
                     child: JiyueSectionCard(
                       colors: colors,
                       padding: const EdgeInsets.all(12),
-                      child: _buildContentArea(colors),
+                      child: _buildContentArea(l10n, colors),
                     ),
                   ),
                 ),
@@ -231,7 +234,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
                       Expanded(
                         child: JiyueButton(
                           colors: colors,
-                          label: '插入下方',
+                          label: l10n.polishInsertBelow,
                           icon: 'arrow-down',
                           kind: JiyueButtonKind.secondary,
                           expand: true,
@@ -245,7 +248,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
                       Expanded(
                         child: JiyueButton(
                           colors: colors,
-                          label: '替换原内容',
+                          label: l10n.polishReplace,
                           icon: 'check',
                           kind: JiyueButtonKind.primary,
                           expand: true,
@@ -260,7 +263,9 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
                 else if (_isLoading)
                   Center(
                     child: Text(
-                      '正在使用 ${_currentStyle.label} 模式生成，请稍候...',
+                      l10n.polishGenerating(
+                        localizedPolishStyleLabel(l10n, _currentStyle),
+                      ),
                       style: TextStyle(
                         fontSize: JiyueTokens.fontSm,
                         color: colors.textMuted,
@@ -272,7 +277,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
     );
   }
 
-  Widget _buildContentArea(JiyueThemeColors colors) {
+  Widget _buildContentArea(AppLocalizations l10n, JiyueThemeColors colors) {
     if (_isLoading) {
       return Center(
         child: Column(
@@ -288,7 +293,9 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
             ),
             const SizedBox(height: 10),
             Text(
-              '正在以「${_currentStyle.label}」风格重塑文本...',
+              l10n.polishReshaping(
+                localizedPolishStyleLabel(l10n, _currentStyle),
+              ),
               style: TextStyle(
                 fontSize: JiyueTokens.fontBase,
                 color: colors.textMuted,
@@ -307,7 +314,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
             JiyueIcon('alert-triangle', color: colors.danger, size: 26),
             const SizedBox(height: 8),
             Text(
-              '润色请求失败',
+              l10n.polishFailedTitle,
               style: TextStyle(
                 fontSize: JiyueTokens.fontBase,
                 fontWeight: FontWeight.w600,
@@ -329,7 +336,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
             const SizedBox(height: 12),
             JiyueButton(
               colors: colors,
-              label: '重试',
+              label: l10n.commonRetry,
               icon: 'refresh',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,
@@ -363,7 +370,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
               icon: 'copy',
               size: 28,
               iconSize: 15,
-              tooltip: '复制内容',
+              tooltip: l10n.inboxCopyTooltip,
               onPressed: _copyResult,
             ),
           ),
@@ -373,7 +380,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
 
     return Center(
       child: Text(
-        '选择上方风格后开始润色',
+        l10n.polishIdleHint,
         style: TextStyle(
           fontSize: JiyueTokens.fontSm,
           color: colors.textMuted,

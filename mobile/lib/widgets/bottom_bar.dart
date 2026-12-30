@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/app_localizations.dart';
 import '../theme/jiyue_theme.dart';
 import 'jiyue_icon.dart';
 
@@ -16,11 +17,12 @@ class JiyueBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const tabs = [
-      ('folder', '笔记库'),
-      ('calendar', '速记'),
-      ('search', '检索'),
-      ('settings', '设置'),
+    final l10n = AppLocalizations.of(context);
+    final tabs = [
+      ('folder', l10n.tabVault),
+      ('calendar', l10n.tabInbox),
+      ('search', l10n.tabSearch),
+      ('settings', l10n.tabSettings),
     ];
 
     return Container(

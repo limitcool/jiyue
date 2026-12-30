@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiyue_mobile/bridge/vault_service.dart';
+import 'package:jiyue_mobile/l10n/app_localizations.dart';
 import 'package:jiyue_mobile/models/note.dart';
 import 'package:jiyue_mobile/models/note_folder.dart';
 import 'package:jiyue_mobile/theme/jiyue_theme.dart';
@@ -125,6 +126,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: VaultPage(
             themeProvider: themeProvider,
             vaultService: service,
@@ -239,6 +243,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: VaultPage(
             themeProvider: themeProvider,
             vaultService: service,

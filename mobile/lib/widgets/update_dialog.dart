@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../l10n/app_localizations.dart';
 import '../services/update_service.dart';
 import '../theme/jiyue_theme.dart';
 import '../theme/theme_provider.dart';
@@ -133,7 +134,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
   void _copyUrlWithNotice(String url) {
     Clipboard.setData(ClipboardData(text: url));
     setState(() {
-      _errorMessage = '未能直接打开浏览器，已将下载链接复制到剪贴板。';
+      _errorMessage = AppLocalizations.of(context).updateCopyNotice;
       if (_stage == _UpdateStage.idle) {
         _stage = _UpdateStage.error;
       }
@@ -143,12 +144,15 @@ class _UpdateDialogState extends State<UpdateDialog> {
   void _copyReleaseUrl() {
     Clipboard.setData(ClipboardData(text: widget.result.releaseUrl));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制 GitHub 发布页链接至剪贴板')),
+      SnackBar(
+        content: Text(AppLocalizations.of(context).updateReleaseLinkCopied),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.themeProvider.colors;
     final result = widget.result;
 
@@ -156,13 +160,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
       return JiyueDialog(
         colors: colors,
         icon: 'check',
-        title: '当前已是最新版本',
+        title: l10n.updateUpToDateTitle,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '霁月 Jiyue Mobile (v${result.currentVersion})',
+              '${l10n.appTitle} Mobile (v${result.currentVersion})',
               style: TextStyle(
                 fontSize: JiyueTokens.fontMd,
                 fontWeight: FontWeight.w600,
@@ -171,7 +175,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
             ),
             const SizedBox(height: 6),
             Text(
-              '暂无可用更新，您已享受最新特性与安全优化。',
+              l10n.updateUpToDateSubtitle,
               style: TextStyle(
                 fontSize: JiyueTokens.fontSm,
                 color: colors.textMuted,
@@ -183,7 +187,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         actions: [
           JiyueButton(
             colors: colors,
-            label: '确定',
+            label: l10n.commonConfirm,
             kind: JiyueButtonKind.primary,
             size: JiyueControlSize.sm,
             onPressed: () => Navigator.of(context).pop(),
@@ -200,14 +204,14 @@ class _UpdateDialogState extends State<UpdateDialog> {
         _totalBytes > 0 ? (_receivedBytes / _totalBytes).clamp(0.0, 1.0) : null;
     final percentText = progressValue != null
         ? '${(progressValue * 100).round()}%'
-        : '下载中';
+        : l10n.updateDownloading;
 
     return PopScope(
       canPop: _stage != _UpdateStage.downloading,
       child: JiyueDialog(
         colors: colors,
         icon: 'sparkles',
-        title: '发现新版本',
+        title: l10n.updateNewVersionTitle,
         badge: JiyueBadge(
           colors: colors,
           label: 'v${result.latestVersion}',
@@ -230,7 +234,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        '当前版本: v${result.currentVersion}',
+                        l10n.updateCurrentVersion(result.currentVersion),
                         style: TextStyle(
                           fontSize: JiyueTokens.fontXs,
                           color: colors.textMuted,
@@ -238,7 +242,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       ),
                       if (sizeStr != null)
                         Text(
-                          '安装包: $sizeStr',
+                          l10n.updatePackageSize(sizeStr),
                           style: TextStyle(
                             fontSize: JiyueTokens.fontXs,
                             fontWeight: FontWeight.w600,
@@ -259,16 +263,26 @@ class _UpdateDialogState extends State<UpdateDialog> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              _totalBytes > 0
-                                  ? '正在下载安装包 (${UpdateService.formatFileSize(_receivedBytes)} / ${UpdateService.formatFileSize(_totalBytes)})'
-                                  : '正在下载安装包 (${UpdateService.formatFileSize(_receivedBytes)})',
-                              style: TextStyle(
-                                fontSize: JiyueTokens.fontXs,
-                                fontWeight: FontWeight.w600,
-                                color: colors.textPrimary,
+                            Expanded(
+                              child: Text(
+                                _totalBytes > 0
+                                    ? l10n.updateDownloadingProgress(
+                                        UpdateService.formatFileSize(_receivedBytes),
+                                        UpdateService.formatFileSize(_totalBytes),
+                                      )
+                                    : l10n.updateDownloadingBytes(
+                                        UpdateService.formatFileSize(_receivedBytes),
+                                      ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: JiyueTokens.fontXs,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textPrimary,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 6),
                             Text(
                               percentText,
                               style: TextStyle(
@@ -299,8 +313,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     colors: colors,
                     tone: JiyueBadgeTone.warn,
                     icon: 'alert-triangle',
-                    message:
-                        '安装包已下载完成。请在系统设置中开启“允许安装来自此来源的应用”，返回后点击“继续安装”。',
+                    message: l10n.updateWaitingPermission,
                   ),
                 ] else if (_stage == _UpdateStage.readyToInstall) ...[
                   const SizedBox(height: 10),
@@ -308,7 +321,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     colors: colors,
                     tone: JiyueBadgeTone.ok,
                     icon: 'check',
-                    message: '已拉起系统安装界面；若未自动弹出，可点击下方“重新安装”。',
+                    message: l10n.updateReadyToInstall,
                   ),
                 ] else if (_stage == _UpdateStage.error &&
                     _errorMessage != null) ...[
@@ -323,7 +336,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 const SizedBox(height: 12),
                 JiyueSectionHeader(
                   colors: colors,
-                  title: '更新日志',
+                  title: l10n.updateNotesHeader,
                   padding: const EdgeInsets.only(bottom: 6),
                 ),
                 JiyueSectionCard(
@@ -408,7 +421,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           ),
                         )
                       : Text(
-                          '本次更新包含了性能改进与功能优化。',
+                          l10n.updateNotesEmpty,
                           style: TextStyle(
                             fontSize: JiyueTokens.fontSm,
                             color: colors.textMuted,
@@ -419,12 +432,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
             ),
           ),
         ),
-        actions: _buildActions(colors, apk, sizeStr),
+        actions: _buildActions(l10n, colors, apk, sizeStr),
       ),
     );
   }
 
   List<Widget> _buildActions(
+    AppLocalizations l10n,
     JiyueThemeColors colors,
     ReleaseAsset? apk,
     String? sizeStr,
@@ -435,7 +449,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           Expanded(
             child: JiyueButton(
               colors: colors,
-              label: '取消下载',
+              label: l10n.updateCancelDownload,
               icon: 'x',
               kind: JiyueButtonKind.secondary,
               size: JiyueControlSize.sm,
@@ -449,7 +463,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         return [
           JiyueButton(
             colors: colors,
-            label: '权限设置',
+            label: l10n.updatePermissionSettings,
             kind: JiyueButtonKind.secondary,
             size: JiyueControlSize.sm,
             onPressed: () => UpdateService.openInstallPermissionSettings(),
@@ -458,7 +472,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           Expanded(
             child: JiyueButton(
               colors: colors,
-              label: '继续安装',
+              label: l10n.updateContinueInstall,
               icon: 'download',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,
@@ -474,7 +488,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         return [
           JiyueButton(
             colors: colors,
-            label: '关闭',
+            label: l10n.commonClose,
             kind: JiyueButtonKind.secondary,
             size: JiyueControlSize.sm,
             onPressed: () => Navigator.of(context).pop(),
@@ -483,7 +497,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           Expanded(
             child: JiyueButton(
               colors: colors,
-              label: '重新安装',
+              label: l10n.updateReinstall,
               icon: 'download',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,
@@ -499,7 +513,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         return [
           JiyueButton(
             colors: colors,
-            label: '浏览器',
+            label: l10n.updateBrowser,
             icon: 'link',
             kind: JiyueButtonKind.secondary,
             size: JiyueControlSize.sm,
@@ -509,7 +523,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           Expanded(
             child: JiyueButton(
               colors: colors,
-              label: apk != null ? '重试下载' : '打开发布页',
+              label: apk != null ? l10n.updateRetryDownload : l10n.updateOpenReleasePage,
               icon: 'refresh',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,
@@ -524,20 +538,20 @@ class _UpdateDialogState extends State<UpdateDialog> {
           JiyueIconButton(
             colors: colors,
             icon: 'copy',
-            tooltip: '复制发布页链接',
+            tooltip: l10n.updateCopyReleaseUrlTooltip,
             onPressed: _copyReleaseUrl,
           ),
           const SizedBox(width: 6),
           JiyueIconButton(
             colors: colors,
             icon: 'link',
-            tooltip: '在浏览器中查看',
+            tooltip: l10n.updateViewInBrowserTooltip,
             onPressed: _launchExternalBrowser,
           ),
           const SizedBox(width: 8),
           JiyueButton(
             colors: colors,
-            label: '稍后',
+            label: l10n.commonLater,
             kind: JiyueButtonKind.secondary,
             size: JiyueControlSize.sm,
             onPressed: () => Navigator.of(context).pop(),
@@ -547,8 +561,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
             child: JiyueButton(
               colors: colors,
               label: apk != null
-                  ? (sizeStr != null ? '立即更新 ($sizeStr)' : '立即下载更新')
-                  : '前往发布页',
+                  ? (sizeStr != null ? l10n.updateNowWithSize(sizeStr) : l10n.updateNow)
+                  : l10n.updateGoToReleases,
               icon: 'download',
               kind: JiyueButtonKind.primary,
               size: JiyueControlSize.sm,

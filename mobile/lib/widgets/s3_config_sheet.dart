@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
 import '../models/sync_config.dart';
 import '../theme/jiyue_theme.dart';
 import 'jiyue_controls.dart';
@@ -53,6 +54,9 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
   late final TextEditingController _davPassCtrl;
   late final TextEditingController _davRootCtrl;
 
+  // Shared optional E2EE passphrase
+  late final TextEditingController _e2eeCtrl;
+
   bool _testing = false;
   JiyueBadgeTone? _testTone;
   String? _testMessage;
@@ -80,6 +84,10 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
     _davRootCtrl = TextEditingController(
       text: dav?.root ?? 'jiyue/${widget.vaultService.vaultName}/',
     );
+    final existingPassphrase = (s3?.e2eePassphrase.trim().isNotEmpty ?? false)
+        ? s3!.e2eePassphrase
+        : (dav?.e2eePassphrase ?? '');
+    _e2eeCtrl = TextEditingController(text: existingPassphrase);
   }
 
   @override
@@ -94,6 +102,7 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
     _davUserCtrl.dispose();
     _davPassCtrl.dispose();
     _davRootCtrl.dispose();
+    _e2eeCtrl.dispose();
     super.dispose();
   }
 
@@ -111,6 +120,7 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
       secretAccessKey: _secretKeyCtrl.text.trim(),
       rootPrefix: _prefixCtrl.text.trim(),
       forcePathStyle: _forcePathStyle,
+      e2eePassphrase: _e2eeCtrl.text.trim(),
     );
   }
 
@@ -122,17 +132,19 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
       username: _davUserCtrl.text.trim(),
       password: _davPassCtrl.text,
       root: _davRootCtrl.text.trim(),
+      e2eePassphrase: _e2eeCtrl.text.trim(),
     );
   }
 
   Future<void> _testConnection() async {
+    final l10n = AppLocalizations.of(context);
     final Map<String, dynamic>? storeJson;
     if (_backendIndex == 0) {
       storeJson = _buildS3Config()?.toJson();
       if (storeJson == null) {
         setState(() {
           _testTone = JiyueBadgeTone.warn;
-          _testMessage = '请先填写 S3 端点 URL 与存储桶名称';
+          _testMessage = l10n.s3NeedFields;
         });
         return;
       }
@@ -141,7 +153,7 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
       if (storeJson == null) {
         setState(() {
           _testTone = JiyueBadgeTone.warn;
-          _testMessage = '请先填写 WebDAV 服务端点 URL';
+          _testMessage = l10n.s3NeedDavEndpoint;
         });
         return;
       }
@@ -150,7 +162,7 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
     setState(() {
       _testing = true;
       _testTone = JiyueBadgeTone.neutral;
-      _testMessage = '正在通过 Rust 引擎校验可达性、列举与写入权限...';
+      _testMessage = l10n.s3TestingMsg;
     });
 
     final result = await widget.vaultService.testSyncConnection(storeJson);
@@ -160,23 +172,24 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
       _testTone = result.success ? JiyueBadgeTone.ok : JiyueBadgeTone.danger;
       _testMessage = result.message.isNotEmpty
           ? result.message
-          : (result.success ? '连接校验通过（可读可写）' : '连接校验失败');
+          : (result.success ? l10n.s3TestOk : l10n.s3TestFailed);
     });
   }
 
   Future<void> _saveConfig() async {
+    final l10n = AppLocalizations.of(context);
     if (_backendIndex == 0) {
       final cfg = _buildS3Config();
       if (cfg == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('S3 存储桶端点与名称不可为空')),
+          SnackBar(content: Text(l10n.s3SaveMissing)),
         );
         return;
       }
       await widget.vaultService.saveS3Config(cfg);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已为当前笔记库保存 S3 同步配置')),
+          SnackBar(content: Text(l10n.s3SaveDone)),
         );
         Navigator.of(context).pop();
       }
@@ -184,14 +197,14 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
       final cfg = _buildWebDavConfig();
       if (cfg == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('WebDAV 服务端点不可为空')),
+          SnackBar(content: Text(l10n.s3DavSaveMissing)),
         );
         return;
       }
       await widget.vaultService.saveWebDavConfig(cfg);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已为当前笔记库保存 WebDAV 同步配置')),
+          SnackBar(content: Text(l10n.s3DavSaveDone)),
         );
         Navigator.of(context).pop();
       }
@@ -199,10 +212,11 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
   }
 
   Future<void> _unbindSync() async {
+    final l10n = AppLocalizations.of(context);
     await widget.vaultService.clearSyncConfig();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已解绑远端同步，笔记库已转为纯本地模式')),
+        SnackBar(content: Text(l10n.s3UnbindDone)),
       );
       Navigator.of(context).pop();
     }
@@ -210,14 +224,15 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.colors;
     final hasRemoteSync = widget.vaultService.activeVault?.hasRemoteSync ?? false;
 
     return JiyueModalSheet(
       colors: colors,
       icon: 'link',
-      title: '笔记库同步设置',
-      subtitle: '当前库：${widget.vaultService.vaultName}（多库按前缀独立隔离）',
+      title: l10n.s3Title,
+      subtitle: l10n.s3Subtitle(widget.vaultService.vaultName),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -225,8 +240,8 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
             colors: colors,
             fullWidth: true,
             selectedIndex: _backendIndex,
-            items: const [
-              ('S3 对象存储', 'link'),
+            items: [
+              (l10n.s3TabS3, 'link'),
               ('WebDAV', 'folder'),
             ],
             onChanged: (idx) {
@@ -243,8 +258,8 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
             JiyueTextField(
               colors: colors,
               controller: _endpointCtrl,
-              label: 'S3 服务端点 (Endpoint URL)',
-              hintText: '例如: https://s3.init.cool 或 R2 端点',
+              label: l10n.s3EndpointLabel,
+              hintText: l10n.s3EndpointHint,
             ),
             const SizedBox(height: 12),
             Row(
@@ -254,8 +269,8 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
                   child: JiyueTextField(
                     colors: colors,
                     controller: _bucketCtrl,
-                    label: '存储桶 (Bucket)',
-                    hintText: '例如: jiyue',
+                    label: l10n.s3BucketLabel,
+                    hintText: l10n.s3BucketHint,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -264,7 +279,7 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
                   child: JiyueTextField(
                     colors: colors,
                     controller: _regionCtrl,
-                    label: '区域 (Region)',
+                    label: l10n.s3RegionLabel,
                     hintText: 'us-east-1',
                   ),
                 ),
@@ -274,23 +289,23 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
             JiyueTextField(
               colors: colors,
               controller: _accessKeyCtrl,
-              label: 'Access Key ID',
-              hintText: '输入 S3 访问密钥 ID',
+              label: l10n.s3AccessKeyLabel,
+              hintText: l10n.s3AccessKeyHint,
             ),
             const SizedBox(height: 12),
             JiyueTextField(
               colors: colors,
               controller: _secretKeyCtrl,
               obscureText: true,
-              label: 'Secret Access Key',
-              hintText: '输入 S3 私有访问密钥',
+              label: l10n.s3SecretKeyLabel,
+              hintText: l10n.s3SecretKeyHint,
             ),
             const SizedBox(height: 12),
             JiyueTextField(
               colors: colors,
               controller: _prefixCtrl,
-              label: '路径前缀 (Root Prefix, 用于多库隔离)',
-              hintText: '例如: jiyue/MyObsidian/ (需与 PC 端一致)',
+              label: l10n.s3PrefixLabel,
+              hintText: l10n.s3PrefixHint,
             ),
             const SizedBox(height: 12),
             JiyueSectionCard(
@@ -298,8 +313,8 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: JiyueSwitchRow(
                 colors: colors,
-                title: '路径寻址模式 (Path-Style)',
-                subtitle: '适用于 MinIO、RustFS 与私有 S3 服务',
+                title: l10n.s3PathStyleTitle,
+                subtitle: l10n.s3PathStyleSubtitle,
                 value: _forcePathStyle,
                 onChanged: (v) => setState(() => _forcePathStyle = v),
               ),
@@ -308,32 +323,41 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
             JiyueTextField(
               colors: colors,
               controller: _davEndpointCtrl,
-              label: 'WebDAV 服务端点 (Endpoint URL)',
-              hintText: '例如: https://dav.jianguoyun.com/dav/',
+              label: l10n.s3DavEndpointLabel,
+              hintText: l10n.s3DavEndpointHint,
             ),
             const SizedBox(height: 12),
             JiyueTextField(
               colors: colors,
               controller: _davUserCtrl,
-              label: '用户名',
-              hintText: '输入 WebDAV 登录账号',
+              label: l10n.s3DavUserLabel,
+              hintText: l10n.s3DavUserHint,
             ),
             const SizedBox(height: 12),
             JiyueTextField(
               colors: colors,
               controller: _davPassCtrl,
               obscureText: true,
-              label: '应用密码 / Token',
-              hintText: '输入 WebDAV 授权密码',
+              label: l10n.s3DavPassLabel,
+              hintText: l10n.s3DavPassHint,
             ),
             const SizedBox(height: 12),
             JiyueTextField(
               colors: colors,
               controller: _davRootCtrl,
-              label: '远端目录路径 (Root)',
-              hintText: '例如: jiyue/MyObsidian/',
+              label: l10n.s3DavRootLabel,
+              hintText: l10n.s3DavRootHint,
             ),
           ],
+
+          const SizedBox(height: 12),
+          JiyueTextField(
+            colors: colors,
+            controller: _e2eeCtrl,
+            obscureText: true,
+            label: l10n.s3E2eeLabel,
+            hintText: l10n.s3E2eeHint,
+          ),
 
           const SizedBox(height: 12),
           if (_testMessage != null && _testTone != null) ...[
@@ -349,7 +373,7 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
               Expanded(
                 child: JiyueButton(
                   colors: colors,
-                  label: _testing ? '校验中...' : '测试连通性',
+                  label: _testing ? l10n.s3TestingBtn : l10n.s3TestBtn,
                   icon: 'bolt',
                   loading: _testing,
                   kind: JiyueButtonKind.secondary,
@@ -361,7 +385,7 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
               Expanded(
                 child: JiyueButton(
                   colors: colors,
-                  label: '保存配置',
+                  label: l10n.commonSaveConfig,
                   icon: 'check',
                   kind: JiyueButtonKind.primary,
                   expand: true,
@@ -374,7 +398,7 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
             const SizedBox(height: 10),
             JiyueButton(
               colors: colors,
-              label: '解除云端同步绑定（保留本地笔记）',
+              label: l10n.s3UnbindBtn,
               icon: 'trash',
               kind: JiyueButtonKind.danger,
               size: JiyueControlSize.sm,

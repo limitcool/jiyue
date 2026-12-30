@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../bridge/vault_service.dart';
+import '../l10n/app_localizations.dart';
 import '../models/exported_config.dart';
 import '../theme/jiyue_theme.dart';
 import 'jiyue_controls.dart';
@@ -59,12 +60,13 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
   }
 
   Future<void> _testMemosConnection() async {
+    final l10n = AppLocalizations.of(context);
     final endpoint = _endpointCtrl.text.trim().replaceAll(RegExp(r'/+$'), '');
     final token = _tokenCtrl.text.trim();
     if (endpoint.isEmpty) {
       setState(() {
         _testTone = JiyueBadgeTone.warn;
-        _testMessage = '请先填写 Memos 服务地址';
+        _testMessage = l10n.memosNeedEndpoint;
       });
       return;
     }
@@ -72,7 +74,7 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
     setState(() {
       _testing = true;
       _testTone = JiyueBadgeTone.neutral;
-      _testMessage = '正在连接 Memos 服务...';
+      _testMessage = l10n.memosConnecting;
     });
 
     final stopwatch = Stopwatch()..start();
@@ -90,8 +92,10 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
         setState(() {
           _testing = false;
           _testTone = JiyueBadgeTone.ok;
-          _testMessage =
-              'Memos 服务响应正常 (${stopwatch.elapsedMilliseconds}ms, HTTP ${resp.statusCode})';
+          _testMessage = l10n.memosTestOk(
+            stopwatch.elapsedMilliseconds,
+            resp.statusCode,
+          );
         });
       }
     } catch (e) {
@@ -99,7 +103,7 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
         setState(() {
           _testing = false;
           _testTone = JiyueBadgeTone.danger;
-          _testMessage = '连接 Memos 失败: $e';
+          _testMessage = l10n.memosTestFailed(e.toString());
         });
       }
     } finally {
@@ -108,12 +112,13 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
   }
 
   Future<void> _saveConfig() async {
+    final l10n = AppLocalizations.of(context);
     final endpoint = _endpointCtrl.text.trim();
     final token = _tokenCtrl.text.trim();
 
     if (endpoint.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('服务地址不可为空')),
+        SnackBar(content: Text(l10n.memosSaveMissing)),
       );
       return;
     }
@@ -126,7 +131,7 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
     await widget.vaultService.saveMemosConfig(newCfg);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Memos 备忘录配置已保存')),
+        SnackBar(content: Text(l10n.memosSaveDone)),
       );
       Navigator.of(context).pop();
     }
@@ -134,29 +139,30 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = widget.colors;
 
     return JiyueModalSheet(
       colors: colors,
       icon: 'calendar',
-      title: 'Memos 备忘录服务配置',
-      subtitle: '绑定私有部署或云端 Memos 实例',
+      title: l10n.memosTitle,
+      subtitle: l10n.memosSubtitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           JiyueTextField(
             colors: colors,
             controller: _endpointCtrl,
-            label: 'Memos 服务端点 (Endpoint URL)',
-            hintText: '例如: https://memo.init.cool',
+            label: l10n.memosEndpointLabel,
+            hintText: l10n.memosEndpointHint,
           ),
           const SizedBox(height: 12),
           JiyueTextField(
             colors: colors,
             controller: _tokenCtrl,
             obscureText: true,
-            label: 'Access Token (个人访问令牌)',
-            hintText: '例如: memos_pat_xxx',
+            label: l10n.memosTokenLabel,
+            hintText: l10n.memosTokenHint,
           ),
           const SizedBox(height: 12),
           if (_testMessage != null && _testTone != null) ...[
@@ -172,7 +178,7 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
               Expanded(
                 child: JiyueButton(
                   colors: colors,
-                  label: _testing ? '连接中...' : '测试连接',
+                  label: _testing ? l10n.commonConnecting : l10n.commonTestConnection,
                   icon: 'bolt',
                   loading: _testing,
                   kind: JiyueButtonKind.secondary,
@@ -184,7 +190,7 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
               Expanded(
                 child: JiyueButton(
                   colors: colors,
-                  label: '保存配置',
+                  label: l10n.commonSaveConfig,
                   icon: 'check',
                   kind: JiyueButtonKind.primary,
                   expand: true,
