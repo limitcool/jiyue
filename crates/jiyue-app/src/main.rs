@@ -23,9 +23,9 @@ pub mod update;
 mod vaults;
 
 use gpui::{
-    AnyElement, App, Application, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Render, SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, div, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, KeyDownEvent,
+    Render, SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    div, prelude::*, px, size,
 };
 use session::{
     AUTOSAVE_DELAY, Debounce, GRAPH_DEBOUNCE, SAVE_ERROR_SHOW, SAVING_FLASH, SaveStatus, ViewMode,
@@ -1001,7 +1001,7 @@ impl RustdianApp {
         }
         if std::mem::take(&mut self.want_focus) {
             let handle = self.focus_target(cx);
-            window.focus(&handle);
+            window.focus(&handle, cx);
         }
         ui::ai_ui::focus_on_open(self, window, cx);
         ui::template_ui::focus_on_open(self, window, cx);
@@ -1019,7 +1019,7 @@ impl RustdianApp {
             window.refresh();
             window.on_next_frame(move |window, cx| {
                 if focus_editor {
-                    editor.read(cx).focus(window);
+                    editor.update(cx, |ed, cx| ed.focus(window, cx));
                 }
                 match caret_at {
                     Some((row, col)) => {
@@ -2015,9 +2015,10 @@ fn open_chooser(cx: &mut App, kind: ThemeKind) {
         window_decorations: cfg!(target_os = "linux").then_some(gpui::WindowDecorations::Client),
         ..Default::default()
     };
-    let _ = cx.open_window(options, move |_, cx| {
+    cx.open_window(options, move |_, cx| {
         cx.new(|cx| ui::vaults_ui::VaultChooser::new(cx, kind))
-    });
+    })
+    .detach();
 }
 
 fn main() {
@@ -2066,7 +2067,7 @@ fn main() {
         eprintln!("无法记录最近笔记库：{err}");
     }
 
-    Application::new()
+    gpui_platform::application()
         .with_assets(ui::assets::Assets)
         .run(move |cx: &mut App| {
             // The place and size of the last run (state.toml [window]), or centred 1280 x 800.
@@ -2106,7 +2107,7 @@ fn main() {
             };
             let ipc_rx = std::sync::Mutex::new(ipc_rx);
             let mut startup_uri = startup_uri;
-            cx.open_window(options, move |window, cx| {
+            let open_task = cx.open_window(options, move |window, cx| {
                 let view =
                     cx.new(|cx| RustdianApp::new(cx, kind, &vault_dir, open.as_deref(), &notes));
                 if let Some(uri) = startup_uri.take() {
@@ -2121,7 +2122,7 @@ fn main() {
                 });
                 view.update(cx, |app, _| app.activation_sub = Some(activation));
                 let focus = view.read(cx).initial_focus(cx);
-                window.focus(&focus);
+                window.focus(&focus, cx);
 
                 if let Some(rx) = ipc_rx.lock().ok().and_then(|mut g| g.take()) {
                     let ipc_view = view.clone();
@@ -2162,7 +2163,7 @@ fn main() {
                         cx.background_executor()
                             .timer(Duration::from_secs(10))
                             .await;
-                        let _ = update_view.update(cx, |app, cx| {
+                        update_view.update(cx, |app, cx| {
                             app.trigger_check_update(false, cx);
                         });
                     })
@@ -2177,8 +2178,14 @@ fn main() {
                     on_close.update(cx, ui::sync_ui::on_close_requested)
                 });
                 view
+            });
+            cx.spawn(async move |_| {
+                if let Err(err) = open_task.await {
+                    // i18n-allow-cjk: startup stderr error log
+                    eprintln!("无法打开主窗口：{err:#}");
+                }
             })
-            .unwrap();
+            .detach();
             cx.activate(true);
         });
     drop(instance_guard);

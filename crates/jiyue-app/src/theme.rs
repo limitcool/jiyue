@@ -564,6 +564,7 @@ impl ActiveTheme {
                     offset: point(px(0.0), px(1.0)),
                     blur_radius: px(2.5),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
                 BoxShadow {
                     color: Rgba {
@@ -576,6 +577,7 @@ impl ActiveTheme {
                     offset: point(px(0.0), px(0.0)),
                     blur_radius: px(0.0),
                     spread_radius: px(0.5),
+                    inset: false,
                 },
             ]
         } else {
@@ -585,12 +587,14 @@ impl ActiveTheme {
                     offset: point(px(0.0), px(1.0)),
                     blur_radius: px(2.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
                 BoxShadow {
                     color: self.shadow_ink(0.05),
                     offset: point(px(0.0), px(0.5)),
                     blur_radius: px(0.5),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
             ]
         }
@@ -609,12 +613,14 @@ impl ActiveTheme {
                 offset: point(px(0.0), px(1.0)),
                 blur_radius: px(blur1),
                 spread_radius: px(0.0),
+                inset: false,
             },
             BoxShadow {
                 color: Rgba { a: ac_a, ..self.ac }.into(),
                 offset: point(px(0.0), px(2.0)),
                 blur_radius: px(blur2),
                 spread_radius: px(0.0),
+                inset: false,
             },
         ]
     }
@@ -628,12 +634,14 @@ impl ActiveTheme {
                     offset: point(px(0.0), px(2.0)),
                     blur_radius: px(6.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
                 BoxShadow {
                     color: self.shadow_ink(0.24),
                     offset: point(px(0.0), px(8.0)),
                     blur_radius: px(22.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
             ]
         } else {
@@ -643,12 +651,14 @@ impl ActiveTheme {
                     offset: point(px(0.0), px(1.0)),
                     blur_radius: px(2.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
                 BoxShadow {
                     color: self.shadow_ink(0.06),
                     offset: point(px(0.0), px(4.0)),
                     blur_radius: px(14.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
             ]
         }
@@ -663,12 +673,14 @@ impl ActiveTheme {
                     offset: point(px(0.0), px(4.0)),
                     blur_radius: px(10.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
                 BoxShadow {
                     color: self.shadow_ink(0.42),
                     offset: point(px(0.0), px(14.0)),
                     blur_radius: px(32.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
             ]
         } else {
@@ -678,12 +690,14 @@ impl ActiveTheme {
                     offset: point(px(0.0), px(2.0)),
                     blur_radius: px(4.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
                 BoxShadow {
                     color: self.shadow_ink(0.11),
                     offset: point(px(0.0), px(10.0)),
                     blur_radius: px(26.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
             ]
         }
@@ -698,12 +712,14 @@ impl ActiveTheme {
                     offset: point(px(0.0), px(8.0)),
                     blur_radius: px(16.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
                 BoxShadow {
                     color: self.shadow_ink(0.55),
                     offset: point(px(0.0), px(24.0)),
                     blur_radius: px(56.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
             ]
         } else {
@@ -713,12 +729,14 @@ impl ActiveTheme {
                     offset: point(px(0.0), px(4.0)),
                     blur_radius: px(10.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
                 BoxShadow {
                     color: self.shadow_ink(0.16),
                     offset: point(px(0.0), px(20.0)),
                     blur_radius: px(48.0),
                     spread_radius: px(0.0),
+                    inset: false,
                 },
             ]
         }
@@ -742,12 +760,14 @@ impl ActiveTheme {
                 offset: point(px(0.0), px(0.0)),
                 blur_radius: px(0.0),
                 spread_radius: px(3.0),
+                inset: false,
             },
             BoxShadow {
                 color: self.shadow_ink(contact_a),
                 offset: point(px(0.0), px(1.0)),
                 blur_radius: px(2.0),
                 spread_radius: px(0.0),
+                inset: false,
             },
         ]
     }

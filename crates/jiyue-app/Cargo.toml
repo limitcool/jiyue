@@ -30,6 +30,7 @@ jiyue-diagram = { path = "../jiyue-diagram" }
 # Local wall-clock time of version rows and template variables (local UTC offset on Windows).
 time = { version = "0.3", features = ["local-offset"] }
 gpui = { workspace = true }
+gpui_platform = { workspace = true }
 image = { workspace = true, features = ["jpeg", "gif", "webp", "bmp"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

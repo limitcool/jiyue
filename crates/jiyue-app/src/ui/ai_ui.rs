@@ -45,7 +45,7 @@ pub fn focus_on_open(app: &mut RustdianApp, window: &mut Window, cx: &mut Contex
     }
     app.ext.ai.panel_was_open = open;
     if open && let Some(draft) = app.ext.ai.inputs.draft.clone() {
-        draft.read(cx).focus(window);
+        draft.update(cx, |i, cx| i.focus(window, cx));
     }
 }
 use crate::ui::ext::{ExtCommand, ExtEvent, PaletteCommand};

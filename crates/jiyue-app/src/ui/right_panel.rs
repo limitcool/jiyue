@@ -8,8 +8,8 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, Bounds, ClickEvent, Context, Corners, CursorStyle, Edges, ElementId, FontWeight,
     Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder,
-    Pixels, Point, Rgba, SharedString, TextRun, Window, canvas, div, fill, font, point, prelude::*,
-    px, relative, size, transparent_black,
+    Pixels, Point, Rgba, SharedString, TextAlign, TextRun, Window, canvas, div, fill, font, point,
+    prelude::*, px, relative, size, transparent_black,
 };
 use jiyue_md::frontmatter::{self, Property, Value};
 
@@ -548,7 +548,7 @@ fn open_key_edit(
         field.set_theme(theme, cx);
         field.set_text(key, cx);
     });
-    input.read(cx).focus(window);
+    input.update(cx, |i, cx| i.focus(window, cx));
     let old = key.to_string();
     let sub = cx.subscribe(
         &input,
@@ -674,7 +674,7 @@ fn open_prop_edit(
         field.set_theme(theme, cx);
         field.set_text(current, cx);
     });
-    input.read(cx).focus(window);
+    input.update(cx, |i, cx| i.focus(window, cx));
     let owned_key = key.to_string();
     let sub = cx.subscribe(
         &input,
@@ -768,7 +768,7 @@ fn open_tag_input(this: &mut RustdianApp, window: &mut Window, cx: &mut Context<
     let theme = this.theme;
     let input = cx.new(|cx| LineInput::new(cx, "标签名"));
     input.update(cx, |field, cx| field.set_theme(theme, cx));
-    input.read(cx).focus(window);
+    input.update(cx, |i, cx| i.focus(window, cx));
     let sub = cx.subscribe(
         &input,
         |this: &mut RustdianApp, _, ev: &LineInputEvent, cx| {
@@ -1999,7 +1999,14 @@ fn paint_local_scene(
             )
             .corner_radii(Corners::all(px(4.0))),
         );
-        let _ = shaped.paint(point(px(tx), px(ty)), px(LOCAL_LABEL_LINE_PX), window, cx);
+        let _ = shaped.paint(
+            point(px(tx), px(ty)),
+            px(LOCAL_LABEL_LINE_PX),
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
     }
 }
 

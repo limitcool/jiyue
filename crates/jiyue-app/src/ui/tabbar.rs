@@ -17,8 +17,8 @@ use crate::session;
 use crate::theme::{ActiveTheme, HEADER_HEIGHT, RADIUS_M, RADIUS_S};
 use gpui::{
     AnyElement, App, Bounds, Context, DragMoveEvent, ElementId, Entity, FontWeight, IntoElement,
-    MouseButton, MouseDownEvent, Pixels, Point, Rgba, ScrollHandle, ScrollWheelEvent, SharedString,
-    Svg, Window, WindowControlArea, div, point, prelude::*, px, relative, svg,
+    MouseButton, MouseDownEvent, Pixels, Point, Rgba, ScrollEvent, ScrollHandle, SharedString, Svg,
+    Window, WindowControlArea, div, point, prelude::*, px, relative, svg,
 };
 
 const CAPTION_W: f32 = 46.0;
@@ -460,7 +460,7 @@ fn render_strip(
         .flex_row()
         .items_end()
         .gap(px(2.0))
-        .flex_shrink()
+        .flex_shrink_1()
         .min_w_0()
         .mt(px(4.0))
         .h(px(34.0))
@@ -500,7 +500,7 @@ fn render_strip(
         .children(children);
 
     // Chevrons at the ends of the strip while its tabs overflow it (the wheel scrolls it too).
-    let scroll_max = f32::from(handle.max_offset().width).max(0.0);
+    let scroll_max = f32::from(handle.max_offset().x).max(0.0);
     let scrolled = -f32::from(handle.offset().x);
     let (more_left, more_right) = overflow_hints(scrolled, scroll_max);
     let chevron = |forward: bool| {
@@ -558,7 +558,7 @@ fn render_strip(
         .flex_row()
         .min_w_0()
         .h_full()
-        .on_scroll_wheel(cx.listener(move |this, ev: &ScrollWheelEvent, _, cx| {
+        .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _, cx| {
             handle_scroll_wheel(this, pane, ev, cx);
         }))
         .on_drop(cx.listener(move |this, drag: &TabDrag, _, cx| {
@@ -832,7 +832,7 @@ fn autoscroll(app: &RustdianApp, pane: usize, x: Pixels, bounds: Bounds<Pixels>)
     };
     let handle = &app.layout.strips[pane];
     let off = handle.offset();
-    let max = f32::from(handle.max_offset().width);
+    let max = f32::from(handle.max_offset().x);
     let next = (f32::from(off.x) + step).clamp(-max, 0.0);
     if (next - f32::from(off.x)).abs() < 0.5 {
         return false;
@@ -877,7 +877,7 @@ fn reveal_child(handle: &ScrollHandle, child: usize) -> bool {
     let view = handle.bounds();
     let offset = handle.offset();
     let current = -f32::from(offset.x);
-    let max = f32::from(handle.max_offset().width);
+    let max = f32::from(handle.max_offset().x);
     // The item's position in the viewport moves with the scroll: content = viewport + scroll.
     let start = f32::from(item.left() - view.left()) + current;
     let end = start + f32::from(item.size.width);
@@ -914,7 +914,7 @@ pub fn overflow_hints(current: f32, max: f32) -> (bool, bool) {
 fn scroll_strip(app: &RustdianApp, pane: usize, forward: bool) {
     let handle = &app.layout.strips[pane];
     let offset = handle.offset();
-    let max = f32::from(handle.max_offset().width);
+    let max = f32::from(handle.max_offset().x);
     let delta = if forward { STRIP_STEP } else { -STRIP_STEP };
     let next = scroll_by(-f32::from(offset.x), delta, max);
     handle.set_offset(point(px(-next), offset.y));
@@ -924,7 +924,7 @@ fn scroll_strip(app: &RustdianApp, pane: usize, forward: bool) {
 fn handle_scroll_wheel(
     app: &mut RustdianApp,
     pane: usize,
-    ev: &ScrollWheelEvent,
+    ev: &ScrollEvent,
     cx: &mut Context<RustdianApp>,
 ) {
     let delta = ev.delta.pixel_delta(px(20.0));
@@ -934,7 +934,7 @@ fn handle_scroll_wheel(
     if dx.abs() > 0.0 {
         let handle = &app.layout.strips[pane];
         let offset = handle.offset();
-        let max = f32::from(handle.max_offset().width);
+        let max = f32::from(handle.max_offset().x);
         let current = -f32::from(offset.x);
         let next = scroll_by(current, -dx, max);
         if (next - current).abs() > 0.1 {

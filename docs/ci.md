@@ -96,7 +96,7 @@ workflow; if not, `checks` fails and `publish` never runs. Then copy the jobs in
 
 ## Versions
 
-- Rust is pinned to **1.99.1** in three places that must match: `rust-toolchain.toml`,
+- Rust is pinned to **1.101.0** in three places that must match: `rust-toolchain.toml`,
   `RUST_VERSION` in both workflows. Edition 2024 needs Rust 1.85 or newer.
 - `--locked` is used everywhere: a `Cargo.lock` that is out of date fails the job.
 - Actions used: `actions/checkout@v7`, `actions/upload-artifact@v7`, `actions/download-artifact@v8`,

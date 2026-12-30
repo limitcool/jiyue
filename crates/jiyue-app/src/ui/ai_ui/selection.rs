@@ -313,7 +313,8 @@ fn menu_pick(
             app.ext.ai.modal = Modal::Rewrite;
             // Focus the instruction field once this click has finished (as the widget demo does).
             if let Some(input) = app.ext.ai.inputs.rewrite.clone() {
-                window.on_next_frame(move |window, cx| input.read(cx).focus(window));
+                window
+                    .on_next_frame(move |window, cx| input.update(cx, |i, cx| i.focus(window, cx)));
             }
         }
         Action::Summarize if !menu.target.selected => {

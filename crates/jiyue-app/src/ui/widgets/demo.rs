@@ -427,12 +427,12 @@ impl Render for DemoView {
             this.modal_open = true;
             // Focus after this click: the click's own focus change would otherwise win.
             let input = this.modal_input.clone();
-            window.on_next_frame(move |window, cx| input.read(cx).focus(window));
+            window.on_next_frame(move |window, cx| input.update(cx, |i, cx| i.focus(window, cx)));
             cx.notify();
         });
         let on_confirm_open = cx.listener(|this, _: &MouseDownEvent, window, cx| {
             this.confirm_open = true;
-            window.focus(&this.focus);
+            window.focus(&this.focus, cx);
             cx.notify();
         });
         let dialogs = section(
@@ -517,7 +517,7 @@ impl Render for DemoView {
         let on_menu = cx.listener(|this, ev: &MouseDownEvent, window, cx| {
             this.menu_at = Some((f32::from(ev.position.x), f32::from(ev.position.y)));
             this.menu_hl = None;
-            window.focus(&this.focus);
+            window.focus(&this.focus, cx);
             cx.notify();
         });
         let menu_trigger =

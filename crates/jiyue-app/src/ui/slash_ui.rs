@@ -608,7 +608,7 @@ fn open_picker(
             }
         },
     );
-    filter.read(cx).focus(window);
+    filter.update(cx, |i, cx| i.focus(window, cx));
     app.ext.slash.picker = Some(Picker {
         path: path.to_string(),
         anchor,
@@ -642,7 +642,7 @@ fn take_picker(
     app.ext.slash.shared.picker.set(false);
     if let Some(editor) = app.editor_for(&p.path) {
         let handle = editor.read(cx).focus_handle(cx);
-        window.focus(&handle);
+        window.focus(&handle, cx);
     }
     Some(p)
 }
@@ -1191,7 +1191,7 @@ fn inline_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<An
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        window.focus(&focus);
+                        window.focus(&focus, cx);
                         pick_inline_row(this, row, cx);
                     }),
                 ),
@@ -1307,7 +1307,7 @@ fn menu_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyE
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                         // Keep the editor focused: the click must not reach the root's focus.
                         cx.stop_propagation();
-                        window.focus(&focus);
+                        window.focus(&focus, cx);
                         pick_row(this, row, window, cx);
                     }),
                 ),

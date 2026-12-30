@@ -1220,37 +1220,49 @@ pub fn rebind(cx: &mut App) {
         "edit.footnote",
         || text_input::InsertFootnote,
         &mut bindings,
+        cx,
     );
-    push_editor_bindings(&km, "edit.bold", || text_input::ToggleBold, &mut bindings);
+    push_editor_bindings(
+        &km,
+        "edit.bold",
+        || text_input::ToggleBold,
+        &mut bindings,
+        cx,
+    );
     push_editor_bindings(
         &km,
         "edit.italic",
         || text_input::ToggleItalic,
         &mut bindings,
+        cx,
     );
     push_editor_bindings(
         &km,
         "edit.strikethrough",
         || text_input::ToggleStrikethrough,
         &mut bindings,
+        cx,
     );
     push_editor_bindings(
         &km,
         "edit.highlight",
         || text_input::ToggleHighlight,
         &mut bindings,
+        cx,
     );
     push_editor_bindings(
         &km,
         "edit.inline_code",
         || text_input::ToggleInlineCode,
         &mut bindings,
+        cx,
     );
     push_editor_bindings(
         &km,
         "edit.wikilink",
         || text_input::ToggleWikilink,
         &mut bindings,
+        cx,
     );
     cx.bind_keys(bindings);
 }
@@ -1260,13 +1272,22 @@ fn push_editor_bindings<A: gpui::Action>(
     id: &str,
     make: impl Fn() -> A,
     bindings: &mut Vec<KeyBinding>,
+    cx: &App,
 ) {
+    let context_predicate = gpui::KeyBindingContextPredicate::parse(text_input::CONTEXT)
+        .ok()
+        .map(std::rc::Rc::from);
     for chord in km.chords(id) {
-        bindings.push(KeyBinding::new(
+        if let Ok(binding) = KeyBinding::load(
             &chord.to_gpui(),
-            make(),
-            Some(text_input::CONTEXT),
-        ));
+            Box::new(make()),
+            context_predicate.clone(),
+            false,
+            None,
+            cx,
+        ) {
+            bindings.push(binding);
+        }
     }
 }
 

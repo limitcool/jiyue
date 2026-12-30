@@ -315,7 +315,7 @@ fn picker_panel(
         .max_h(px(240.0))
         .overflow_y_scroll()
         .track_scroll(&picker.scroll)
-        .on_scroll_wheel(|_, _, cx| {
+        .on_scroll(|_, _, cx| {
             cx.stop_propagation();
         });
     rows = rows.child(picker_row(
@@ -525,7 +525,7 @@ fn toggle_picker(
             cx.notify();
         },
     );
-    input.update(cx, |i, _| i.focus(window));
+    input.update(cx, |i, cx| i.focus(window, cx));
     let scroll = ScrollHandle::default();
     app.settings.fonts.picker = Some(Picker {
         slot,
@@ -893,7 +893,7 @@ fn open_number(
             cx.notify();
         }
     });
-    input.update(cx, |i, _| i.focus(window));
+    input.update(cx, |i, cx| i.focus(window, cx));
     app.settings.fonts.number = Some(NumberEdit {
         field,
         input,

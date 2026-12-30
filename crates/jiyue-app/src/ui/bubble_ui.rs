@@ -146,7 +146,7 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
                         if let Some((_, editor)) = super::ai_ui::active_editor(this) {
                             editor.update(cx, |ed, cx| {
                                 ed.toggle_inline_format(fmt, cx);
-                                ed.focus(window);
+                                ed.focus(window, cx);
                             });
                         }
                         cx.notify();

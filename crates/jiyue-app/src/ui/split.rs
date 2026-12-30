@@ -436,9 +436,9 @@ pub fn render_editor_area(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> A
         .map(|e| e.read(cx).focus_handle(cx));
     let (first_pane, second_pane) = if focused_pane == 0 {
         (
-            first_pane.on_mouse_down(gpui::MouseButton::Left, move |_, window, _| {
+            first_pane.on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                 if let Some(h) = &editor_focus {
-                    window.focus(h);
+                    window.focus(h, cx);
                 }
             }),
             second_pane,
@@ -446,9 +446,9 @@ pub fn render_editor_area(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> A
     } else {
         (
             first_pane,
-            second_pane.on_mouse_down(gpui::MouseButton::Left, move |_, window, _| {
+            second_pane.on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                 if let Some(h) = &editor_focus {
-                    window.focus(h);
+                    window.focus(h, cx);
                 }
             }),
         )

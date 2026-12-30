@@ -24,7 +24,6 @@ use gpui::{
 use super::text_edit::{self, EditKind, TextState};
 use crate::theme::{ActiveTheme, RADIUS_M};
 use crate::ui::UI_FONT;
-use crate::ui::keymap::primary;
 use crate::ui::text_input::{
     range_utf8_to_utf16, range_utf16_to_utf8, utf8_to_utf16, utf16_to_utf8,
 };
@@ -88,13 +87,69 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("delete", Delete, c),
         KeyBinding::new("ctrl-backspace", DeleteWordBackward, c),
         KeyBinding::new("ctrl-delete", DeleteWordForward, c),
-        KeyBinding::new(&primary("ctrl-a"), SelectAll, c),
-        KeyBinding::new(&primary("ctrl-c"), Copy, c),
-        KeyBinding::new(&primary("ctrl-x"), Cut, c),
-        KeyBinding::new(&primary("ctrl-v"), Paste, c),
-        KeyBinding::new(&primary("ctrl-z"), Undo, c),
-        KeyBinding::new(&primary("ctrl-y"), Redo, c),
-        KeyBinding::new(&primary("ctrl-shift-z"), Redo, c),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            SelectAll,
+            c,
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-c"
+            } else {
+                "ctrl-c"
+            },
+            Copy,
+            c,
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-x"
+            } else {
+                "ctrl-x"
+            },
+            Cut,
+            c,
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-v"
+            } else {
+                "ctrl-v"
+            },
+            Paste,
+            c,
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-z"
+            } else {
+                "ctrl-z"
+            },
+            Undo,
+            c,
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-y"
+            } else {
+                "ctrl-y"
+            },
+            Redo,
+            c,
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-z"
+            } else {
+                "ctrl-shift-z"
+            },
+            Redo,
+            c,
+        ),
         KeyBinding::new("enter", Submit, c),
         KeyBinding::new("escape", Cancel, c),
     ]);
@@ -253,8 +308,8 @@ impl LineInput {
     }
 
     /// Gives the keyboard focus to the input.
-    pub fn focus(&self, window: &mut Window) {
-        window.focus(&self.focus_handle);
+    pub fn focus(&self, window: &mut Window, cx: &mut gpui::App) {
+        window.focus(&self.focus_handle, cx);
     }
 
     /// True when the input holds the keyboard focus.
@@ -494,7 +549,7 @@ impl LineInput {
         if self.disabled {
             return;
         }
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         self.commit_marked();
         let idx = self.index_at_x(f32::from(ev.position.x));
         match ev.click_count {
@@ -691,14 +746,6 @@ struct Prepaint {
     caret: Option<PaintQuad>,
 }
 
-impl IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for TextElement {
     type RequestLayoutState = ();
     type PrepaintState = Prepaint;
@@ -864,7 +911,9 @@ impl Element for TextElement {
             window.paint_quad(quad);
         }
         let origin = point(px(prepaint.origin_x), px(prepaint.origin_y));
-        let _ = prepaint.line.paint(origin, px(LINE_H), window, cx);
+        let _ = prepaint
+            .line
+            .paint(origin, px(LINE_H), gpui::TextAlign::Left, None, window, cx);
         if let Some(caret) = prepaint.caret.take() {
             window.paint_quad(caret);
         }

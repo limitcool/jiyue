@@ -18,15 +18,15 @@ use gpui::{
     ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
     Focusable, GlobalElementId, Hsla, InspectorElementId, IntoElement, KeyBinding, LayoutId,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, Render,
-    Rgba, ScrollWheelEvent, SharedString, StrikethroughStyle, Style, Subscription, TextAlign,
-    TextRun, TransformationMatrix, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions,
-    div, fill, font, point, prelude::*, px, quad, relative, size,
+    Rgba, ScrollEvent, SharedString, StrikethroughStyle, Style, Subscription, TextAlign, TextRun,
+    TransformationMatrix, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions, div, fill,
+    font, point, prelude::*, px, quad, relative, size,
 };
 use gpui::{FontStyle, FontWeight};
 
 use super::highlight;
 use super::inline::{url_at, wikilink_inner_at};
-use super::keymap::{primary, primary_held};
+use super::keymap::primary_held;
 use super::md_style::{self, Segment, SpanStyle};
 /// Block widgets of the live view: code panels and frontmatter (see `ui/live/blocks.rs`).
 #[path = "live/blocks.rs"]
@@ -351,19 +351,99 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("tab", InsertTab, Some(CONTEXT)),
         KeyBinding::new("shift-tab", OutdentTab, Some(CONTEXT)),
         // Ctrl+letter editing keys: Cmd on macOS (`keymap::primary`).
-        KeyBinding::new(&primary("ctrl-a"), SelectAll, Some(CONTEXT)),
-        KeyBinding::new(&primary("ctrl-c"), CopyText, Some(CONTEXT)),
-        KeyBinding::new(&primary("ctrl-x"), CutText, Some(CONTEXT)),
-        KeyBinding::new(&primary("ctrl-v"), PasteText, Some(CONTEXT)),
-        KeyBinding::new(&primary("ctrl-z"), Undo, Some(CONTEXT)),
-        KeyBinding::new(&primary("ctrl-y"), Redo, Some(CONTEXT)),
-        KeyBinding::new(&primary("ctrl-shift-z"), Redo, Some(CONTEXT)),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            SelectAll,
+            Some(CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-c"
+            } else {
+                "ctrl-c"
+            },
+            CopyText,
+            Some(CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-x"
+            } else {
+                "ctrl-x"
+            },
+            CutText,
+            Some(CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-v"
+            } else {
+                "ctrl-v"
+            },
+            PasteText,
+            Some(CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-z"
+            } else {
+                "ctrl-z"
+            },
+            Undo,
+            Some(CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-y"
+            } else {
+                "ctrl-y"
+            },
+            Redo,
+            Some(CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-z"
+            } else {
+                "ctrl-shift-z"
+            },
+            Redo,
+            Some(CONTEXT),
+        ),
         KeyBinding::new("alt-up", MoveLineUp, Some(CONTEXT)),
         KeyBinding::new("alt-down", MoveLineDown, Some(CONTEXT)),
         KeyBinding::new("alt-shift-down", DuplicateLine, Some(CONTEXT)),
-        KeyBinding::new(&primary("ctrl-shift-["), ToggleFold, Some(CONTEXT)),
-        KeyBinding::new(&primary("ctrl-alt-["), FoldAll, Some(CONTEXT)),
-        KeyBinding::new(&primary("ctrl-alt-]"), UnfoldAll, Some(CONTEXT)),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-["
+            } else {
+                "ctrl-shift-["
+            },
+            ToggleFold,
+            Some(CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-alt-["
+            } else {
+                "ctrl-alt-["
+            },
+            FoldAll,
+            Some(CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-alt-]"
+            } else {
+                "ctrl-alt-]"
+            },
+            UnfoldAll,
+            Some(CONTEXT),
+        ),
         // InsertFootnote is bound from the keymap registry (`keymap::rebind`).
     ]);
 }
@@ -392,7 +472,7 @@ struct LineLayout {
     /// Height of one visual row of this line (headings are taller).
     line_h: f32,
     /// Shaped text (the display text, see `map`); `None` when the line shows nothing.
-    wrapped: Option<WrappedLine>,
+    wrapped: Option<Arc<WrappedLine>>,
     /// How the source line is shown: source pieces and replaced ones. Empty for an empty line.
     pieces: Vec<map::Piece>,
     /// A block widget (code panel, hidden frontmatter) replacing the source lines of `start..start+len`.
@@ -505,7 +585,7 @@ struct CalloutHit {
 struct WidgetText {
     x: f32,
     y: f32,
-    line: WrappedLine,
+    line: Arc<WrappedLine>,
     lh: f32,
     align: TextAlign,
     align_w: Option<f32>,
@@ -518,13 +598,13 @@ struct CellHit {
     rect: (f32, f32, f32, f32),
     src: Range<usize>,
     pieces: Vec<map::Piece>,
-    wrapped: Option<WrappedLine>,
+    wrapped: Option<Arc<WrappedLine>>,
     text_x: f32,
     text_y: f32,
 }
 
 /// A text of a widget that starts at `x`, `y` (no alignment).
-fn plain_text(x: f32, y: f32, line: WrappedLine, lh: f32) -> WidgetText {
+fn plain_text(x: f32, y: f32, line: Arc<WrappedLine>, lh: f32) -> WidgetText {
     WidgetText {
         x,
         y,
@@ -1083,7 +1163,7 @@ struct FrameKey {
 
 /// The caches of shaped lines and of block widgets, lent to the units built in one frame.
 struct UnitCaches<'a> {
-    lines: &'a mut HashMap<u64, (usize, Option<WrappedLine>)>,
+    lines: &'a mut HashMap<u64, (usize, Option<Arc<WrappedLine>>)>,
     /// Built widgets with the source offset they were built at (their offsets are moved on reuse).
     widgets: &'a mut HashMap<u64, (f32, Widget, usize)>,
 }
@@ -1278,7 +1358,7 @@ fn clamp_hang_x(raw_width: f32, col_left: f32) -> f32 {
 fn build_line(
     window: &Window,
     ctx: &LineCtx,
-    cache: &mut HashMap<u64, (usize, Option<WrappedLine>)>,
+    cache: &mut HashMap<u64, (usize, Option<Arc<WrappedLine>>)>,
     start: usize,
     len: usize,
     segs: &[Segment],
@@ -1341,7 +1421,7 @@ fn build_line(
                     None,
                 );
                 let value = match shaped.ok().and_then(|v| v.into_iter().next()) {
-                    Some(w) => (w.wrap_boundaries.len() + 1, Some(w)),
+                    Some(w) => (w.wrap_boundaries.len() + 1, Some(Arc::new(w))),
                     None => (1, None),
                 };
                 cache.insert(key, value.clone());
@@ -1599,7 +1679,7 @@ fn shape_one(
     runs: &[TextRun],
     size: f32,
     wrap_w: Option<f32>,
-) -> Option<WrappedLine> {
+) -> Option<Arc<WrappedLine>> {
     window
         .text_system()
         .shape_text(
@@ -1611,6 +1691,7 @@ fn shape_one(
         )
         .ok()
         .and_then(|v| v.into_iter().next())
+        .map(Arc::new)
 }
 
 /// A single-style run list for a label.
@@ -1788,7 +1869,7 @@ fn table_widget(window: &Window, ctx: &LineCtx, start: usize, len: usize) -> (f3
     let total_w: f32 = widths.iter().sum();
 
     // Wrap every cell at its column width; a row is as tall as its tallest cell.
-    let mut rows_out: Vec<(usize, Vec<Option<WrappedLine>>)> = Vec::with_capacity(shown.len());
+    let mut rows_out: Vec<(usize, Vec<Option<Arc<WrappedLine>>>)> = Vec::with_capacity(shown.len());
     for row in &shown {
         let mut max_rows = 1usize;
         let mut wrapped = Vec::with_capacity(cols);
@@ -2574,7 +2655,7 @@ pub struct TextEditor {
     live: bool,
     style_cache: Option<StyleCache>,
     /// Shaped lines by `line_key`: the row count and the shaped text (`None` for an empty line).
-    line_cache: HashMap<u64, (usize, Option<WrappedLine>)>,
+    line_cache: HashMap<u64, (usize, Option<Arc<WrappedLine>>)>,
     /// Built block widgets by `widget_key`: their height and what they paint. Reused while the
     /// block text, width, theme, read mode and fold state are the same, so an edit elsewhere in
     /// the note does not rebuild the tables, code panels and callouts.
@@ -2813,8 +2894,8 @@ impl TextEditor {
     }
 
     /// Gives keyboard focus to the editor.
-    pub fn focus(&self, window: &mut Window) {
-        window.focus(&self.focus_handle);
+    pub fn focus(&self, window: &mut Window, cx: &mut gpui::App) {
+        window.focus(&self.focus_handle, cx);
     }
 
     /// True when this editor currently holds keyboard focus in `window`.
@@ -2832,7 +2913,7 @@ impl TextEditor {
         if self.read_only {
             return;
         }
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         self.commit_composition();
         let idx = self.index_at_window(pos);
         self.goal_x = None;
@@ -3406,7 +3487,7 @@ impl TextEditor {
     }
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         self.commit_composition();
         self.hover_wikilink = None;
         // A task box of the live view toggles its task (one undo step) and leaves the caret alone.
@@ -3664,12 +3745,7 @@ impl TextEditor {
         }
     }
 
-    fn on_scroll_wheel(
-        &mut self,
-        ev: &ScrollWheelEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn on_scroll_wheel(&mut self, ev: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if crate::ui::keymap::primary_held(&ev.modifiers) {
             return;
         }
@@ -3712,15 +3788,13 @@ struct PrepaintState {
 }
 
 /// One visible shaped line: origin, line, row height, alignment and the aligned box width.
-type VisibleText = (Point<Pixels>, WrappedLine, f32, TextAlign, Option<Pixels>);
-
-impl IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
+type VisibleText = (
+    Point<Pixels>,
+    Arc<WrappedLine>,
+    f32,
+    TextAlign,
+    Option<Pixels>,
+);
 
 impl Element for TextElement {
     type RequestLayoutState = ();
@@ -4809,13 +4883,20 @@ impl Element for TextElement {
             window.paint_quad(quad);
         }
         for (bounds, path, color) in std::mem::take(&mut prepaint.svgs) {
-            let _ = window.paint_svg(bounds, path, TransformationMatrix::unit(), color, cx);
+            let _ = window.paint_svg(bounds, path, None, TransformationMatrix::unit(), color, cx);
         }
         for (bounds, image) in std::mem::take(&mut prepaint.inline_images) {
-            let _ = window.paint_image(bounds, Corners::all(px(0.0)), image, 0, false);
+            let _ = window.paint_image(bounds, bounds, Corners::all(px(0.0)), image, 0, false);
         }
         for (bounds, image) in std::mem::take(&mut prepaint.images) {
-            let _ = window.paint_image(bounds, Corners::all(px(IMG_RADIUS)), image, 0, false);
+            let _ = window.paint_image(
+                bounds,
+                bounds,
+                Corners::all(px(IMG_RADIUS)),
+                image,
+                0,
+                false,
+            );
         }
         for (origin, line, line_h, align, align_w) in &prepaint.lines {
             let bounds = align_w.map(|w| Bounds::new(*origin, size(w, px(*line_h))));
@@ -5162,7 +5243,7 @@ impl Render for TextEditor {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_scroll_wheel(cx.listener(Self::on_scroll_wheel))
+            .on_scroll(cx.listener(Self::on_scroll_wheel))
             .child(TextElement {
                 editor: cx.entity(),
             })

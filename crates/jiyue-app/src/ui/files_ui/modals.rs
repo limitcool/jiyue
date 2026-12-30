@@ -157,7 +157,7 @@ pub fn open_move_items(
     // Next frame: the overlay that just opened gives the keyboard to the root in this frame.
     super::with_window(cx, move |_, window, _| {
         let focus = focus.clone();
-        window.on_next_frame(move |window, cx| focus.read(cx).focus(window));
+        window.on_next_frame(move |window, cx| focus.update(cx, |i, cx| i.focus(window, cx)));
         window.refresh();
     });
     cx.notify();
