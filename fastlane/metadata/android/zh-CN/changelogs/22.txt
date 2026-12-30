@@ -1,0 +1,3 @@
+- 将 CI Flutter SDK 对齐至 3.50.1 并启用 --enforce-lockfile，确保发版与 F-Droid 锁文件一致。
+- 固定 intl 版本约束并移除 l10n.yaml 中已弃用的 synthetic-package 配置。
+- 将 macOS 发版 runner 从拥堵的 macos-latest 调整至 macos-15。

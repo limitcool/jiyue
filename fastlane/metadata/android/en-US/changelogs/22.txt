@@ -1,0 +1,3 @@
+- Align CI Flutter SDK version to 3.50.1 and enforce pubspec.lock (--enforce-lockfile) so releases and F-Droid stay reproducible.
+- Pin intl to ^0.20.2 and remove deprecated synthetic-package from l10n.yaml.
+- Move macOS release runner from macos-latest to macos-15 to reduce queue contention.

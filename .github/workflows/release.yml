@@ -198,12 +198,12 @@ jobs:
 
   macos:
     # Build both arm64 and x64 (cross-compiled via x86_64-apple-darwin) sequentially on a single
-    # macos-latest runner to halve macOS arm64 runner queue contention.
+    # macos-15 runner (avoiding the congested floating macos-latest queue).
     # cargo-packager names the dmg from the product name and the target architecture:
     # Jiyue_<version>_aarch64.dmg (arm64) and Jiyue_<version>_x64.dmg (x86_64).
     name: macOS app and dmg (arm64 & x64)
     needs: prepare
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 60
     env:
       # Optional Developer ID signing and notarization. Unsigned when the secrets are missing.
@@ -230,7 +230,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/cargo-packager
-          key: cargo-packager-macos-latest-${{ runner.arch }}-${{ env.CARGO_PACKAGER_VERSION }}
+          key: cargo-packager-macos-15-${{ runner.arch }}-${{ env.CARGO_PACKAGER_VERSION }}
 
       - name: Install cargo-packager (pinned)
         if: steps.packager_cache.outputs.cache-hit != 'true'
@@ -610,7 +610,7 @@ jobs:
         if: steps.check_reuse.outputs.reused != 'true'
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.2'
+          flutter-version: '3.50.1'
           channel: 'stable'
           cache: true
 
@@ -628,7 +628,7 @@ jobs:
       - name: Install Dependencies
         if: steps.check_reuse.outputs.reused != 'true'
         working-directory: mobile
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Decode Android Signing Keystore
         if: steps.check_reuse.outputs.reused != 'true'
