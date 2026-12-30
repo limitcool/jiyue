@@ -34,14 +34,14 @@ optdepends=(
 )
 provides=('jiyue')
 conflicts=('jiyue-bin')
-options=('!lto')
+options=('!lto' '!debug')
 
 source=(
     "${pkgname}-${pkgver}.tar.gz::https://github.com/limitcool/jiyue/archive/refs/tags/v${pkgver}.tar.gz"
     'jiyue.desktop'
 )
 sha256sums=(
-    'SKIP'
+    '34f179ea58775afed5d9ac73401c6eb08c66d7f82e30216651c3e5e2113aa132'
     '0eb17bca06295d96dbba3e350925e56aa7eed9404357d2eda609fd7c5c0bc588'
 )
 

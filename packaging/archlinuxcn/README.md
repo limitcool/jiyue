@@ -4,8 +4,8 @@
 
 ## 目录内容
 
-- [jiyue-bin/PKGBUILD](jiyue-bin/PKGBUILD)：面向 `x86_64` 的二进制打包配方（解包 GitHub Release `jiyue_<ver>_amd64.deb`）。
-- [jiyue-bin/lilac.yaml](jiyue-bin/lilac.yaml)：供 `archlinuxcn` 的 Lilac 自动构建机器人直接盯 `github: limitcool/jiyue` 最新 Release（无需先在 AUR 存在）。
+- [jiyue/](jiyue/PKGBUILD)（**当前提交给 `archlinuxcn/repo` PR #5095 的源码包**）：从上游源码离线构建（`cargo fetch --locked` + `cargo build --frozen --release -p jiyue`），含 `PKGBUILD`、`jiyue.desktop` 与 `lilac.yaml`，已在 `archlinux:base-devel` 容器实测编译通过并经 `namcap` 校验。
+- [jiyue-bin/](jiyue-bin/PKGBUILD)（备用二进制配方）：面向 `x86_64` 解包 GitHub Release `jiyue_<ver>_amd64.deb`。
 
 ## 提交 PR 步骤
 
