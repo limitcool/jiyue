@@ -336,11 +336,10 @@ fn execute(job: Job, shared: &Mutex<Shared>, cancel: &AtomicBool) -> Outcome {
         return finish(SyncReport::default(), Some(e), false);
     }
 
-    let store = match SyncStore::from_config(&job.cfg.store_config_with_e2ee(
-        &secret,
-        e2ee.as_deref(),
-        override_s3.as_ref(),
-    )) {
+    let store_cfg = job
+        .cfg
+        .store_config_with_e2ee(&secret, e2ee.as_deref(), override_s3.as_ref());
+    let store = match SyncStore::from_config(&store_cfg) {
         Ok(store) => store,
         Err(e) => return finish(SyncReport::default(), Some(e.to_string()), false),
     };
@@ -378,6 +377,7 @@ fn execute(job: Job, shared: &Mutex<Shared>, cancel: &AtomicBool) -> Outcome {
     opts.ignore = job.cfg.ignore_rules();
     opts.cancel = Some(cancel);
     opts.progress = Some(&mut on_progress);
+    opts.target_id = Some(store_cfg.target_id(&opts.remote_prefix));
 
     let mut report = run_sync(&root, &store, &mut state, &mut opts);
 

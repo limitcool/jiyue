@@ -304,7 +304,7 @@ impl RustdianApp {
                 ui::ext::ToastKind::Error,
                 format!("配置文件有错误，程序继续使用默认值：{issue}"),
             ),
-            None => self.toast(ui::ext::ToastKind::Info, "配置已重新载入"),
+            None => self.toast(ui::ext::ToastKind::Info, crate::t!("config-reloaded-toast")),
         }
         cx.notify();
     }
@@ -758,6 +758,15 @@ impl RustdianApp {
         let Some(editor) = self.editor_for(path) else {
             return true;
         };
+        if let Some(note) = self.vault.notes.get(idx)
+            && note.non_utf8
+        {
+            self.toast(
+                ui::ext::ToastKind::Warn,
+                crate::t!("note-readonly-non-utf8-toast", path = path),
+            );
+            return false;
+        }
         let text_arc = editor.read(cx).text_arc();
         if let Some(note) = self.vault.notes.get_mut(idx)
             && !std::sync::Arc::ptr_eq(&note.content_arc(), &text_arc)

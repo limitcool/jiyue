@@ -41,6 +41,8 @@ pub struct NoteSummary {
     pub preview: String,
     pub tags: Vec<String>,
     pub modified_ms: i64,
+    #[serde(default)]
+    pub non_utf8: bool,
 }
 
 /// Detailed note model for reading and editing
@@ -55,6 +57,8 @@ pub struct NoteDetail {
     #[serde(default)]
     pub backlinks: Vec<BacklinkItem>,
     pub modified_ms: i64,
+    #[serde(default)]
+    pub non_utf8: bool,
 }
 
 /// Search match item
@@ -75,6 +79,8 @@ pub struct SyncResultReport {
     pub deleted_remote: usize,
     pub deleted_local: usize,
     pub conflicts: usize,
+    #[serde(default)]
+    pub target_reset: bool,
     pub message: String,
 }
 
@@ -87,6 +93,7 @@ impl SyncResultReport {
             deleted_remote: 0,
             deleted_local: 0,
             conflicts: 0,
+            target_reset: false,
             message: message.into(),
         }
     }
@@ -113,6 +120,7 @@ fn run_sync_at_root(root_dir: &Path, config_json: &str, device: &str) -> SyncRes
     };
 
     let mut opts = SyncOptions::new(if device.is_empty() { "Mobile" } else { device });
+    opts.target_id = Some(config.target_id(&opts.remote_prefix));
     let report = run_sync(root_dir, &store, &mut sync_state, &mut opts);
 
     let is_ok = report.errors.is_empty() && report.fatal.is_none();
@@ -123,16 +131,17 @@ fn run_sync_at_root(root_dir: &Path, config_json: &str, device: &str) -> SyncRes
         deleted_remote: report.deleted_remote.len(),
         deleted_local: report.deleted_local.len(),
         conflicts: report.conflicts.len(),
+        target_reset: report.target_reset,
         message: if is_ok {
             format!(
-                "同步成功: 上传 {} 篇，下载 {} 篇，合并冲突 {} 处",
+                "Uploaded {}, downloaded {}, conflicts {}",
                 report.uploaded.len(),
                 report.downloaded.len(),
                 report.conflicts.len()
             )
         } else {
             format!(
-                "同步失败: fatal={:?}, errors={:?}",
+                "Sync failed: fatal={:?}, errors={:?}",
                 report.fatal, report.errors
             )
         },
@@ -529,6 +538,7 @@ fn build_note_detail(vault: &Vault, idx: usize) -> NoteDetail {
         wikilinks,
         backlinks,
         modified_ms,
+        non_utf8: note.non_utf8,
     }
 }
 
@@ -579,6 +589,7 @@ impl VaultBridge {
                 preview,
                 tags: note.tags.clone(),
                 modified_ms,
+                non_utf8: note.non_utf8,
             });
         }
 
@@ -587,14 +598,32 @@ impl VaultBridge {
         summaries
     }
 
-    /// Get note detail by path
+    /// Get note detail by path, refreshing from disk when the file changed externally.
     pub fn get_note(&self, path: &str) -> Option<NoteDetail> {
-        let vault = self.vault.lock().unwrap();
+        let mut vault = self.vault.lock().unwrap();
         let norm = path.replace('\\', "/");
         let idx = vault
             .notes
             .iter()
             .position(|n| n.path.replace('\\', "/") == norm)?;
+        let abs = vault.root_dir.join(&vault.notes[idx].path);
+        let disk_stamp = std::fs::metadata(&abs)
+            .ok()
+            .and_then(|m| jiyue_core::buffer::file_disk_stamp(&m));
+        if disk_stamp.is_some()
+            && disk_stamp != vault.notes[idx].disk_stamp
+            && let Ok(bytes) = std::fs::read(&abs)
+        {
+            let (text, non_utf8) = match String::from_utf8(bytes) {
+                Ok(s) => (s, false),
+                Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), true),
+            };
+            let arc: std::sync::Arc<str> = std::sync::Arc::from(text);
+            let (tags_c, links_c, aliases_c) = vault.notes[idx].set_content_arc(arc);
+            vault.notes[idx].disk_stamp = disk_stamp;
+            vault.notes[idx].non_utf8 = non_utf8;
+            vault.bump_note_edit(tags_c, links_c, aliases_c);
+        }
         Some(build_note_detail(&vault, idx))
     }
 
@@ -607,29 +636,59 @@ impl VaultBridge {
             .iter()
             .position(|n| n.path.replace('\\', "/") == norm)
             .ok_or_else(|| format!("Note not found: {path}"))?;
+        if vault.notes[idx].non_utf8 {
+            return Err(format!("Note is read-only (non-UTF-8 encoding): {path}"));
+        }
 
         vault.notes[idx].set_content(new_content);
         vault
             .save_note_to_disk(idx)
             .map_err(|e| format!("Failed to save note: {e}"))?;
+        let abs = vault.root_dir.join(&vault.notes[idx].path);
+        vault.notes[idx].disk_stamp = std::fs::metadata(&abs)
+            .ok()
+            .and_then(|m| jiyue_core::buffer::file_disk_stamp(&m));
         vault.bump_revision();
         vault.rebuild_graph();
         Ok(())
     }
 
-    /// Create a new note
+    /// Create a new note, refusing to overwrite an existing file (case-insensitive).
     pub fn create_note(&self, title: &str, content: &str) -> Result<NoteSummary, String> {
         let mut vault = self.vault.lock().unwrap();
         let safe_title = jiyue_core::vault::safe_note_title(title)
-            .unwrap_or_else(|| format!("未命名 {}", vault.notes.len() + 1));
+            .unwrap_or_else(|| format!("Untitled {}", vault.notes.len() + 1));
 
         let filename = format!("{}.md", safe_title);
+        let exists_in_vault = vault
+            .notes
+            .iter()
+            .any(|n| n.path.replace('\\', "/").eq_ignore_ascii_case(&filename));
+        let abs = vault.root_dir.join(&filename);
+        let exists_on_disk = abs.exists()
+            || std::fs::read_dir(&vault.root_dir)
+                .ok()
+                .is_some_and(|entries| {
+                    entries.flatten().any(|e| {
+                        e.file_name()
+                            .to_string_lossy()
+                            .eq_ignore_ascii_case(&filename)
+                    })
+                });
+        if exists_in_vault || exists_on_disk {
+            return Err(format!("Note already exists: {filename}"));
+        }
+
         let note = Note::new(&safe_title, &filename, content);
         vault.notes.push(note);
         let new_idx = vault.notes.len() - 1;
-        vault
-            .save_note_to_disk(new_idx)
-            .map_err(|e| format!("Failed to persist new note: {e}"))?;
+        if let Err(e) = vault.save_note_to_disk(new_idx) {
+            vault.notes.pop();
+            return Err(format!("Failed to persist new note: {e}"));
+        }
+        vault.notes[new_idx].disk_stamp = std::fs::metadata(&abs)
+            .ok()
+            .and_then(|m| jiyue_core::buffer::file_disk_stamp(&m));
         vault.bump_revision();
         vault.rebuild_graph();
 
@@ -644,6 +703,7 @@ impl VaultBridge {
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_millis() as i64)
                 .unwrap_or(0),
+            non_utf8: false,
         })
     }
 
@@ -693,6 +753,14 @@ impl VaultBridge {
             return Err(format!("Target note already exists: {new_rel}"));
         }
 
+        let pre_refs = note_refs(&vault);
+        let pre_docs: Vec<(String, String)> = vault
+            .notes
+            .iter()
+            .filter(|n| !n.non_utf8)
+            .map(|n| (n.path.replace('\\', "/"), n.content().to_string()))
+            .collect();
+
         std::fs::rename(&old_abs, &new_abs)
             .map_err(|e| format!("Failed to rename file on disk: {e}"))?;
 
@@ -717,12 +785,36 @@ impl VaultBridge {
             None
         };
 
-        vault.notes[idx].title = safe_title;
-        vault.notes[idx].path = new_rel.clone();
+        vault.notes[idx].rename_in_place(&safe_title, &new_rel);
+
+        let root = vault.root_dir.clone();
+        let link_edits = jiyue_core::links::plan_rename_updates(
+            pre_docs.into_iter(),
+            &old_norm,
+            &new_rel,
+            &pre_refs,
+        );
+        for edit in link_edits {
+            if let Some(note) = vault
+                .notes
+                .iter_mut()
+                .find(|n| n.path.replace('\\', "/") == edit.path && !n.non_utf8)
+            {
+                let abs = root.join(&note.path);
+                if jiyue_core::fsops::write_atomic(&abs, edit.new_text.as_bytes()).is_ok() {
+                    note.set_content(&edit.new_text);
+                    note.disk_stamp = std::fs::metadata(&abs)
+                        .ok()
+                        .and_then(|m| jiyue_core::buffer::file_disk_stamp(&m));
+                }
+            }
+        }
 
         if let Some((old_dir, new_dir)) = attach_move {
-            let root = vault.root_dir.clone();
             for (i, note) in vault.notes.iter_mut().enumerate() {
+                if note.non_utf8 {
+                    continue;
+                }
                 let new_note_path = note.path.replace('\\', "/");
                 let old_note_path = if i == idx {
                     old_norm.as_str()
@@ -739,6 +831,9 @@ impl VaultBridge {
                     let abs = root.join(&note.path);
                     if jiyue_core::fsops::write_atomic(&abs, rewritten.as_bytes()).is_ok() {
                         note.set_content(&rewritten);
+                        note.disk_stamp = std::fs::metadata(&abs)
+                            .ok()
+                            .and_then(|m| jiyue_core::buffer::file_disk_stamp(&m));
                     }
                 }
             }
@@ -1806,5 +1901,76 @@ mod tests {
         assert_eq!(enc.e2ee_passphrase(), Some("my-secret-passphrase"));
         let enc_store = SyncStore::from_config(&enc).expect("build encrypted store");
         assert!(enc_store.is_encrypted());
+    }
+
+    #[test]
+    fn create_note_refuses_case_insensitive_overwrite() {
+        let dir = std::env::temp_dir().join(format!(
+            "jiyue-ffi-create-{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bridge = VaultBridge::open_or_create(&dir);
+        let first = bridge.create_note("Alpha", "original").expect("first note");
+        assert_eq!(first.path, "Alpha.md");
+        let err = bridge
+            .create_note("alpha", "overwrite attempt")
+            .expect_err("duplicate must fail");
+        assert!(err.contains("already exists"), "unexpected error: {err}");
+        let disk = std::fs::read_to_string(dir.join("Alpha.md")).unwrap();
+        assert_eq!(disk, "original");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rename_note_rewrites_wikilinks_and_get_note_refreshes_disk() {
+        let dir = std::env::temp_dir().join(format!(
+            "jiyue-ffi-rename-{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bridge = VaultBridge::open_or_create(&dir);
+        bridge.create_note("Target", "# Target\n").unwrap();
+        bridge
+            .create_note("Referrer", "See [[Target]] and [[Target|alias]].")
+            .unwrap();
+
+        let new_rel = bridge
+            .rename_note("Target.md", "Renamed")
+            .expect("rename note");
+        assert_eq!(new_rel, "Renamed.md");
+        let ref_detail = bridge.get_note("Referrer.md").expect("referrer detail");
+        assert_eq!(ref_detail.content, "See [[Renamed]] and [[Renamed|alias]].");
+
+        // External disk edit with bumped size/mtime must be picked up by get_note.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("Renamed.md"), "# Updated Externally\nNew line").unwrap();
+        let refreshed = bridge.get_note("Renamed.md").expect("refreshed detail");
+        assert_eq!(refreshed.content, "# Updated Externally\nNew line");
+
+        // Non-UTF-8 note stays listed and refuses destructive save.
+        std::fs::write(dir.join("Legacy.md"), [0xc4u8, 0xe3, 0xba, 0xc3]).unwrap();
+        bridge.reload();
+        let list = bridge.list_notes();
+        let legacy = list
+            .iter()
+            .find(|n| n.path == "Legacy.md")
+            .expect("non-utf8 note must stay listed");
+        assert!(legacy.non_utf8);
+        assert!(bridge.save_note("Legacy.md", "clobber").is_err());
+        assert_eq!(
+            std::fs::read(dir.join("Legacy.md")).unwrap(),
+            vec![0xc4u8, 0xe3, 0xba, 0xc3]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

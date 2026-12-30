@@ -353,6 +353,29 @@ pub fn state_path(root: &Path) -> PathBuf {
     sync_dir(root).join("state.json")
 }
 
+/// Binds `state` to `target`.
+/// - If `state.target` is `None` (upgrading from an older state file), binds smoothly and returns `false`.
+/// - If `state.target` matches `target`, does nothing and returns `false`.
+/// - If `state.target` differs, clears the recorded baseline and scan cache so switching to a
+///   different remote folder or bucket never treats local files as remotely deleted, and returns `true`.
+pub fn rebind_target(state: &mut SyncState, target: &str) -> bool {
+    match state.target.as_deref() {
+        None => {
+            state.target = Some(target.to_owned());
+            false
+        }
+        Some(prev) if prev == target => false,
+        Some(_) => {
+            state.base.clear();
+            state.entries.clear();
+            state.scan_cache.clear();
+            state.last_synced_ms = None;
+            state.target = Some(target.to_owned());
+            true
+        }
+    }
+}
+
 /// Loads the sync state. A missing file gives an empty state. A corrupt file or one written by a
 /// newer version is an error: resetting silently would make every file look new.
 pub fn load_state(root: &Path) -> io::Result<SyncState> {
@@ -1143,5 +1166,38 @@ mod tests {
         assert_eq!(h, blake3::hash(b"").to_hex().as_str());
         assert!(is_valid_hash(&h));
         assert!(!is_valid_hash("ABC"));
+    }
+
+    #[test]
+    fn rebind_target_smooth_upgrades_and_resets_on_change() {
+        let mut st = SyncState::default();
+        st.entries.insert(
+            "a.md".into(),
+            crate::BaseEntry {
+                hash: "h1".into(),
+                etag: Some("e1".into()),
+                version_id: None,
+                size: 10,
+            },
+        );
+        st.base.insert("a.md".into(), "h1".into());
+        st.last_synced_ms = Some(123);
+
+        // Upgrading from None binds without clearing baseline.
+        assert!(!rebind_target(&mut st, "webdav|https://a|dir1|e2ee=0"));
+        assert_eq!(st.target.as_deref(), Some("webdav|https://a|dir1|e2ee=0"));
+        assert_eq!(st.entries.len(), 1);
+
+        // Re-running against the same target keeps everything.
+        assert!(!rebind_target(&mut st, "webdav|https://a|dir1|e2ee=0"));
+        assert_eq!(st.entries.len(), 1);
+
+        // Switching to a new target resets baseline and scan cache.
+        assert!(rebind_target(&mut st, "webdav|https://a|dir2|e2ee=0"));
+        assert_eq!(st.target.as_deref(), Some("webdav|https://a|dir2|e2ee=0"));
+        assert!(st.entries.is_empty());
+        assert!(st.base.is_empty());
+        assert!(st.scan_cache.is_empty());
+        assert!(st.last_synced_ms.is_none());
     }
 }

@@ -204,6 +204,9 @@ pub struct SyncState {
     /// Hash cache of the last scan.
     #[serde(default)]
     pub scan_cache: BTreeMap<String, ScanCacheEntry>,
+    /// Secret-free identifier of the remote target this state belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 /// One step decided by [`plan_sync`].
@@ -260,6 +263,10 @@ pub struct SyncOptions<'a> {
     /// Maximum number of parallel network operations for independent uploads/downloads/deletes.
     /// Defaults to `6`. Set to `1` to force strictly sequential execution.
     pub concurrency: usize,
+    /// Optional secret-free identifier of the remote destination. When it differs from the
+    /// persisted [`SyncState::target`], the local sync baseline is cleared before planning so
+    /// switching to another folder or bucket never treats local files as remotely deleted.
+    pub target_id: Option<String>,
 }
 
 impl<'a> SyncOptions<'a> {
@@ -273,6 +280,7 @@ impl<'a> SyncOptions<'a> {
             progress: None,
             cancel: None,
             concurrency: 6,
+            target_id: None,
         }
     }
 }
@@ -322,6 +330,8 @@ pub struct SyncReport {
     pub fatal: Option<String>,
     /// The run was stopped through the cancel flag.
     pub cancelled: bool,
+    /// True when the remote target changed from the last synced target and the local baseline was reset.
+    pub target_reset: bool,
 }
 
 /// Runs one sync pass of `root` against `store`.
@@ -384,6 +394,18 @@ pub fn run_sync(
     }
 
     let remote_list: Vec<RemoteEntry> = remote.values().cloned().collect();
+    if let Some(target) = opts.target_id.as_deref() {
+        if opts.dry_run {
+            let mut preview = state.clone();
+            report.target_reset = state::rebind_target(&mut preview, target);
+            report.planned =
+                plan::plan_sync_filtered(&local, &preview, &remote_list, &|p: &str| {
+                    rules.is_ignored(p, false)
+                });
+            return report;
+        }
+        report.target_reset = state::rebind_target(state, target);
+    }
     let actions = plan::plan_sync_filtered(&local, state, &remote_list, &|p: &str| {
         rules.is_ignored(p, false)
     });
@@ -2680,6 +2702,40 @@ mod tests {
         assert_eq!(
             b.read("n2.md").as_deref(),
             Some(&b"local-head\nline1\nline2\nremote-tail\n"[..])
+        );
+    }
+
+    #[test]
+    fn switching_target_resets_baseline_instead_of_deleting_local_files() {
+        let a = Scratch::new("switch-target");
+        a.write("keep.md", b"# Keep me\n");
+        let target_a = FakeRemote::new();
+        let target_b = FakeRemote::new();
+        let mut st = SyncState::default();
+
+        let mut opts_a = SyncOptions::new("dev");
+        opts_a.target_id = Some("webdav|https://dav.example|dir-a|e2ee=0".into());
+        let rep1 = run_sync(a.root(), &target_a, &mut st, &mut opts_a);
+        assert!(rep1.fatal.is_none());
+        assert!(!rep1.target_reset);
+        assert_eq!(rep1.uploaded, vec!["keep.md"]);
+        assert_eq!(
+            st.target.as_deref(),
+            Some("webdav|https://dav.example|dir-a|e2ee=0")
+        );
+
+        // Switching to an empty second target must reset baseline and re-upload instead of trashing.
+        let mut opts_b = SyncOptions::new("dev");
+        opts_b.target_id = Some("webdav|https://dav.example|dir-b|e2ee=0".into());
+        let rep2 = run_sync(a.root(), &target_b, &mut st, &mut opts_b);
+        assert!(rep2.fatal.is_none());
+        assert!(rep2.target_reset);
+        assert!(rep2.deleted_local.is_empty());
+        assert_eq!(rep2.uploaded, vec!["keep.md"]);
+        assert_eq!(a.read("keep.md").as_deref(), Some(&b"# Keep me\n"[..]));
+        assert_eq!(
+            st.target.as_deref(),
+            Some("webdav|https://dav.example|dir-b|e2ee=0")
         );
     }
 }

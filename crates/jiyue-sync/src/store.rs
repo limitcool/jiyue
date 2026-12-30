@@ -129,6 +129,55 @@ impl StoreConfig {
         };
         raw.map(str::trim).filter(|s| !s.is_empty())
     }
+
+    /// Stable, secret-free identifier for the remote destination and encryption mode.
+    /// When this changes between runs, local sync bookkeeping must be reset so a new
+    /// empty bucket or folder is never mistaken for remote deletions.
+    pub fn target_id(&self, extra_prefix: &str) -> String {
+        let norm_url = |raw: &str| {
+            let trimmed = raw.trim().trim_end_matches('/');
+            if let Some((scheme, rest)) = trimmed.split_once("://") {
+                let (host, path) = match rest.split_once('/') {
+                    Some((h, p)) => (h, format!("/{p}")),
+                    None => (rest, String::new()),
+                };
+                format!(
+                    "{}://{}{}",
+                    scheme.to_ascii_lowercase(),
+                    host.to_ascii_lowercase(),
+                    path
+                )
+            } else {
+                trimmed.to_owned()
+            }
+        };
+        let norm_path = |raw: &str| raw.trim().replace('\\', "/").trim_matches('/').to_owned();
+        let extra = norm_path(extra_prefix);
+        let e2ee = u8::from(self.e2ee_passphrase().is_some());
+        match self {
+            StoreConfig::S3(cfg) => {
+                let prefix = [norm_path(&cfg.root_prefix), extra]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                format!(
+                    "s3|{}|{}|{}|e2ee={e2ee}",
+                    norm_url(&cfg.endpoint),
+                    cfg.bucket.trim(),
+                    prefix
+                )
+            }
+            StoreConfig::WebDav(cfg) => {
+                let root = [norm_path(&cfg.root), extra]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                format!("webdav|{}|{}|e2ee={e2ee}", norm_url(&cfg.endpoint), root)
+            }
+        }
+    }
 }
 
 /// One version of a remote object, as returned by [`OpendalStore::list_version_details`].
@@ -1898,5 +1947,74 @@ mod tests {
             .expect("read must ignore invalid content-disposition");
         assert_eq!(data, body);
         let _ = server.join();
+    }
+
+    #[test]
+    fn target_id_normalizes_and_redacts_secrets() {
+        let s3_a = StoreConfig::S3(S3Config {
+            endpoint: "HTTPS://R2.EXAMPLE.COM/".into(),
+            region: "auto".into(),
+            bucket: "notes".into(),
+            access_key_id: "SECRET_AK".into(),
+            secret_access_key: "SECRET_SK".into(),
+            session_token: Some("SECRET_TOK".into()),
+            root_prefix: "/vault/a/".into(),
+            force_path_style: true,
+            e2ee_passphrase: Some("SUPER_SECRET_PASS".into()),
+        });
+        let s3_b = StoreConfig::S3(S3Config {
+            endpoint: "https://r2.example.com".into(),
+            region: "auto".into(),
+            bucket: "notes".into(),
+            access_key_id: "OTHER_AK".into(),
+            secret_access_key: "OTHER_SK".into(),
+            session_token: None,
+            root_prefix: "vault/a".into(),
+            force_path_style: true,
+            e2ee_passphrase: Some("OTHER_PASS".into()),
+        });
+        let id_a = s3_a.target_id("");
+        let id_b = s3_b.target_id("");
+        assert_eq!(id_a, id_b);
+        assert!(!id_a.contains("SECRET_AK"));
+        assert!(!id_a.contains("SECRET_SK"));
+        assert!(!id_a.contains("SECRET_TOK"));
+        assert!(!id_a.contains("SUPER_SECRET_PASS"));
+
+        let s3_plain = StoreConfig::S3(S3Config {
+            e2ee_passphrase: None,
+            ..match s3_a.clone() {
+                StoreConfig::S3(c) => c,
+                StoreConfig::WebDav(_) => unreachable!(),
+            }
+        });
+        assert_ne!(id_a, s3_plain.target_id(""));
+
+        let s3_other_prefix = StoreConfig::S3(S3Config {
+            root_prefix: "vault/b".into(),
+            ..match s3_a {
+                StoreConfig::S3(c) => c,
+                StoreConfig::WebDav(_) => unreachable!(),
+            }
+        });
+        assert_ne!(id_a, s3_other_prefix.target_id(""));
+
+        let dav_a = StoreConfig::WebDav(WebDavConfig {
+            endpoint: "https://dav.example.com/dav/".into(),
+            username: "alice".into(),
+            password: "SECRET_PASSWORD".into(),
+            root: "/jiyue/a/".into(),
+            e2ee_passphrase: None,
+        });
+        let dav_b = StoreConfig::WebDav(WebDavConfig {
+            endpoint: "https://dav.example.com/dav".into(),
+            username: "alice".into(),
+            password: "SECRET_PASSWORD".into(),
+            root: "jiyue/b".into(),
+            e2ee_passphrase: None,
+        });
+        assert_ne!(dav_a.target_id(""), dav_b.target_id(""));
+        assert!(!dav_a.target_id("").contains("SECRET_PASSWORD"));
+        assert_ne!(dav_a.target_id(""), s3_plain.target_id(""));
     }
 }

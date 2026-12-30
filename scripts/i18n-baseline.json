@@ -14,7 +14,7 @@
 {
   "crates/jiyue-app/src/config_store.rs": 5,
   "crates/jiyue-app/src/i18n.rs": 2,
-  "crates/jiyue-app/src/main.rs": 15,
+  "crates/jiyue-app/src/main.rs": 14,
   "crates/jiyue-app/src/theme.rs": 5,
   "crates/jiyue-app/src/ui/ai_ui.rs": 19,
   "crates/jiyue-app/src/ui/ai_ui/chat.rs": 8,

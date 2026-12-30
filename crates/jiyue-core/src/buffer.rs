@@ -348,6 +348,9 @@ pub struct Note {
     pub wikilinks: Vec<String>,
     pub aliases: Vec<String>,
     pub disk_stamp: Option<(u64, u128)>,
+    /// True when the file on disk was not valid UTF-8 and was loaded with lossy replacement.
+    /// Saving is blocked to avoid corrupting the original bytes.
+    pub non_utf8: bool,
 }
 
 /// The wikilink targets of a note's text, in order and without repeats (the part before `|`).
@@ -393,6 +396,7 @@ impl Note {
             wikilinks: Vec::new(),
             aliases: Vec::new(),
             disk_stamp,
+            non_utf8: false,
         };
         note.refresh_metadata();
         note

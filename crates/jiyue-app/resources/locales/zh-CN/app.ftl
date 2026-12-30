@@ -885,3 +885,6 @@ ai-sel-accept = 接受
 
 # Sync reload conflict toast
 sync-note-conflict-toast = 同步已更新「{ $title }」，但当前有未保存修改；请在顶部冲突栏选择保留或重载
+sync-target-reset-toast = 检测到同步目标变更，已重置本地同步基线（未删除本地笔记）
+config-reloaded-toast = 配置已重新载入
+note-readonly-non-utf8-toast = 此文件不是 UTF-8 编码，已阻止覆盖以防损坏原字节：{ $path }

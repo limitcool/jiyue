@@ -414,6 +414,9 @@ fn finish_run(app: &mut RustdianApp, outcome: service::Outcome, cx: &mut Context
         }
     }
     app.ext.sync.banner = banner;
+    if report.target_reset {
+        app.toast(ToastKind::Warn, crate::t!("sync-target-reset-toast"));
+    }
     if let Some((kind, text)) = toast {
         app.toast(kind, text);
     }

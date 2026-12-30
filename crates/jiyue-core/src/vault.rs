@@ -657,18 +657,19 @@ impl Vault {
     }
 
     fn read_scanned_note(item: &ScannedMd) -> Option<Note> {
-        let content = fs::read_to_string(&item.full_path).ok()?;
+        let bytes = fs::read(&item.full_path).ok()?;
+        let (content, non_utf8) = match String::from_utf8(bytes) {
+            Ok(s) => (s, false),
+            Err(err) => (String::from_utf8_lossy(err.as_bytes()).into_owned(), true),
+        };
         let disk_stamp = item.disk_stamp.or_else(|| {
             fs::metadata(&item.full_path)
                 .ok()
                 .and_then(|m| file_disk_stamp(&m))
         });
-        Some(Note::new_with_stamp(
-            &item.title,
-            &item.rel_path,
-            &content,
-            disk_stamp,
-        ))
+        let mut note = Note::new_with_stamp(&item.title, &item.rel_path, &content, disk_stamp);
+        note.non_utf8 = non_utf8;
+        Some(note)
     }
 
     fn load_notes_parallel(files: &[ScannedMd]) -> Vec<Note> {
@@ -808,6 +809,12 @@ impl Vault {
     /// Save a specific note to disk
     pub fn save_note_to_disk(&self, index: usize) -> std::io::Result<()> {
         if let Some(note) = self.notes.get(index) {
+            if note.non_utf8 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "refusing to overwrite non-UTF-8 note",
+                ));
+            }
             let file_path = self.root_dir.join(&note.path);
             // Temp file, fsync, then replace: a failed or interrupted save leaves the old file intact.
             crate::fsops::write_atomic(&file_path, note.content().as_bytes())

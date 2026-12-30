@@ -891,3 +891,6 @@ ai-sel-accept = Accept
 
 # Sync reload conflict toast
 sync-note-conflict-toast = Sync updated "{ $title }" on disk, but you have unsaved edits. Use the top bar to keep yours or reload.
+sync-target-reset-toast = Sync target changed; local sync baseline was reset without deleting local notes.
+config-reloaded-toast = Configuration reloaded
+note-readonly-non-utf8-toast = Refused to overwrite non-UTF-8 file to preserve original bytes: { $path }
