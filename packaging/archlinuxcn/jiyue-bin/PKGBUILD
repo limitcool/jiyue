@@ -1,7 +1,7 @@
 # Maintainer: limitcool <initcoool@gmail.com>
 
 pkgname=jiyue-bin
-pkgver=0.5.7
+pkgver=0.6.3
 pkgrel=1
 pkgdesc='Local-first Markdown note-taking app with wikilinks, graph view, and S3/WebDAV sync'
 arch=('x86_64')
@@ -33,7 +33,7 @@ source=(
 
 sha256sums=(
     'eb33876e90f87972376c05d8dcea328f3721b724948b380d1d8386577f09d034'
-    '9389b816af751e79b260591b834689167e89cb598c83349ca2c134b9962d5c9c'
+    'd35b3a338b9ced0dc4d26c45a84037c76ec2c79267ccbaeb307285110c398b93'
 )
 
 package() {
