@@ -303,6 +303,9 @@ pub struct OpendalStore {
     secrets: Vec<String>,
     /// Cached answer of the versioning probe. `None` means "not known yet".
     versions: Mutex<Option<bool>>,
+    /// Serializes WebDAV `MKCOL` calls and caches directories already ensured on this store,
+    /// avoiding concurrent `423 Locked` errors when uploading many files into a new folder.
+    created_dirs: Mutex<std::collections::HashSet<String>>,
 }
 
 impl fmt::Debug for OpendalStore {
@@ -414,6 +417,7 @@ impl OpendalStore {
             _runtime: runtime,
             secrets,
             versions: Mutex::new(None),
+            created_dirs: Mutex::new(std::collections::HashSet::new()),
         })
     }
 
@@ -573,7 +577,21 @@ impl OpendalStore {
     }
 
     /// Creates missing parent directories on WebDAV (`MKCOL`) before writing an object.
+    /// Serialized and deduplicated per store so parallel uploads never send concurrent `MKCOL`
+    /// requests for the same folder (which triggers `423 Locked` on rclone).
     fn ensure_webdav_parent_dirs(&self, object: &str) -> Result<(), StoreError> {
+        let mut created = self.created_dirs.lock().unwrap_or_else(|p| p.into_inner());
+        // Always ensure the configured root directory exists first (opendal's webdav write calls
+        // PROPFIND/MKCOL on it internally, which races under parallel uploads).
+        let root_key = "/";
+        if !created.contains(root_key) {
+            if let Err(err) = self.op.create_dir(root_key)
+                && err.kind() != ErrorKind::AlreadyExists
+            {
+                return Err(self.map(err, false));
+            }
+            created.insert(root_key.to_owned());
+        }
         let parts: Vec<&str> = object.split('/').collect();
         if parts.len() <= 1 {
             return Ok(());
@@ -585,11 +603,15 @@ impl OpendalStore {
             }
             prefix.push_str(dir);
             prefix.push('/');
+            if created.contains(&prefix) {
+                continue;
+            }
             if let Err(err) = self.op.create_dir(&prefix)
                 && err.kind() != ErrorKind::AlreadyExists
             {
                 return Err(self.map(err, false));
             }
+            created.insert(prefix.clone());
         }
         Ok(())
     }
@@ -735,6 +757,9 @@ impl RemoteStore for OpendalStore {
     fn put(&self, path: &str, data: &[u8], opts: &PutOptions) -> Result<RemoteEntry, StoreError> {
         let object = clean_object(path)?;
         let conditional = opts.if_match.is_some() || opts.if_none_match_star;
+        if self.label == "webdav" {
+            self.ensure_webdav_parent_dirs(&object)?;
+        }
         let options = WriteOptions {
             if_match: opts.if_match.clone(),
             if_not_exists: opts.if_none_match_star,
@@ -2016,5 +2041,185 @@ mod tests {
         assert_ne!(dav_a.target_id(""), dav_b.target_id(""));
         assert!(!dav_a.target_id("").contains("SECRET_PASSWORD"));
         assert_ne!(dav_a.target_id(""), s3_plain.target_id(""));
+    }
+
+    #[test]
+    fn webdav_concurrent_uploads_serialize_and_dedupe_mkcol() {
+        use std::collections::HashMap;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock webdav");
+        let addr = listener.local_addr().expect("addr");
+
+        let dirs: Arc<Mutex<std::collections::HashSet<String>>> = Default::default();
+        let files: Arc<Mutex<HashMap<String, Vec<u8>>>> = Default::default();
+        let mkcol_inflight = Arc::new(AtomicUsize::new(0));
+        let mkcol_counts: Arc<Mutex<HashMap<String, usize>>> = Default::default();
+        let lock_conflicts = Arc::new(AtomicUsize::new(0));
+
+        let d_srv = Arc::clone(&dirs);
+        let f_srv = Arc::clone(&files);
+        let inflight_srv = Arc::clone(&mkcol_inflight);
+        let counts_srv = Arc::clone(&mkcol_counts);
+        let conflicts_srv = Arc::clone(&lock_conflicts);
+
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done_srv = Arc::clone(&done);
+        let server = std::thread::spawn(move || {
+            listener.set_nonblocking(true).ok();
+            let mut workers = Vec::new();
+            while !done_srv.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).ok();
+                        let d = Arc::clone(&d_srv);
+                        let f = Arc::clone(&f_srv);
+                        let inf = Arc::clone(&inflight_srv);
+                        let cnt = Arc::clone(&counts_srv);
+                        let cnf = Arc::clone(&conflicts_srv);
+                        workers.push(std::thread::spawn(move || {
+                            let mut buf = Vec::new();
+                            let mut chunk = [0u8; 4096];
+                            let header_end = loop {
+                                let n = match stream.read(&mut chunk) {
+                                    Ok(0) | Err(_) => return,
+                                    Ok(n) => n,
+                                };
+                                buf.extend_from_slice(&chunk[..n]);
+                                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                    break pos;
+                                }
+                            };
+                            let headers = String::from_utf8_lossy(&buf[..header_end]).to_string();
+                            let first = headers.lines().next().unwrap_or("");
+                            let mut parts = first.split_whitespace();
+                            let method = parts.next().unwrap_or("");
+                            let path = parts.next().unwrap_or("/").to_string();
+                            let clen: usize = headers
+                                .lines()
+                                .find_map(|l| {
+                                    let (k, v) = l.split_once(':')?;
+                                    k.trim()
+                                        .eq_ignore_ascii_case("content-length")
+                                        .then(|| v.trim().parse().ok())
+                                        .flatten()
+                                })
+                                .unwrap_or(0);
+                            let mut body = buf[header_end + 4..].to_vec();
+                            while body.len() < clen {
+                                let n = match stream.read(&mut chunk) {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(n) => n,
+                                };
+                                body.extend_from_slice(&chunk[..n]);
+                            }
+                            body.truncate(clen);
+
+                            let resp = match method {
+                                "PROPFIND" => {
+                                    let norm = path.replace("//", "/");
+                                    if d.lock().unwrap().contains(&norm) {
+                                        let body = format!(
+                                            "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\"><D:response><D:href>{norm}</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype><D:getlastmodified>Wed, 30 Dec 2026 15:00:00 GMT</D:getlastmodified><D:getcontentlength>0</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>"
+                                        );
+                                        format!(
+                                            "HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                            body.len()
+                                        )
+                                    } else {
+                                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                                    }
+                                }
+                                "MKCOL" => {
+                                    let norm = path.replace("//", "/");
+                                    let prev = inf.fetch_add(1, Ordering::SeqCst);
+                                    std::thread::sleep(std::time::Duration::from_millis(20));
+                                    let status = if prev > 0 {
+                                        cnf.fetch_add(1, Ordering::SeqCst);
+                                        "423 Locked"
+                                    } else {
+                                        *cnt.lock().unwrap().entry(norm.clone()).or_default() += 1;
+                                        d.lock().unwrap().insert(norm);
+                                        "201 Created"
+                                    };
+                                    inf.fetch_sub(1, Ordering::SeqCst);
+                                    format!(
+                                        "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                    )
+                                }
+                                "PUT" => {
+                                    let norm = path.replace("//", "/");
+                                    let parent = norm
+                                        .rsplit_once('/')
+                                        .map(|(p, _)| format!("{p}/"))
+                                        .unwrap_or_else(|| "/".into());
+                                    if parent != "/dav/" && !d.lock().unwrap().contains(&parent) {
+                                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                                    } else {
+                                        f.lock().unwrap().insert(norm, body);
+                                        "HTTP/1.1 201 Created\r\nETag: \"e1\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                                    }
+                                }
+                                "HEAD" => {
+                                    let norm = path.replace("//", "/");
+                                    if f.lock().unwrap().contains_key(&norm) {
+                                        "HTTP/1.1 200 OK\r\nETag: \"e1\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                                    } else {
+                                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                                    }
+                                }
+                                _ => "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                            };
+                            let _ = stream.write_all(resp.as_bytes());
+                            let _ = stream.flush();
+                        }));
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+            for w in workers {
+                let _ = w.join();
+            }
+        });
+
+        let store = OpendalStore::webdav(&WebDavConfig {
+            endpoint: format!("http://{addr}/dav/"),
+            username: String::new(),
+            password: String::new(),
+            root: "vault/".into(),
+            e2ee_passphrase: None,
+        })
+        .expect("webdav store");
+
+        std::thread::scope(|s| {
+            let handles: Vec<_> = (0..6)
+                .map(|i| {
+                    let store = &store;
+                    s.spawn(move || {
+                        store
+                            .put(&format!("f{i}.md"), b"hello", &PutOptions::default())
+                            .expect("concurrent put must succeed")
+                    })
+                })
+                .collect();
+            for h in handles {
+                h.join().expect("thread join");
+            }
+        });
+
+        done.store(true, Ordering::SeqCst);
+        let _ = server.join();
+        assert_eq!(lock_conflicts.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            mkcol_counts.lock().unwrap().get("/dav/vault/").copied(),
+            Some(1)
+        );
+        assert_eq!(files.lock().unwrap().len(), 6);
     }
 }

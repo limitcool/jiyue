@@ -109,7 +109,13 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     );
   }
 
+  void _dismissKeyboard() {
+    _searchFocusNode.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   void _openNoteReader(String notePath) {
+    _dismissKeyboard();
     Navigator.of(context)
         .push(
           MaterialPageRoute(
@@ -120,7 +126,10 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
             ),
           ),
         )
-        .then((_) => _refreshNotes());
+        .then((_) {
+          if (mounted) _dismissKeyboard();
+          _refreshNotes();
+        });
   }
 
   void _onVaultChanged() {
@@ -234,14 +243,17 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openVaultSwitcher() async {
+    _dismissKeyboard();
     await VaultSwitcherSheet.show(
       context,
       vaultService: widget.vaultService,
       colors: widget.themeProvider.colors,
     );
+    if (mounted) _dismissKeyboard();
   }
 
   Future<void> _openDailyQuickLog() async {
+    _dismissKeyboard();
     final l10n = AppLocalizations.of(context);
     final controller = TextEditingController();
     final colors = widget.themeProvider.colors;
@@ -288,9 +300,11 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
         );
       },
     );
+    if (mounted) _dismissKeyboard();
   }
 
   Future<void> _createNewNote() async {
+    _dismissKeyboard();
     final l10n = AppLocalizations.of(context);
     final titleController = TextEditingController();
     final colors = widget.themeProvider.colors;
@@ -349,18 +363,25 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                 ),
               ),
             )
-            .then((_) => _refreshNotes());
+            .then((_) {
+              if (mounted) _dismissKeyboard();
+              _refreshNotes();
+            });
       } else if (mounted) {
+        _dismissKeyboard();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).vaultCreateFailed),
           ),
         );
       }
+    } else if (mounted) {
+      _dismissKeyboard();
     }
   }
 
   void _openSettings() {
+    _dismissKeyboard();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -373,6 +394,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
       ),
     ).then((_) {
       if (mounted) {
+        _dismissKeyboard();
         setState(() => _currentTab = 0);
       }
     });
@@ -433,8 +455,11 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           setState(() => _currentFolder = parentFolderOf(_currentFolder));
         }
       },
-      child: Scaffold(
-        key: _scaffoldKey,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: _dismissKeyboard,
+        child: Scaffold(
+          key: _scaffoldKey,
         backgroundColor: colors.canvas,
         onDrawerChanged: (isOpened) {
           if (mounted && _drawerOpen != isOpened) {
@@ -582,6 +607,8 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                   backgroundColor: colors.surface,
                   onRefresh: _refreshNotes,
                   child: ListView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.only(top: 10, bottom: 88),
                     children: [
                       // 搜索栏
@@ -750,10 +777,10 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
         colors: colors,
         onTabSelected: (idx) {
           if (idx == 0) {
-            _searchFocusNode.unfocus();
+            _dismissKeyboard();
             setState(() => _currentTab = 0);
           } else if (idx == 1) {
-            _searchFocusNode.unfocus();
+            _dismissKeyboard();
             setState(() => _currentTab = 1);
           } else if (idx == 2) {
             setState(() => _currentTab = 2);
@@ -761,10 +788,12 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
               if (mounted) _searchFocusNode.requestFocus();
             });
           } else if (idx == 3) {
+            _dismissKeyboard();
             setState(() => _currentTab = 3);
             _openSettings();
           }
         },
+      ),
       ),
       ),
     );
