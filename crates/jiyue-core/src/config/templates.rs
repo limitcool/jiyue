@@ -65,6 +65,7 @@ pub const CREDENTIALS: &str = r#"# 霁月的凭据文件。
 #
 # [ai.<服务商编号>]：AI 服务商的 API 密钥（编号见笔记库的 [[ai.providers]]）。
 # [sync.<笔记库编号>]：同步凭据（编号见笔记库 [sync] 中的 vault_id）。
+# [miniflux.default]：Miniflux API Token。
 version = 1
 "#;
 

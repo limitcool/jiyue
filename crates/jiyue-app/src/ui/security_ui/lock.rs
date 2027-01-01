@@ -29,7 +29,7 @@ use super::remote::RemoteUnlockSession;
 use crate::RustdianApp;
 use crate::theme::RADIUS_M;
 use crate::ui::icons::icon;
-use crate::ui::widgets::controls::{ButtonKind, button};
+use crate::ui::widgets::controls::{BadgeKind, ButtonKind, button, callout_banner};
 use crate::ui::widgets::line_input::{LineInput, LineInputEvent};
 
 pub const KEYCHAIN_PIC_POINTS_KEY: &str = "lock_pic_points";
@@ -1010,22 +1010,7 @@ pub fn overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyEl
     card = card.child(body);
 
     if let Some(msg) = ls.error.as_ref() {
-        card = card.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .px(px(12.0))
-                .py(px(7.0))
-                .rounded(px(RADIUS_M))
-                .bg(t.danger_soft)
-                .border_1()
-                .border_color(t.danger)
-                .text_size(px(12.0))
-                .text_color(t.danger)
-                .child(icon("alert-triangle", 14.0, t.danger))
-                .child(SharedString::from(msg.clone())),
-        );
+        card = card.child(callout_banner(&t, "alert-triangle", msg, BadgeKind::Danger));
     }
 
     Some(
@@ -1122,7 +1107,7 @@ fn render_pin_body(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
                     .text_size(px(13.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.tx3)
-                    .hover(|s| s.bg(t.danger_soft).text_color(t.danger))
+                    .hover(|s| s.bg(t.danger_soft).text_color(t.danger)) // ui-ssot-allow: destructive key hover state
                     .child("C");
             } else if is_bs {
                 btn = btn

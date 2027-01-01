@@ -12,23 +12,19 @@ Jiyue is currently in **beta** across Windows, macOS, Linux and Android. This pa
 
 Milestone tracking: [GitHub Milestones](https://github.com/limitcool/jiyue/milestones)
 
-- **`v0.6.0` — GPUI 0.3.0 upgrade & stability.** Upgrade the desktop client from `gpui 0.2.2` to standalone `zed-industries/gpui 0.3.0`, evaluate removing the `gpui-0.2.2-x11-fix` patch, and verify Windows/macOS/Linux (including macOS tab-bar dragging and Linux edge resizing/shadows). Also reload open notes automatically after sync (warning on unsaved edits).
-- **`v0.7.0` — Privacy & encrypted content blocks.** Add per-block Markdown encryption (self-describing fenced blocks reusing the existing `Argon2id` + `XChaCha20-Poly1305` primitives), keeping plaintext strictly out of search indexes, AI context, history/recovery snapshots, and HTML exports.
-- **`v0.8.0` — Optional ecosystem connectors.** Add a thin, opt-in `jiyue-miniflux` client (mirroring `jiyue-memos`) to browse Miniflux RSS feeds and clip articles directly into Markdown notes with frontmatter.
-- **More real-server sync testing.** S3 sync has been tested end to end on RustFS and WebDAV header compatibility (`#5`) has been fixed; keep verifying across additional S3 providers and WebDAV servers.
+- **More real-server sync testing.** S3 sync has been tested end to end on RustFS and WebDAV non-UTF-8 header compatibility (`#5`) has been fixed; keep verifying across additional S3 providers and WebDAV servers.
 - **Signed installers.** Code-signed Windows installers, and a signed and notarised macOS build. The build scripts already have an optional signing step; a certificate is the missing piece.
-- **Smaller improvements.** A Shift+Enter line break in text inputs; a second launch that opens in the running window instead of a new one; opening `.txt` and `.markdown` files; sync uploads in parallel (500 notes take about 14 seconds on the first sync today); a lower typing cost when editing the frontmatter of a very large note.
+- **Smaller improvements.** A Shift+Enter line break in text inputs; opening `.txt` and `.markdown` files; a lower typing cost when editing the frontmatter of a very large note; downloading images / full management directly inside Miniflux (adding/removing feeds).
 
 ### Later
 
 - **PDF export** without going through a browser. Today a note is exported as HTML and printed to PDF from a browser.
-- **Bundled fonts**, so the interface looks the same on every system.
 - **Whole-interface scaling (all sizes).** Scale menus, sidebars and widgets together with the text. Today the font sizes in the settings change the note text and code only.
-- **iOS support.** Consider iOS support atop `jiyue-ffi` (Android already covers local captures/todos, image attachment import, and system share capture).
+- **Mobile parity & iOS support.** Bring backlinks, graph, tags, version history, and Miniflux reading to Android, and evaluate iOS support atop `jiyue-ffi`.
 
 ### Done
 
-Live preview with rendered tables, callouts, multi-language code blocks, images, note embeds, math, Mermaid and footnotes · Read and Source modes · floating selection format bubble toolbar and smart GFM table `Tab`/`Enter` editing · wikilinks, backlinks, one-click unlinked mention linking, hover link previews, local & global graph, tags and properties · inline `[[link]]` / `![[embed]]` / `[[Note#heading]]` / `#tag` completions · full-text search with Chinese support · daily notes, local captures/todos stream with optional self-hosted Memos sync, templates and bookmarks · tabs with drag reordering and split view · the `/` insert menu · local version history and export to HTML · attachments via clipboard paste & drag-and-drop plus Typora-style `${note}.assets` subfolder variables with rename/move sync · S3/WebDAV sync with three-way merge, conflict copies and optional `Argon2id` + `XChaCha20-Poly1305` E2EE · bring-your-own-key AI assistant · atomic saves and crash recovery · customisable shortcuts · five themes · bilingual UI (`zh-CN` / `en-US`) · Android client (`Flutter` + `jiyue-ffi`) with folder browsing, slide-out folder drawer and desktop-to-mobile QR pairing · switching and remembering vaults · Windows installer and CI for Windows, macOS, Linux and Android.
+GPUI 0.3.0 desktop upgrade with automatic reload of open notes after sync · live preview with rendered tables, callouts, multi-language code blocks, images, note embeds, math, Mermaid and footnotes · Read and Source modes · floating selection format bubble toolbar and smart GFM table `Tab`/`Enter` editing · wikilinks, backlinks, one-click unlinked mention linking, hover link previews, local & global graph, tags and properties · inline `[[link]]` / `![[embed]]` / `[[Note#heading]]` / `#tag` completions · full-text search with Chinese support · daily notes, local captures/todos stream with optional self-hosted Memos sync, templates and bookmarks · optional self-hosted Miniflux RSS reader with AI summaries, mark-all-as-read, and Markdown clipping with local image saving · tabs with drag reordering and split view · single-instance launch forwarding · the `/` insert menu · local version history and export to HTML · attachments via clipboard paste & drag-and-drop plus Typora-style `${note}.assets` subfolder variables with rename/move sync · S3/WebDAV sync with parallel uploads, three-way merge, conflict copies and optional `Argon2id` + `XChaCha20-Poly1305` E2EE · per-block Markdown encryption (kept out of search, AI context, history/recovery, and HTML export) and app lock screen (Windows Hello / Touch ID, PIN, picture click, pattern, arrows, rhythm, LAN QR unlock, passphrase) · bring-your-own-key AI assistant · smart cross-platform default font fallback chain · standalone native GPUI self-updater window with resumable/cancellable downloads, pure-Rust ZIP extraction and rollback · atomic saves and crash recovery · customisable shortcuts · five themes · bilingual UI (`zh-CN` / `en-US`) · Android client (`Flutter` + `jiyue-ffi`) with folder browsing, slide-out folder drawer and desktop-to-mobile QR pairing · switching and remembering vaults · Windows installer and CI for Windows, macOS, Linux and Android.
 
 ### Not planned
 
@@ -48,23 +44,19 @@ Live preview with rendered tables, callouts, multi-language code blocks, images,
 
 里程碑跟踪：[GitHub Milestones](https://github.com/limitcool/jiyue/milestones)
 
-- **`v0.6.0` — 升级 GPUI 0.3.0 与稳定性回归。** 将桌面端从 `gpui 0.2.2` 迁移至独立版 `zed-industries/gpui 0.3.0`，评估移除 `gpui-0.2.2-x11-fix` 补丁，并回归 Windows / macOS / Linux 三端体验（含 macOS 标签栏拖动与 Linux 边缘缩放/阴影）；同步改动磁盘后自动重载已打开笔记（有未保存修改时给出提示）。
-- **`v0.7.0` — 隐私与内容块加密。** 基于现有 `Argon2id` + `XChaCha20-Poly1305` 原语支持 Markdown 自描述加密块，确保明文不进入搜索索引、AI 上下文、本地历史/恢复副本及 HTML 导出。
-- **`v0.8.0` — 可选生态连接。** 参照 `jiyue-memos` 的薄客户端模式新增默认关闭的 `jiyue-miniflux`，支持浏览 Miniflux RSS 订阅流并一键剪藏为带 frontmatter 的 Markdown 笔记。
 - **更多真实服务器同步验证。** S3 同步已在 RustFS 上做过端到端测试，WebDAV 非 UTF-8 响应头兼容问题（`#5`）已修复；继续在更多 S3 服务商与 WebDAV 服务器上验证。
-- **签名的安装包。** 为 Windows 安装包做代码签名，为 macOS 构建做签名和公证。构建脚本里已经有可选的签名步骤，缺的是证书。
-- **较小的改进。** 输入框里的 Shift+Enter 换行；第二次启动时在已运行的窗口里打开，而不是新开窗口；打开 `.txt` 和 `.markdown` 文件；同步上传改为并行（目前首次同步 500 篇笔记约需 14 秒）；降低在超大笔记里编辑 frontmatter 时的输入开销。
+- **签名的安装包。** 为 Windows 安装包做代码签名，为 macOS 构建做签名和公证。构建脚本里已经有可选的签名步骤，缺的是证书（商业证书或 Apple Developer 会员均需付费，也可评估 SignPath 开源签名计划）。
+- **较小的改进。** 输入框里的 Shift+Enter 换行；打开 `.txt` 和 `.markdown` 文件；降低在超大笔记里编辑 frontmatter 时的输入开销；Miniflux 内直接增删订阅源与桌面扫码直接解锁 Android 联动。
 
 ### 以后
 
 - **不经过浏览器的 PDF 导出。** 现在是导出 HTML，再用浏览器打印成 PDF。
-- **随应用附带字体，**让界面在各个系统上看起来一致。
 - **整个界面的缩放（所有尺寸统一缩放）。** 菜单、侧栏和控件与文字一起缩放。现在设置里的字号只改变笔记正文和代码。
-- **iOS 端支持。** Android 端已对齐桌面端本地随手记/待办、图片附件导入与系统分享入库，后续在 `jiyue-ffi` 之上评估 iOS 支持。
+- **移动端深度对齐与 iOS 支持。** 后续补齐 Android 端反链、知识图谱、标签管理、本地历史与 RSS 阅读，并在 `jiyue-ffi` 之上评估 iOS 支持。
 
 ### 已完成
 
-实时预览（表格、提示块、多语言高亮代码、图片、嵌入笔记、公式、Mermaid 和脚注都渲染）· 阅读和源码模式 · 选中文本浮动格式条与 GFM 表格智能 `Tab`/`Enter` 跳格续行 · 双链、反链、未链接提及一键转双链、双链悬停预览、局部与全局图谱、标签和属性 · 内联 `[[双链]]` / `![[嵌入]]` / `[[笔记#标题]]` / `#标签` 自动补全 · 支持中文的全文搜索 · 每日笔记、纯本地随手记/待办流及可选自托管 Memos 同步、模板和书签 · 可拖动排序的标签页和分屏 · `/` 插入菜单 · 本地历史版本和导出 HTML · 剪贴板粘贴与外部拖拽导入附件，支持 Typora 风格 `${note}.assets` 动态子文件夹及重命名/移动联动 · 带三方合并、冲突副本与可选 `Argon2id` + `XChaCha20-Poly1305` 端到端加密的 S3/WebDAV 同步 · 自带密钥的 AI 助手 · 原子保存和崩溃恢复 · 可自定义的快捷键 · 五套主题与中英双语切换 · Android 客户端（`Flutter` + `jiyue-ffi`）、文件夹层级浏览与目录侧边栏抽屉及桌面扫码配对 · 切换并记住笔记库 · Windows 安装包，以及 Windows、macOS、Linux 和 Android 的 CI。
+GPUI 0.3.0 升级及同步修改磁盘后自动重载已打开笔记 · 实时预览（表格、提示块、多语言高亮代码、图片、嵌入笔记、公式、Mermaid 和脚注都渲染）· 阅读和源码模式 · 选中文本浮动格式条与 GFM 表格智能 `Tab`/`Enter` 跳格续行 · 双链、反链、未链接提及一键转双链、双链悬停预览、局部与全局图谱、标签和属性 · 内联 `[[双链]]` / `![[嵌入]]` / `[[笔记#标题]]` / `#标签` 自动补全 · 支持中文的全文搜索 · 每日笔记、纯本地随手记/待办流及可选自托管 Memos 同步、模板和书签 · 可选自托管 Miniflux RSS 订阅阅读（含 AI 摘要、一键全部已读与剪藏图片本地化）· 可拖动排序的标签页和分屏 · 单实例窗口复用转发 · `/` 插入菜单 · 本地历史版本和导出 HTML · 剪贴板粘贴与外部拖拽导入附件，支持 Typora 风格 `${note}.assets` 动态子文件夹及重命名/移动联动 · 带并行上传、三方合并、冲突副本与可选 `Argon2id` + `XChaCha20-Poly1305` 端到端加密的 S3/WebDAV 同步 · Markdown 内容块加密（不进入搜索/AI/历史/恢复/HTML 导出）与多方式应用锁屏（Windows Hello / Touch ID、PIN、图片点击、九宫格、方向键、敲击节拍、局域网手机扫码、口令）· 自带密钥的 AI 助手 · 跨平台智能默认字体优选链 · 原生 GPUI 独立更新进度窗口（支持断点续传、取消下载、纯 Rust 解压与失败回滚）· 原子保存和崩溃恢复 · 可自定义的快捷键 · 五套主题与中英双语切换 · Android 客户端（`Flutter` + `jiyue-ffi`）、文件夹层级浏览与目录侧边栏抽屉及桌面扫码配对 · 切换并记住笔记库 · Windows 安装包，以及 Windows、macOS、Linux 和 Android 的 CI。
 
 ### 不计划做
 

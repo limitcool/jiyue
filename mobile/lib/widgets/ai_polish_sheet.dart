@@ -280,28 +280,13 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
   Widget _buildContentArea(AppLocalizations l10n, JiyueThemeColors colors) {
     if (_isLoading) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: colors.accent,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              l10n.polishReshaping(
-                localizedPolishStyleLabel(l10n, _currentStyle),
-              ),
-              style: TextStyle(
-                fontSize: JiyueTokens.fontBase,
-                color: colors.textMuted,
-              ),
-            ),
-          ],
+        child: JiyueSpinner(
+          colors: colors,
+          size: 22,
+          strokeWidth: 2,
+          label: l10n.polishReshaping(
+            localizedPolishStyleLabel(l10n, _currentStyle),
+          ),
         ),
       );
     }

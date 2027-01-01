@@ -11,7 +11,10 @@ use super::pure;
 use super::{Backend, close_modal, copy_selected, restore, select};
 use crate::RustdianApp;
 use crate::theme::{ActiveTheme, RADIUS_M};
-use crate::ui::widgets::{BadgeKind, ButtonKind, badge, button, modal};
+use crate::ui::widgets::{
+    BadgeKind, ButtonKind, badge, button, indeterminate_progress_bar, loading_banner, modal,
+    spinner_colored,
+};
 
 /// Most diff lines shown.
 const DIFF_LIMIT: usize = 400;
@@ -23,10 +26,12 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     let title = format!("历史版本 · {}", h.path);
 
     let body: AnyElement = match &h.backend {
-        Backend::Opening => text(&t, t.tx3, "正在打开历史库…").into_any_element(),
+        Backend::Opening => {
+            loading_banner(&t, "hist-open-loading", "正在打开历史库…", None).into_any_element()
+        }
         Backend::Unavailable(message) => text(&t, t.danger, message).into_any_element(),
         Backend::Ready(_) if h.loading_list => {
-            text(&t, t.tx3, "正在读取历史版本…").into_any_element()
+            loading_banner(&t, "hist-list-loading", "正在读取历史版本…", None).into_any_element()
         }
         Backend::Ready(_) => match &h.list_error {
             Some(e) => text(&t, t.danger, &format!("无法读取历史版本：{e}")).into_any_element(),
@@ -117,9 +122,15 @@ fn ready_body(t: &ActiveTheme, app: &RustdianApp, cx: &mut Context<RustdianApp>)
         .gap(px(6.0))
         .child(
             div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
                 .text_size(px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.tx3)
+                .when(h.loading_version, |d| {
+                    d.child(spinner_colored("hist-ver-spin", 12.0, t.ac))
+                })
                 .child(if h.loading_version {
                     "正在读取…"
                 } else if h.loaded.is_some() {
@@ -127,7 +138,10 @@ fn ready_body(t: &ActiveTheme, app: &RustdianApp, cx: &mut Context<RustdianApp>)
                 } else {
                     "选择左侧的版本查看差异"
                 }),
-        );
+        )
+        .when(h.loading_version, |d| {
+            d.child(indeterminate_progress_bar(t, "hist-ver-bar"))
+        });
     if !h.note.is_empty() {
         pane = pane.child(text(t, t.danger, &h.note));
     }
@@ -226,7 +240,7 @@ fn diff_view(t: &ActiveTheme, loaded: &Loaded) -> AnyElement {
         .border_1()
         .border_color(t.border_subtle)
         .bg(t.surface)
-        .font_family(crate::ui::MONO_FONT)
+        .font_family(crate::ui::fonts::code_name())
         .text_size(px(12.0));
     if loaded.diff.iter().all(|l| l.tag == DiffTag::Equal) {
         lines = lines.child(div().text_color(t.tx3).child("此版本与当前笔记相同。"));

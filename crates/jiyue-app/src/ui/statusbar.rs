@@ -187,6 +187,7 @@ pub fn render_statusbar(
     let t = app.theme;
     let m = app.ui_style.metrics();
     let welcome = app.is_welcome_view();
+    let editor_active = !welcome && app.viewport_mode == crate::ViewportMode::Editor;
     // Feature modules' items sit before the save indicator, 12px apart.
     let items = crate::ui::ext::statusbar_items(app, cx);
 
@@ -206,7 +207,7 @@ pub fn render_statusbar(
         .text_size(px(11.0))
         .text_color(t.tx3);
 
-    if !welcome {
+    if editor_active {
         let mode = match app.view_mode {
             ViewMode::Source => crate::t!("status-source"),
             ViewMode::Live => crate::t!("status-live-preview"),
@@ -268,7 +269,7 @@ pub fn render_statusbar(
         .items_center()
         .gap(px(12.0))
         .children(items);
-    if !welcome {
+    if editor_active {
         let status = app.active_save_status(cx);
         let (label, dot_col, pill_bg, label_color): (String, Rgba, Option<Rgba>, Rgba) =
             match status {

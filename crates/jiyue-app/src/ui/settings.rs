@@ -19,7 +19,9 @@ use crate::ui::widgets::controls::{
     status_banner, toggle_view,
 };
 #[cfg(not(feature = "no-self-update"))]
-use crate::ui::widgets::controls::{progress_bar, spinner};
+use crate::ui::widgets::controls::{
+    indeterminate_progress_bar, loading_banner, progress_bar, spinner,
+};
 use crate::ui::{display_family, fonts};
 use crate::{AppCommand, RustdianApp};
 
@@ -33,21 +35,26 @@ pub const CAT_SYNC: usize = 3;
 pub const CAT_AI: usize = 4;
 /// Index of the Memos category (rendered by `memos_ui`).
 pub const CAT_MEMOS: usize = 5;
+/// Index of the Miniflux category (rendered by `miniflux_ui`).
+pub const CAT_MINIFLUX: usize = 6;
 /// Index of the 快捷键 category (rendered by `keymap_ui`).
-pub const CAT_KEYMAP: usize = 6;
+pub const CAT_KEYMAP: usize = 7;
 /// Index of the 笔记库 category (rendered by `vaults_ui`).
-pub const CAT_LIBRARY: usize = 7;
+pub const CAT_LIBRARY: usize = 8;
 /// Index of the 安全与隐私 category (rendered by `security_ui`).
-pub const CAT_SECURITY: usize = 8;
+pub const CAT_SECURITY: usize = 9;
+/// Index of the 关于与更新 category.
+pub const CAT_ABOUT: usize = 10;
 
 /// Category rows: (label, icon name).
-const CATEGORIES: [(&str, &str); 10] = [
+const CATEGORIES: [(&str, &str); 11] = [
     ("编辑器", "pencil"),
     ("外观", "palette"),
     ("目录与模板", "folder-open"),
     ("同步", "cloud"),
     ("AI", "sparkles"),
     ("随手记与待办", "checkbox"),
+    ("Miniflux", "rss"),
     ("快捷键", "keyboard"),
     ("笔记库", "book-2"),
     ("安全与隐私", "shield"), // i18n-allow-cjk: category key; rendered via category_label()
@@ -62,10 +69,11 @@ fn category_subtitle(idx: usize) -> String {
         3 => crate::t!("settings-cat-desc-sync"),
         4 => crate::t!("settings-cat-desc-ai"),
         5 => crate::t!("settings-cat-desc-memos"),
-        6 => crate::t!("settings-cat-desc-keymap"),
-        7 => crate::t!("settings-cat-desc-vaults"),
-        8 => crate::t!("settings-cat-desc-security"),
-        9 => crate::t!("settings-cat-desc-about"),
+        6 => crate::t!("settings-cat-desc-miniflux"),
+        7 => crate::t!("settings-cat-desc-keymap"),
+        8 => crate::t!("settings-cat-desc-vaults"),
+        9 => crate::t!("settings-cat-desc-security"),
+        10 => crate::t!("settings-cat-desc-about"),
         _ => String::new(),
     }
 }
@@ -79,9 +87,10 @@ pub fn category_label(idx: usize) -> String {
         3 => "settings-cat-sync",
         4 => "settings-cat-ai",
         5 => "settings-cat-memos",
-        6 => "settings-cat-keymap",
-        7 => "settings-cat-vaults",
-        8 => "settings-cat-security",
+        6 => "settings-cat-miniflux",
+        7 => "settings-cat-keymap",
+        8 => "settings-cat-vaults",
+        9 => "settings-cat-security",
         _ => "settings-cat-about",
     };
     crate::t!(key)
@@ -112,6 +121,12 @@ pub struct SettingsState {
     pub fonts: crate::ui::fonts_ui::FontUi,
     /// Auto update state.
     pub update: crate::update::UpdateState,
+    /// Cooperative cancel token for an active installer download.
+    #[cfg_attr(feature = "no-self-update", allow(dead_code))]
+    pub update_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Cached update metadata so cancelling a download returns cleanly to `Available`.
+    #[cfg_attr(feature = "no-self-update", allow(dead_code))]
+    pub update_last_info: Option<crate::update::UpdateInfo>,
     /// Input entity for custom daily folder.
     pub daily_folder_input: Option<Entity<crate::ui::widgets::LineInput>>,
     /// Input entity for custom inbox folder.
@@ -154,6 +169,8 @@ impl Default for SettingsState {
             scroll: ScrollHandle::default(),
             fonts: Default::default(),
             update: crate::update::UpdateState::Idle,
+            update_cancel: None,
+            update_last_info: None,
             daily_folder_input: None,
             inbox_folder_input: None,
             todo_folder_input: None,
@@ -515,6 +532,8 @@ impl RustdianApp {
                 self.settings.update,
                 crate::update::UpdateState::Checking
                     | crate::update::UpdateState::Downloading { .. }
+                    | crate::update::UpdateState::Verifying { .. }
+                    | crate::update::UpdateState::Applying { .. }
             ) {
                 return;
             }
@@ -536,10 +555,12 @@ impl RustdianApp {
                     match res {
                         Ok(Some(info)) => {
                             let ver = info.version.clone();
+                            app.settings.update_last_info = Some(info.clone());
                             app.settings.update = crate::update::UpdateState::Available(info);
-                            app.toast(
+                            app.toast_action(
                                 crate::ui::ext::ToastKind::Info,
                                 format!("发现新版本 v{ver}，可前往设置查看"),
+                                crate::ui::ext::ToastAction::OpenSettingsCategory(CAT_ABOUT),
                             );
                         }
                         Ok(None) => {
@@ -587,6 +608,9 @@ impl RustdianApp {
             }
             let version = info.version.clone();
             let total = info.file_size;
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            self.settings.update_cancel = Some(std::sync::Arc::clone(&cancel));
+            self.settings.update_last_info = Some(info.clone());
             self.settings.update = crate::update::UpdateState::Downloading {
                 version: version.clone(),
                 progress: 0.0,
@@ -595,29 +619,48 @@ impl RustdianApp {
             };
             cx.notify();
 
-            let (tx, mut rx) = futures_channel::mpsc::unbounded::<(f32, u64, u64)>();
+            let (tx, mut rx) =
+                futures_channel::mpsc::unbounded::<crate::update::DownloadProgress>();
             let info_clone = info.clone();
+            let ver_for_rx = version.clone();
+            let cancel_bg = std::sync::Arc::clone(&cancel);
 
             cx.spawn(async move |this, cx| {
                 let res = cx
                     .background_executor()
                     .spawn(async move {
-                        crate::update::download_installer(&info_clone, move |p, d, t| {
-                            let _ = tx.unbounded_send((p, d, t));
-                        })
+                        crate::update::download_installer_cancellable(
+                            &info_clone,
+                            &cancel_bg,
+                            move |p| {
+                                let _ = tx.unbounded_send(p);
+                            },
+                        )
                     })
                     .await;
 
                 let _ = this.update(cx, |app, cx| {
+                    app.settings.update_cancel = None;
                     match res {
-                        Ok(installer_path) => {
+                        Ok(crate::update::DownloadOutcome::Ready(installer_path)) => {
                             app.settings.update = crate::update::UpdateState::Ready {
                                 version: version.clone(),
                                 installer_path,
                             };
-                            app.toast(
+                            app.toast_action(
                                 crate::ui::ext::ToastKind::Success,
                                 format!("新版本 v{version} 已下载就绪，可立即重启更新"),
+                                crate::ui::ext::ToastAction::OpenSettingsCategory(CAT_ABOUT),
+                            );
+                        }
+                        Ok(crate::update::DownloadOutcome::Cancelled) => {
+                            app.settings.update = match app.settings.update_last_info.clone() {
+                                Some(last) => crate::update::UpdateState::Available(last),
+                                None => crate::update::UpdateState::Idle,
+                            };
+                            app.toast(
+                                crate::ui::ext::ToastKind::Info,
+                                crate::t!("update-toast-download-cancelled"),
                             );
                         }
                         Err(err) => {
@@ -634,8 +677,15 @@ impl RustdianApp {
             .detach();
 
             cx.spawn(async move |this, cx| {
-                while let Some((p, d, t)) = rx.next().await {
+                while let Some(dp) = rx.next().await {
                     let _ = this.update(cx, |app, cx| {
+                        if dp.verifying {
+                            app.settings.update = crate::update::UpdateState::Verifying {
+                                version: ver_for_rx.clone(),
+                            };
+                            cx.notify();
+                            return;
+                        }
                         if let crate::update::UpdateState::Downloading {
                             progress,
                             downloaded,
@@ -643,9 +693,9 @@ impl RustdianApp {
                             ..
                         } = &mut app.settings.update
                         {
-                            *progress = p;
-                            *downloaded = d;
-                            *total = t;
+                            *progress = dp.progress;
+                            *downloaded = dp.downloaded;
+                            *total = dp.total;
                             cx.notify();
                         }
                     });
@@ -655,15 +705,25 @@ impl RustdianApp {
         }
     }
 
-    /// Triggers silent installation and app relaunch.
+    /// Cooperatively cancels the currently active update download (keeping `.part` for resume).
+    #[cfg_attr(feature = "no-self-update", allow(dead_code))]
+    pub fn cancel_download_update(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = &self.settings.update_cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            cx.notify();
+        }
+    }
+
+    /// Triggers hand-off to the standalone updater window and graceful restart.
     pub fn trigger_apply_update(
         &mut self,
+        version: String,
         installer_path: std::path::PathBuf,
         cx: &mut Context<Self>,
     ) {
         #[cfg(feature = "no-self-update")]
         {
-            let _ = (installer_path, cx);
+            let _ = (version, installer_path, cx);
         }
         #[cfg(not(feature = "no-self-update"))]
         {
@@ -671,13 +731,34 @@ impl RustdianApp {
                 return;
             }
             self.prepare_exit(cx);
-            if let Err(err) = crate::update::apply_update_and_restart(&installer_path) {
-                self.toast(
-                    crate::ui::ext::ToastKind::Error,
-                    format!("启动更新失败: {err}"),
-                );
-                cx.notify();
-            }
+            self.settings.update = crate::update::UpdateState::Applying {
+                version: version.clone(),
+            };
+            cx.notify();
+            let path_bg = installer_path.clone();
+            let ver_bg = version.clone();
+            cx.spawn(async move |this, cx| {
+                let res = cx
+                    .background_executor()
+                    .spawn(
+                        async move { crate::update::apply_update_and_restart(&path_bg, &ver_bg) },
+                    )
+                    .await;
+                if let Err(err) = res {
+                    let _ = this.update(cx, |app, cx| {
+                        app.settings.update = crate::update::UpdateState::Ready {
+                            version,
+                            installer_path,
+                        };
+                        app.toast(
+                            crate::ui::ext::ToastKind::Error,
+                            format!("启动更新失败: {err}"),
+                        );
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
         }
     }
 
@@ -700,7 +781,7 @@ impl RustdianApp {
     pub(crate) fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme;
         let category = self.settings.category.min(CATEGORIES.len() - 1);
-        let scrim = t.scrim;
+        let scrim = t.scrim; // ui-ssot-allow: dedicated full-screen overlay shell
         let searching = crate::ui::settings_search::has_query(self);
         let search_hits = if searching {
             crate::ui::settings_search::search(&self.settings.search_query)
@@ -757,9 +838,14 @@ impl RustdianApp {
             .px(px(12.0))
             .py(px(12.0))
             .child(div().w_full().pb(px(8.0)).child(search_widget));
+        let has_update_badge = matches!(
+            self.settings.update,
+            crate::update::UpdateState::Available(_) | crate::update::UpdateState::Ready { .. }
+        );
         for (idx, (_name, ic)) in CATEGORIES.iter().enumerate() {
             let label = category_label(idx);
             let count = searching.then(|| hit_counts.get(idx).copied().unwrap_or(0));
+            let show_dot = !searching && idx == CAT_ABOUT && has_update_badge;
             nav = nav.child(nav_row(
                 &t,
                 idx,
@@ -767,6 +853,7 @@ impl RustdianApp {
                 ic,
                 !searching && idx == category,
                 count,
+                show_dot,
                 cx,
             ));
         }
@@ -784,9 +871,10 @@ impl RustdianApp {
                 3 => crate::ui::sync_ui::render_settings_section(self, cx),
                 4 => crate::ui::ai_ui::render_settings_section(self, cx),
                 5 => crate::ui::memos_ui::render_settings_section(self, cx),
-                6 => crate::ui::keymap_ui::render_section(self, cx),
-                7 => crate::ui::vaults_ui::render_library_section(self, cx),
-                8 => crate::ui::security_ui::render_settings_section(self, cx),
+                6 => crate::ui::miniflux_ui::render_settings_section(self, cx),
+                7 => crate::ui::keymap_ui::render_section(self, cx),
+                8 => crate::ui::vaults_ui::render_library_section(self, cx),
+                9 => crate::ui::security_ui::render_settings_section(self, cx),
                 _ => about_section(self, cx).into_any_element(),
             };
             let area = div()
@@ -991,6 +1079,7 @@ fn heading(t: &ActiveTheme, text: &str) -> Div {
         .child(SharedString::from(text.to_string()))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn nav_row(
     t: &ActiveTheme,
     idx: usize,
@@ -998,6 +1087,7 @@ fn nav_row(
     ic: &str,
     on: bool,
     match_count: Option<usize>,
+    show_dot: bool,
     cx: &mut Context<RustdianApp>,
 ) -> Div {
     let is_light = t.mode == ThemeMode::Light;
@@ -1040,6 +1130,8 @@ fn nav_row(
         && count > 0
     {
         row = row.child(badge(t, &count.to_string(), BadgeKind::Accent));
+    } else if show_dot {
+        row = row.child(div().size(px(6.0)).flex_none().rounded_full().bg(t.ac));
     }
     if on {
         row = row.bg(if is_light { t.ac } else { t.elevated });
@@ -2264,25 +2356,32 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             crate::update::UpdateState::Checking => card.child(
                 div()
                     .flex()
-                    .items_center()
+                    .flex_col()
                     .gap(px(10.0))
                     .child(
                         div()
                             .flex()
-                            .flex_none()
                             .items_center()
-                            .justify_center()
-                            .size(px(32.0))
-                            .rounded(px(RADIUS_M))
-                            .bg(t.ac_soft)
-                            .child(spinner(&t, 16.0)),
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(32.0))
+                                    .rounded(px(RADIUS_M))
+                                    .bg(t.ac_soft)
+                                    .child(spinner(&t, 16.0)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .text_color(t.tx2)
+                                    .child(SharedString::from(crate::t!("update-checking"))),
+                            ),
                     )
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .text_color(t.tx2)
-                            .child(SharedString::from(crate::t!("update-checking"))),
-                    ),
+                    .child(indeterminate_progress_bar(&t, "update-check-bar")),
             ),
             crate::update::UpdateState::UpToDate { .. } => {
                 let recheck = button(
@@ -2453,20 +2552,49 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                                                 ))),
                                         ),
                                 )
-                                .child(div().text_size(px(12.0)).text_color(t.tx2).child(
-                                    SharedString::from(format!(
-                                        "{:.1} MB / {:.1} MB ({:.0}%)",
-                                        dl_mb, tot_mb, pct
-                                    )),
-                                )),
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        .child(div().text_size(px(12.0)).text_color(t.tx2).child(
+                                            SharedString::from(format!(
+                                                "{:.1} MB / {:.1} MB ({:.0}%)",
+                                                dl_mb, tot_mb, pct
+                                            )),
+                                        ))
+                                        .child(button_sized(
+                                            &t,
+                                            &crate::t!("update-cancel"),
+                                            ButtonKind::Ghost,
+                                            ButtonSize::Small,
+                                            Some("x"),
+                                            cx.listener(|this, _, _, cx| {
+                                                this.cancel_download_update(cx);
+                                            }),
+                                        )),
+                                ),
                         )
                         .child(progress_bar(&t, *progress)),
                 )
             }
+            crate::update::UpdateState::Verifying { .. } => card.child(loading_banner(
+                &t,
+                "update-verify",
+                &crate::t!("update-verifying"),
+                None,
+            )),
+            crate::update::UpdateState::Applying { .. } => card.child(loading_banner(
+                &t,
+                "update-apply",
+                &crate::t!("update-launching"),
+                None,
+            )),
             crate::update::UpdateState::Ready {
                 version,
                 installer_path,
             } => {
+                let ver_clone = version.clone();
                 let path_clone = installer_path.clone();
                 let restart_btn = button(
                     &t,
@@ -2474,7 +2602,7 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                     ButtonKind::Primary,
                     Some("arrow-up"),
                     cx.listener(move |this, _, _, cx| {
-                        this.trigger_apply_update(path_clone.clone(), cx);
+                        this.trigger_apply_update(ver_clone.clone(), path_clone.clone(), cx);
                     }),
                 );
                 let ready_title = crate::t!("update-ready", version = version.as_str());
@@ -2629,8 +2757,9 @@ mod tests {
         assert_eq!(CAT_SYNC, CAT_DAILY + 1);
         assert_eq!(CAT_AI, CAT_SYNC + 1);
         assert_eq!(CAT_MEMOS, CAT_AI + 1);
-        assert_eq!(CATEGORIES[CAT_MEMOS + 1].0, "快捷键");
+        assert_eq!(CAT_MINIFLUX, CAT_MEMOS + 1);
+        assert_eq!(CATEGORIES[CAT_MINIFLUX + 1].0, "快捷键");
         assert_eq!(CATEGORIES[CAT_SECURITY].0, "安全与隐私");
-        assert_eq!(CATEGORIES.len(), 10);
+        assert_eq!(CATEGORIES.len(), 11);
     }
 }

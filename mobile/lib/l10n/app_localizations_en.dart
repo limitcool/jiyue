@@ -1719,6 +1719,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get encCreateTextEmpty => 'Please enter content to encrypt';
 
   @override
+  String get encCreateIrrecoverableWarn =>
+      'Remember this passphrase: Jiyue never stores it locally. If forgotten, the encrypted content cannot be recovered.';
+
+  @override
   String get encCreateBtn => 'Encrypt & insert';
 
   @override

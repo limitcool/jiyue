@@ -75,11 +75,14 @@ We chose it because we want a notes app that feels like that sky: calm, clear an
 - **Local version history.** Each save keeps a version under `.jiyue/history`. You can compare any version with the current text and restore it; the current text is saved as a version first.
 - **Trash.** Deleted notes go to `.trash`, and can be restored from there.
 - **Export.** A note becomes a self-contained HTML page, and a whole vault becomes a static HTML site. For PDF, print the HTML from a browser.
+- **Encrypted content blocks & app lock.** Supports self-describing `Argon2id` + `XChaCha20-Poly1305` encrypted Markdown blocks (plaintext stays strictly out of search indexes, AI context, history/recovery snapshots, and HTML exports). On desktop, an optional app lock screen supports Windows Hello / Touch ID, PIN, picture click, pattern, arrow keys, rhythm tap, LAN QR unlock, and passphrase.
 
 ### Optional features (off by default)
 
 - **Sync and mobile QR pairing.** Sync to an S3-compatible bucket (with optional remote version history) or to a WebDAV folder, with three-way merge and conflict copies. In Settings, open "手机扫码同步" (QR Sync) to generate a pairing QR code so the Android client imports S3, AI and Memos settings in one scan. See [docs/sync.md](docs/sync.md).
 - **AI assistant, bring your own key.** OpenAI-compatible and Anthropic providers, with streaming Markdown replies in the side panel and line-diff previews for selection actions (Ctrl+J). Keys are stored in plain text in a local `credentials.toml` (owner-only), or read from an environment variable or a command. Nothing is sent until you turn AI on and ask for something. See [docs/ai.md](docs/ai.md).
+- **Miniflux RSS reader & clipper.** Disabled and hidden by default. When enabled, browse unread/starred feeds in the sidebar, mark scopes as read in one click, generate optional AI summaries, and clip articles to Markdown notes with frontmatter and locally saved images.
+- **Native standalone updater window.** Background update checks surface a persistent sidebar badge and actionable toast, with resumable and cancellable downloads, pure-Rust ZIP extraction, backup/rollback on copy failure, and post-update cache cleanup.
 
 ### Look and feel
 
@@ -187,7 +190,7 @@ Settings live in TOML files: `config.toml` and `state.toml` in your user configu
 
 Sync is optional. S3 is the preferred backend, and WebDAV is also supported. Changes on both sides are merged line by line where possible; overlapping edits create a conflict copy next to the note, and both versions are kept. Remote version history needs bucket versioning on S3, which Jiyue checks but never changes.
 
-WebDAV is implemented, but its behaviour has not yet been verified against real servers. Test sync with a copy of your vault first. Details: [docs/sync.md](docs/sync.md).
+WebDAV is implemented and includes the fix for non-UTF-8 response headers (`#5`), while testing across additional real-world WebDAV servers continues. Test sync with a copy of your vault first. Details: [docs/sync.md](docs/sync.md).
 
 ## AI assistant
 

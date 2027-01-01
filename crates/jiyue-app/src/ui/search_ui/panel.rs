@@ -541,7 +541,7 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     let query_now = input.read(cx).text();
     let has_query = !query_now.trim().is_empty();
 
-    let scrim = t.scrim;
+    let scrim = t.scrim; // ui-ssot-allow: dedicated full-screen overlay shell
 
     let view = cx.entity().downgrade();
     let on_scope: controls::PickIndex = Rc::new(move |ix: &usize, _: &mut Window, cx: &mut App| {
@@ -852,11 +852,11 @@ pub fn render_sidebar_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
             .items_center()
             .justify_center()
             .p(px(12.0))
-            .child(controls::empty_state(
+            .child(controls::loading_banner(
                 &t,
-                "search",
+                "search-init-loading",
                 &crate::t!("sidebar-search"),
-                "正在初始化搜索索引…",
+                Some("正在初始化搜索索引…"),
             ))
             .into_any_element();
     };

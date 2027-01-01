@@ -390,7 +390,7 @@ pub fn render_capture_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
             .px(px(16.0))
             .py(px(18.0))
             .rounded(px(RADIUS_L))
-            .bg(t.danger_soft)
+            .bg(t.danger_soft) // ui-ssot-allow: keymap conflict capture stage
             .border_1()
             .border_color(t.danger)
             .child(

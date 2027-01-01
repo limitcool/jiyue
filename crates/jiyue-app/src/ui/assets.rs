@@ -211,6 +211,10 @@ const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/icons/link.svg"),
     ),
     (
+        "icons/loader-2.svg",
+        include_bytes!("../../assets/icons/loader-2.svg"),
+    ),
+    (
         "icons/minus.svg",
         include_bytes!("../../assets/icons/minus.svg"),
     ),
@@ -233,6 +237,10 @@ const ICONS: &[(&str, &[u8])] = &[
     (
         "icons/refresh.svg",
         include_bytes!("../../assets/icons/refresh.svg"),
+    ),
+    (
+        "icons/rss.svg",
+        include_bytes!("../../assets/icons/rss.svg"),
     ),
     (
         "icons/search.svg",
@@ -269,6 +277,14 @@ const ICONS: &[(&str, &[u8])] = &[
     (
         "icons/square.svg",
         include_bytes!("../../assets/icons/square.svg"),
+    ),
+    (
+        "icons/star.svg",
+        include_bytes!("../../assets/icons/star.svg"),
+    ),
+    (
+        "icons/star-filled.svg",
+        include_bytes!("../../assets/icons/star-filled.svg"),
     ),
     (
         "icons/tag.svg",

@@ -11,7 +11,7 @@ use crate::theme::{ActiveTheme, RADIUS_M};
 use crate::ui::ext::{self, ToastKind};
 use crate::ui::icons::icon;
 use crate::ui::widgets::{
-    BadgeKind, ButtonKind, ButtonSize, badge, button_sized, callout_banner, icon_badge_box,
+    BadgeKind, ButtonKind, ButtonSize, badge, button_sized, callout_banner, callout_banner_action,
 };
 use jiyue_core::config::secret::{SecretSource, source_of};
 use jiyue_core::config::{self, ConfigIssue, credentials, templates};
@@ -120,21 +120,23 @@ pub fn secret_control(
                     .items_center()
                     .justify_between()
                     .gap(px(8.0))
+                    .h(px(32.0))
                     .px(px(10.0))
-                    .py(px(5.0))
                     .rounded(px(RADIUS_M))
-                    .bg(t.ok_soft)
                     .border_1()
                     .border_color(t.border_subtle)
+                    .bg(t.input_bg)
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(6.0))
-                            .text_size(px(12.0))
-                            .text_color(t.ok)
                             .child(icon("shield", 13.0, t.ok))
-                            .child(format!("{MASKED}（已保存，明文）")),
+                            .child(badge(
+                                t,
+                                &format!("{MASKED}（已保存，明文）"),
+                                BadgeKind::Ok,
+                            )),
                     )
                     .child(clear_button()),
             )
@@ -195,55 +197,36 @@ pub fn banner(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElemen
         let reset = cx.listener(move |this, _: &MouseDownEvent, _, cx| {
             this.reset_config_file(&file, template, cx);
         });
+        let actions = div()
+            .flex()
+            .gap(px(8.0))
+            .child(button_sized(
+                &t,
+                "打开配置文件",
+                ButtonKind::Secondary,
+                ButtonSize::Small,
+                Some("file-text"),
+                move |_, _, _| ext::open_with_default_app(&open_file),
+            ))
+            .child(button_sized(
+                &t,
+                "重置为默认",
+                ButtonKind::Danger,
+                ButtonSize::Small,
+                Some("refresh"),
+                reset,
+            ));
         out.push(
-            div()
-                .flex()
-                .items_start()
-                .gap(px(10.0))
-                .p(px(12.0))
-                .mb(px(12.0))
-                .rounded(px(RADIUS_M))
-                .border_1()
-                .border_color(t.warn)
-                .bg(t.warn_soft)
-                .child(icon_badge_box(&t, "alert-triangle", BadgeKind::Warn, 30.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_w_0()
-                        .flex_col()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .line_height(px(18.0))
-                                .text_color(t.tx)
-                                .child(banner_message(issue)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .gap(px(8.0))
-                                .child(button_sized(
-                                    &t,
-                                    "打开配置文件",
-                                    ButtonKind::Secondary,
-                                    ButtonSize::Small,
-                                    Some("file-text"),
-                                    move |_, _, _| ext::open_with_default_app(&open_file),
-                                ))
-                                .child(button_sized(
-                                    &t,
-                                    "重置为默认",
-                                    ButtonKind::Danger,
-                                    ButtonSize::Small,
-                                    Some("refresh"),
-                                    reset,
-                                )),
-                        ),
-                )
-                .into_any_element(),
+            callout_banner_action(
+                &t,
+                "alert-triangle",
+                &banner_message(issue),
+                BadgeKind::Warn,
+                actions,
+                true,
+            )
+            .mb(px(12.0))
+            .into_any_element(),
         );
     }
     out

@@ -4,7 +4,6 @@
 //! Without a selection, 续写 appends to the end of the note and 总结 goes through `notes`.
 
 use std::ops::Range;
-use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, FontWeight, HighlightStyle, MouseButton,
@@ -17,19 +16,18 @@ use super::diff::{self, SegKind};
 use super::{Modal, active_editor};
 use super::{context, editing, effective_config, errors, input_clear, input_text, runner, worker};
 use crate::RustdianApp;
+use crate::theme::{RADIUS_L, RADIUS_M, RADIUS_S};
 use crate::ui::ext::ToastKind;
 use crate::ui::icons::icon;
-use crate::ui::widgets::controls::PickIndex;
-use crate::ui::widgets::{ButtonKind, MenuItem, button, context_menu};
+use crate::ui::widgets::overlay::{EDGE_MARGIN, place_menu, place_popover};
+use crate::ui::widgets::{ButtonKind, button, indeterminate_progress_bar, kbd, spinner_colored};
 
 /// Longest selection an action may take. Longer ones are refused with a message.
 pub const MAX_ACTION_CHARS: usize = 8000;
 /// Characters of the note given to 续写.
 const TAIL_CHARS: usize = 4000;
-/// Where the menu and the card open (window px). The selection itself is not measured.
-const MENU_POS: (f32, f32) = (300.0, 140.0);
-/// Window size used to keep the menu on screen. The window size is not known to this module.
-const WINDOW_GUESS: (f32, f32) = (1600.0, 1000.0);
+const PANEL_WIDTH: f32 = 348.0;
+const PANEL_EST_H: f32 = 348.0;
 const CARD_WIDTH: f32 = 480.0;
 
 /// Text an action works on, with where it goes back into the note.
@@ -121,15 +119,14 @@ impl Action {
 
     pub fn icon(self) -> &'static str {
         match self {
-            Action::Polish => "bulb",
+            Action::Polish => "sparkles",
             Action::FixGrammar => "check",
             Action::Professional => "book-2",
             Action::Casual => "quote",
             Action::Shorten => "minus",
             Action::Expand => "plus",
             Action::Rewrite => "pencil",
-            Action::TranslateEn => "text-size",
-            Action::TranslateZh => "text-size",
+            Action::TranslateEn | Action::TranslateZh => "globe",
             Action::Summarize => "file-text",
             Action::Continue => "corner-down-left",
             Action::Explain => "help-circle",
@@ -171,10 +168,75 @@ pub fn last_chars(text: &str, n: usize) -> String {
     }
 }
 
-/// The selection menu.
+/// The selection action panel.
 pub struct Menu {
-    pub pos: (f32, f32),
+    /// Anchor rect `(x, y, w, h)` in window px. When `w == 0 && h == 0`, placed as a point via `place_menu`.
+    pub anchor: (f32, f32, f32, f32),
+    pub window: (f32, f32),
+    pub selected_idx: usize,
     pub target: Target,
+}
+
+fn is_action_enabled(action: Action, has_selection: bool) -> bool {
+    !action.needs_selection() || has_selection
+}
+
+fn first_enabled_idx(has_selection: bool) -> usize {
+    MENU_ITEMS
+        .iter()
+        .position(|a| is_action_enabled(*a, has_selection))
+        .unwrap_or(0)
+}
+
+fn step_selection(current: usize, has_selection: bool, delta: isize) -> usize {
+    let len = MENU_ITEMS.len() as isize;
+    let mut idx = current.min(MENU_ITEMS.len().saturating_sub(1)) as isize;
+    for _ in 0..MENU_ITEMS.len() {
+        idx = (idx + delta).rem_euclid(len);
+        if is_action_enabled(MENU_ITEMS[idx as usize], has_selection) {
+            return idx as usize;
+        }
+    }
+    first_enabled_idx(has_selection)
+}
+
+fn compute_menu_pos(
+    anchor: (f32, f32, f32, f32),
+    size: (f32, f32),
+    window: (f32, f32),
+) -> (f32, f32) {
+    if anchor.2 <= 0.0 && anchor.3 <= 0.0 {
+        place_menu((anchor.0, anchor.1), size, window, EDGE_MARGIN)
+    } else {
+        place_popover(anchor, size, window, EDGE_MARGIN)
+    }
+}
+
+fn compute_card_rect(
+    sidebar_open: bool,
+    ai_panel_open: bool,
+    raw_win: (f32, f32),
+) -> (f32, f32, f32, f32) {
+    let (win_w, win_h) = if raw_win.0 <= 100.0 || raw_win.1 <= 100.0 {
+        (1280.0, 800.0)
+    } else {
+        raw_win
+    };
+    let right_reserve = if ai_panel_open { 386.0 } else { 0.0 };
+    let avail_w = (win_w - right_reserve - 2.0 * EDGE_MARGIN).max(300.0);
+    let width = CARD_WIDTH.min(avail_w);
+    let desired_left = crate::theme::ACTIVITY_BAR_WIDTH
+        + if sidebar_open {
+            crate::theme::SIDEBAR_WIDTH
+        } else {
+            0.0
+        }
+        + 24.0;
+    let max_left = (win_w - right_reserve - width - EDGE_MARGIN).max(EDGE_MARGIN);
+    let left = desired_left.clamp(EDGE_MARGIN, max_left);
+    let top = 120.0_f32.min((win_h - 260.0).max(48.0));
+    let body_max_h = (win_h - top - 140.0).clamp(160.0, 340.0);
+    (left, top, width, body_max_h)
 }
 
 /// The floating result of one action.
@@ -211,10 +273,23 @@ pub fn diff_runs(segs: &[diff::Seg]) -> (String, Vec<(Range<usize>, SegKind)>) {
     (text, runs)
 }
 
-/// Ctrl+J and the palette: opens the menu at the selection (or the note's end, without one).
+/// Ctrl+J and the palette: opens the panel near the selection (or centered without one).
 pub fn open_menu(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
+    open_menu_at(app, None, None, cx);
+}
+
+/// Opens the selection action panel anchored to `click_pos`, the active selection, or the window center.
+pub fn open_menu_at(
+    app: &mut RustdianApp,
+    click_pos: Option<(f32, f32)>,
+    win_override: Option<(f32, f32)>,
+    cx: &mut Context<RustdianApp>,
+) {
     if !app.ext.ai.config.enabled {
         app.toast(ToastKind::Warn, crate::t!("ai-sel-ai-off"));
+        return;
+    }
+    if app.viewport_mode != crate::ViewportMode::Editor {
         return;
     }
     let Some((path, editor)) = active_editor(app) else {
@@ -229,10 +304,11 @@ pub fn open_menu(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
             return;
         }
     }
-    let ed = editor.read(cx);
-    let text = ed.text();
-    let (anchor, head) = ed.selection_offsets();
-    let target = match context::selection_slice(&text, anchor, head) {
+    let (text, (anchor_off, head_off), bubble_anchor) = {
+        let ed = editor.read(cx);
+        (ed.text(), ed.selection_offsets(), ed.bubble_anchor())
+    };
+    let target = match context::selection_slice(&text, anchor_off, head_off) {
         Some((range, body)) => Target {
             path,
             start: range.start,
@@ -248,84 +324,348 @@ pub fn open_menu(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
             selected: false,
         },
     };
+    let raw_win = win_override.unwrap_or_else(|| app.ext.slash.viewport_size());
+    let window = if raw_win.0 <= 100.0 || raw_win.1 <= 100.0 {
+        (1280.0, 800.0)
+    } else {
+        raw_win
+    };
+    let anchor = if let Some((px_, py)) = click_pos {
+        (px_, py, 0.0, 0.0)
+    } else if target.selected
+        && let Some((wx, wy, rw, rh, _, _)) = bubble_anchor
+    {
+        (wx, wy + 6.0, rw, rh)
+    } else {
+        (
+            ((window.0 - PANEL_WIDTH) * 0.5).max(EDGE_MARGIN),
+            (window.1 * 0.22).clamp(72.0, 180.0),
+            0.0,
+            0.0,
+        )
+    };
+    let selected_idx = first_enabled_idx(target.selected);
     app.ext.ai.menu = Some(Menu {
-        pos: MENU_POS,
+        anchor,
+        window,
+        selected_idx,
         target,
     });
     cx.notify();
 }
 
-/// Renders the menu with structured groups and vector icons. Actions that need a selection are greyed out without one.
+/// Handles keyboard navigation while the AI action panel is open.
+pub fn handle_menu_key(app: &mut RustdianApp, key: &str, cx: &mut Context<RustdianApp>) -> bool {
+    if app.ext.ai.menu.is_none() {
+        return false;
+    }
+    match key {
+        "escape" => {
+            app.ext.ai.menu = None;
+            cx.notify();
+            true
+        }
+        "up" | "left" => {
+            if let Some(menu) = app.ext.ai.menu.as_mut() {
+                menu.selected_idx = step_selection(menu.selected_idx, menu.target.selected, -1);
+                cx.notify();
+            }
+            true
+        }
+        "down" | "right" | "tab" => {
+            if let Some(menu) = app.ext.ai.menu.as_mut() {
+                menu.selected_idx = step_selection(menu.selected_idx, menu.target.selected, 1);
+                cx.notify();
+            }
+            true
+        }
+        "enter" => {
+            let Some(menu) = app.ext.ai.menu.take() else {
+                return true;
+            };
+            let idx = menu.selected_idx.min(MENU_ITEMS.len().saturating_sub(1));
+            let action = MENU_ITEMS[idx];
+            pick_action(app, action, menu.target, None, cx);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Renders the grouped two-column AI action panel anchored to the selection or trigger point.
 pub fn render_menu(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElement> {
     let t = app.theme;
     let Some(menu) = app.ext.ai.menu.as_ref() else {
         return Vec::new();
     };
-    let items: Vec<MenuItem> = MENU_ENTRIES
-        .iter()
-        .map(|entry| match entry {
-            MenuEntry::Sep => MenuItem::separator(),
-            MenuEntry::Item(a) => {
-                let mut item = MenuItem::new(a.label()).icon(a.icon());
-                if a.needs_selection() && !menu.target.selected {
-                    item = item.disabled();
-                }
-                item
-            }
-        })
-        .collect();
-    let pick: PickIndex = Rc::new(cx.listener(|this, i: &usize, window, cx| {
-        menu_pick(this, *i, window, cx);
-    }));
+    let has_sel = menu.target.selected;
+    let selected_idx = menu.selected_idx;
+    let char_count = menu.target.text.chars().count();
+    let (x, y) = compute_menu_pos(menu.anchor, (PANEL_WIDTH, PANEL_EST_H), menu.window);
+
+    let title_key = if has_sel {
+        "ai-sel-menu-title"
+    } else {
+        "ai-sel-menu-title-note"
+    };
+    let badge_text = if has_sel {
+        crate::t!("ai-sel-menu-chars", count = char_count)
+    } else {
+        crate::t!("ai-sel-menu-no-sel")
+    };
+
+    let header = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .h(px(38.0))
+        .px(px(12.0))
+        .border_b_1()
+        .border_color(t.border_subtle)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .min_w_0()
+                .child(icon("sparkles", 14.0, t.ac))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.tx)
+                        .truncate()
+                        .child(SharedString::from(crate::t!(title_key))),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .px(px(6.0))
+                        .py(px(1.5))
+                        .rounded(px(RADIUS_S))
+                        .bg(if has_sel { t.ac_soft } else { t.input_bg })
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if has_sel { t.ac } else { t.tx3 })
+                        .child(SharedString::from(badge_text)),
+                ),
+        )
+        .child(kbd(&t, "Esc"));
+
+    let action_tile = |idx: usize, full_width: bool, cx: &mut Context<RustdianApp>| -> AnyElement {
+        let action = MENU_ITEMS[idx];
+        let enabled = is_action_enabled(action, has_sel);
+        let active = enabled && selected_idx == idx;
+        let is_rewrite = action == Action::Rewrite;
+        let fg = if !enabled {
+            t.tx3
+        } else if active {
+            t.ac
+        } else {
+            t.tx
+        };
+        let icon_fg = if !enabled {
+            t.tx3
+        } else if active {
+            t.ac
+        } else {
+            t.tx2
+        };
+
+        let mut tile = div()
+            .id(("ai_sel_act", idx))
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .h(px(32.0))
+            .px(px(9.0))
+            .rounded(px(RADIUS_M))
+            .border_1()
+            .min_w_0()
+            .when(full_width, |d| d.w_full())
+            .when(!full_width, |d| d.flex_1());
+
+        if active {
+            tile = tile.bg(t.ac_soft).border_color(t.ac_line);
+        } else if is_rewrite {
+            tile = tile.bg(t.surface).border_color(t.border_subtle);
+        } else {
+            tile = tile.border_color(gpui::transparent_black());
+        }
+
+        tile = tile.child(icon(action.icon(), 14.0, icon_fg)).child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.5))
+                .font_weight(if active || is_rewrite {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(fg)
+                .truncate()
+                .child(SharedString::from(action.label())),
+        );
+
+        if is_rewrite {
+            tile = tile.child(icon("chevron-right", 13.0, icon_fg));
+        }
+
+        if enabled {
+            tile = tile
+                .cursor_pointer()
+                .when(!active, |d| d.hover(|s| s.bg(t.hover)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        if let Some(m) = this.ext.ai.menu.take() {
+                            pick_action(this, action, m.target, Some(window), cx);
+                        }
+                        cx.stop_propagation();
+                    }),
+                );
+        } else {
+            tile = tile.opacity(0.42);
+        }
+
+        tile.into_any_element()
+    };
+
+    let group_label = |key: &str| {
+        div()
+            .px(px(4.0))
+            .text_size(px(11.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(t.tx3)
+            .child(SharedString::from(crate::t!(key)))
+    };
+
+    let row_pair = |left: AnyElement, right: AnyElement| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(5.0))
+            .w_full()
+            .child(left)
+            .child(right)
+    };
+
+    let style_group = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(group_label("ai-sel-group-style"))
+        .child(row_pair(
+            action_tile(0, false, cx),
+            action_tile(1, false, cx),
+        ))
+        .child(row_pair(
+            action_tile(2, false, cx),
+            action_tile(3, false, cx),
+        ));
+
+    let edit_group = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(group_label("ai-sel-group-edit"))
+        .child(row_pair(
+            action_tile(4, false, cx),
+            action_tile(5, false, cx),
+        ))
+        .child(action_tile(6, true, cx));
+
+    let more_group = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(group_label("ai-sel-group-more"))
+        .child(row_pair(
+            action_tile(7, false, cx),
+            action_tile(8, false, cx),
+        ))
+        .child(row_pair(
+            action_tile(9, false, cx),
+            action_tile(10, false, cx),
+        ))
+        .child(row_pair(
+            action_tile(11, false, cx),
+            div().flex_1().into_any_element(),
+        ));
+
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .p(px(10.0))
+        .child(style_group)
+        .child(edit_group)
+        .child(more_group);
+
+    let card = div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(PANEL_WIDTH))
+        .rounded(px(RADIUS_L))
+        .border_1()
+        .border_color(t.border_default)
+        .bg(t.elevated)
+        .shadow(t.shadow_popover())
+        .overflow_hidden()
+        .font_family(crate::ui::fonts::ui_name())
+        .text_color(t.tx)
+        .child(header)
+        .child(body)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+
     let close = cx.listener(|this, _: &MouseDownEvent, _window, cx| {
         this.ext.ai.menu = None;
         cx.notify();
     });
-    vec![context_menu(
-        &t,
-        &items,
-        None,
-        menu.pos,
-        WINDOW_GUESS,
-        pick,
-        close,
-    )]
+
+    vec![
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, close)
+            .child(card)
+            .into_any_element(),
+    ]
 }
 
-fn menu_pick(
+fn pick_action(
     app: &mut RustdianApp,
-    idx: usize,
-    window: &mut Window,
+    action: Action,
+    target: Target,
+    window: Option<&mut Window>,
     cx: &mut Context<RustdianApp>,
 ) {
-    let Some(menu) = app.ext.ai.menu.take() else {
-        return;
-    };
-    let Some(MenuEntry::Item(action)) = MENU_ENTRIES.get(idx).copied() else {
-        return;
-    };
-    if action.needs_selection() && !menu.target.selected {
+    if action.needs_selection() && !target.selected {
         return;
     }
     match action {
         Action::Rewrite => {
-            app.ext.ai.target = Some(menu.target);
+            app.ext.ai.target = Some(target);
             app.ext.ai.modal = Modal::Rewrite;
             // Focus the instruction field once this click has finished (as the widget demo does).
-            if let Some(input) = app.ext.ai.inputs.rewrite.clone() {
-                window
-                    .on_next_frame(move |window, cx| input.update(cx, |i, cx| i.focus(window, cx)));
+            if let (Some(w), Some(input)) = (window, app.ext.ai.inputs.rewrite.clone()) {
+                w.on_next_frame(move |window, cx| input.update(cx, |i, cx| i.focus(window, cx)));
             }
         }
-        Action::Summarize if !menu.target.selected => {
-            super::notes::ask_summarize_target(app, menu.target);
+        Action::Summarize if !target.selected => {
+            super::notes::ask_summarize_target(app, target);
         }
         _ => {
-            if menu.target.selected && menu.target.text.chars().count() > MAX_ACTION_CHARS {
+            if target.selected && target.text.chars().count() > MAX_ACTION_CHARS {
                 app.toast(ToastKind::Warn, crate::t!("ai-sel-too-long"));
                 return;
             }
-            start_action(app, action, menu.target, None, cx);
+            start_action(app, action, target, None, cx);
         }
     }
     cx.notify();
@@ -335,6 +675,9 @@ fn menu_pick(
 pub fn start_rewrite(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     if !app.ext.ai.config.enabled {
         app.toast(ToastKind::Warn, crate::t!("ai-sel-ai-off"));
+        return;
+    }
+    if app.viewport_mode != crate::ViewportMode::Editor {
         return;
     }
     match editing::selection(app, cx) {
@@ -580,7 +923,7 @@ pub fn render_card(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(icon("bulb", 15.0, t.ac))
+                .child(icon("sparkles", 15.0, t.ac))
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -602,15 +945,11 @@ pub fn render_card(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
             .py(px(12.0))
             .text_color(t.tx3)
             .text_size(px(12.5))
-            .child(icon(
-                if card.streaming {
-                    "bulb"
-                } else {
-                    "info-circle"
-                },
-                14.0,
-                t.ac,
-            ))
+            .child(if card.streaming {
+                spinner_colored("ai-sel-spin", 14.0, t.ac)
+            } else {
+                icon("info-circle", 14.0, t.ac).into_any_element()
+            })
             .child(if card.streaming {
                 crate::t!("ai-sel-thinking")
             } else {
@@ -703,18 +1042,16 @@ pub fn render_card(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
         ));
     }
 
-    let left = crate::theme::ACTIVITY_BAR_WIDTH
-        + if app.left_sidebar_open {
-            crate::theme::SIDEBAR_WIDTH
-        } else {
-            0.0
-        }
-        + 24.0;
+    let (left, top, width, body_max_h) = compute_card_rect(
+        app.left_sidebar_open,
+        app.ext.ai.panel_open,
+        app.ext.slash.viewport_size(),
+    );
     div()
         .absolute()
         .left(px(left))
-        .top(px(120.0))
-        .w(px(CARD_WIDTH))
+        .top(px(top))
+        .w(px(width))
         .flex()
         .flex_col()
         .bg(t.elevated)
@@ -728,10 +1065,13 @@ pub fn render_card(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyEleme
         .text_color(t.tx)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(header)
+        .when(card.streaming, |d| {
+            d.child(indeterminate_progress_bar(&t, "ai-sel-bar"))
+        })
         .child(
             div()
                 .id("ai-card-body")
-                .max_h(px(300.0))
+                .max_h(px(body_max_h))
                 .overflow_y_scroll()
                 .px(px(14.0))
                 .py(px(10.0))
@@ -840,5 +1180,64 @@ mod tests {
                 assert!(!has_cjk(&label), "{a:?} shows {label:?} in English");
             }
         });
+    }
+
+    #[test]
+    fn menu_keyboard_step_skips_disabled_actions() {
+        // Without a selection, only Summarize (9) and Continue (10) are enabled.
+        let start = first_enabled_idx(false);
+        assert_eq!(MENU_ITEMS[start], Action::Summarize);
+        assert_eq!(
+            MENU_ITEMS[step_selection(start, false, 1)],
+            Action::Continue
+        );
+        assert_eq!(
+            MENU_ITEMS[step_selection(step_selection(start, false, 1), false, 1)],
+            Action::Summarize
+        );
+        assert_eq!(
+            MENU_ITEMS[step_selection(start, false, -1)],
+            Action::Continue
+        );
+
+        // With a selection, stepping cycles across all 12 items.
+        assert_eq!(first_enabled_idx(true), 0);
+        assert_eq!(step_selection(0, true, -1), MENU_ITEMS.len() - 1);
+        assert_eq!(step_selection(MENU_ITEMS.len() - 1, true, 1), 0);
+    }
+
+    #[test]
+    fn menu_pos_stays_inside_viewport() {
+        let size = (PANEL_WIDTH, PANEL_EST_H);
+        let win = (1280.0, 800.0);
+        // Bottom-right capsule click flips left and upward inside margins.
+        let (px_, py) = compute_menu_pos((1240.0, 740.0, 0.0, 0.0), size, win);
+        assert!(px_ >= EDGE_MARGIN && px_ + size.0 <= win.0 - EDGE_MARGIN);
+        assert!(py >= EDGE_MARGIN && py + size.1 <= win.1 - EDGE_MARGIN);
+        assert!(px_ < 1240.0 && py < 740.0);
+
+        // Selection near bottom flips above the selection rect.
+        let (ax, ay) = compute_menu_pos((320.0, 680.0, 120.0, 24.0), size, win);
+        assert!(ax >= EDGE_MARGIN && ax + size.0 <= win.0 - EDGE_MARGIN);
+        assert!(ay >= EDGE_MARGIN && ay + size.1 <= 680.0);
+    }
+
+    #[test]
+    fn card_rect_stays_inside_viewport_and_avoids_ai_panel() {
+        // Regular wide screen without AI panel.
+        let (l1, t1, w1, h1) = compute_card_rect(true, false, (1440.0, 900.0));
+        assert_eq!(w1, CARD_WIDTH);
+        assert!(l1 >= EDGE_MARGIN && l1 + w1 <= 1440.0 - EDGE_MARGIN);
+        assert!(t1 >= 48.0 && (160.0..=340.0).contains(&h1));
+
+        // Narrow window clamps width and keeps card inside margins.
+        let (l2, t2, w2, h2) = compute_card_rect(true, false, (720.0, 540.0));
+        assert!(l2 >= EDGE_MARGIN && l2 + w2 <= 720.0 - EDGE_MARGIN);
+        assert!(t2 + h2 <= 540.0);
+
+        // With AI panel open, card stays clear of the right-hand 386px reserve.
+        let (l3, _, w3, _) = compute_card_rect(true, true, (1024.0, 768.0));
+        assert!(l3 >= EDGE_MARGIN);
+        assert!(l3 + w3 <= 1024.0 - 386.0 - EDGE_MARGIN);
     }
 }

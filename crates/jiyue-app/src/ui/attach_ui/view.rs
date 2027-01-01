@@ -251,7 +251,7 @@ fn note_embed(
     let inner = Clicks::embedded(&note.path, clicks.depth + 1, &stack);
     let lines: Vec<&str> = body.lines().collect();
     let family = display_family(&t);
-    let blocks = body_blocks(app, &t, &lines, &title, family, inner, cx);
+    let blocks = body_blocks(app, &t, &lines, &title, family.as_str(), inner, cx);
 
     let open_title = title.clone();
     let open_anchor = link.anchor.clone();
@@ -341,7 +341,7 @@ pub fn lightbox(app: &RustdianApp, rel: &str, cx: &mut Context<RustdianApp>) -> 
         .left_0()
         .size_full()
         .occlude()
-        .bg(scrim_colour(&t))
+        .bg(scrim_colour(&t)) // ui-ssot-allow: dedicated full-screen overlay shell
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _: &MouseDownEvent, _, cx| {

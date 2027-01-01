@@ -294,7 +294,7 @@ class _QrScanPageState extends State<QrScanPage> {
         children: [
           if (_initializing)
             Center(
-              child: CircularProgressIndicator(color: colors.accent),
+              child: JiyueSpinner(colors: colors),
             )
           else if (ctrl != null && ctrl.value.isInitialized)
             Positioned.fill(

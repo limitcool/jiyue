@@ -28,6 +28,7 @@ pub enum SidebarTab {
     Search,
     Journal,
     Memos,
+    Miniflux,
     Bookmarks,
 }
 
@@ -52,7 +53,14 @@ pub fn render_activity_bar(
     let rail_tab_btn = |icon_name: &'static str, tab: SidebarTab| {
         let active = app.left_sidebar_open
             && app.sidebar_tab == tab
-            && app.viewport_mode == ViewportMode::Editor;
+            && if tab == SidebarTab::Miniflux {
+                matches!(
+                    app.viewport_mode,
+                    ViewportMode::Editor | ViewportMode::Miniflux
+                )
+            } else {
+                app.viewport_mode == ViewportMode::Editor
+            };
         div()
             .id(ElementId::Name(SharedString::from(format!(
                 "rail_tab_{icon_name}"
@@ -82,7 +90,25 @@ pub fn render_activity_bar(
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
-                    if this.left_sidebar_open
+                    if tab == SidebarTab::Miniflux {
+                        if this.left_sidebar_open
+                            && this.sidebar_tab == SidebarTab::Miniflux
+                            && this.viewport_mode != ViewportMode::GraphView
+                        {
+                            this.left_sidebar_open = false;
+                            crate::config_store::sync_ui(this);
+                        } else {
+                            this.sidebar_tab = SidebarTab::Miniflux;
+                            this.left_sidebar_open = true;
+                            if this.ext.miniflux.selected_entry_id.is_some() {
+                                this.viewport_mode = ViewportMode::Miniflux;
+                            }
+                            if this.ext.miniflux.entries.is_empty() && !this.ext.miniflux.loading {
+                                super::miniflux_ui::refresh_all(this, false, cx);
+                            }
+                            crate::config_store::sync_ui(this);
+                        }
+                    } else if this.left_sidebar_open
                         && this.sidebar_tab == tab
                         && this.viewport_mode == ViewportMode::Editor
                     {
@@ -173,6 +199,7 @@ pub fn render_activity_bar(
             }),
         );
 
+    let miniflux_on = super::miniflux_ui::is_enabled(app);
     let rail_tabs = div()
         .flex()
         .flex_col()
@@ -187,10 +214,14 @@ pub fn render_activity_bar(
         .child(rail_tab_btn("search", SidebarTab::Search))
         .child(rail_tab_btn("calendar", SidebarTab::Journal))
         .child(rail_tab_btn("checkbox", SidebarTab::Memos))
+        .when(miniflux_on, |d| {
+            d.child(rail_tab_btn("rss", SidebarTab::Miniflux))
+        })
         .child(rail_tab_btn("bookmark", SidebarTab::Bookmarks))
         .child(div().w(px(20.0)).h(px(1.0)).my(px(4.0)).bg(t.border_subtle))
         .child(graph_btn);
 
+    let lock_on = app.ext.security.config.lock_enabled;
     let rail_actions = div()
         .mt_auto()
         .pb(px(8.0))
@@ -198,18 +229,15 @@ pub fn render_activity_bar(
         .flex_col()
         .items_center()
         .gap(px(4.0))
-        .child(rail_action_btn("rail_lock", "shield").on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
-                if this.ext.security.config.lock_enabled {
+        .when(lock_on, |d| {
+            d.child(rail_action_btn("rail_lock", "shield").on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
                     super::security_ui::lock::lock_now(this, cx);
-                } else {
-                    this.settings.category = super::settings::CAT_SECURITY;
-                    this.run_command(AppCommand::OpenSettings);
-                }
-                cx.notify();
-            }),
-        ))
+                    cx.notify();
+                }),
+            ))
+        })
         .child(rail_action_btn("rail_trash", "trash").on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {
@@ -223,13 +251,38 @@ pub fn render_activity_bar(
                 cx.notify();
             }),
         ))
-        .child(rail_action_btn("rail_settings", "settings").on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
-                this.run_command(AppCommand::OpenSettings);
-                cx.notify();
-            }),
-        ));
+        .child({
+            let has_update = matches!(
+                app.settings.update,
+                crate::update::UpdateState::Available(_) | crate::update::UpdateState::Ready { .. }
+            );
+            rail_action_btn("rail_settings", "settings")
+                .relative()
+                .when(has_update, |d| {
+                    d.tooltip(super::widgets::overlay::tooltip(
+                        t,
+                        crate::t!("update-dot-tooltip"),
+                    ))
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(4.0))
+                            .right(px(4.0))
+                            .size(px(7.0))
+                            .rounded_full()
+                            .bg(t.ac)
+                            .border_1()
+                            .border_color(t.canvas),
+                    )
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.run_command(AppCommand::OpenSettings);
+                        cx.notify();
+                    }),
+                )
+        });
 
     if insets.reserve_activity_top {
         div()
@@ -299,7 +352,15 @@ pub fn render_activity_bar(
 fn minimal_nav_strip(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl IntoElement + use<> {
     let t = app.theme;
     let tab_btn = |icon_name: &'static str, tab: SidebarTab| {
-        let on = app.sidebar_tab == tab && app.viewport_mode == ViewportMode::Editor;
+        let on = app.sidebar_tab == tab
+            && if tab == SidebarTab::Miniflux {
+                matches!(
+                    app.viewport_mode,
+                    ViewportMode::Editor | ViewportMode::Miniflux
+                )
+            } else {
+                app.viewport_mode == ViewportMode::Editor
+            };
         div()
             .id(ElementId::Name(SharedString::from(format!(
                 "min_nav_{icon_name}"
@@ -316,8 +377,18 @@ fn minimal_nav_strip(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl I
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
-                    this.viewport_mode = ViewportMode::Editor;
-                    this.sidebar_tab = tab;
+                    if tab == SidebarTab::Miniflux {
+                        this.sidebar_tab = SidebarTab::Miniflux;
+                        if this.ext.miniflux.selected_entry_id.is_some() {
+                            this.viewport_mode = ViewportMode::Miniflux;
+                        }
+                        if this.ext.miniflux.entries.is_empty() && !this.ext.miniflux.loading {
+                            super::miniflux_ui::refresh_all(this, false, cx);
+                        }
+                    } else {
+                        this.viewport_mode = ViewportMode::Editor;
+                        this.sidebar_tab = tab;
+                    }
                     crate::config_store::sync_ui(this);
                     if tab == SidebarTab::Search {
                         super::search_ui::focus_sidebar_input(this, cx);
@@ -354,6 +425,9 @@ fn minimal_nav_strip(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl I
         .child(tab_btn("search", SidebarTab::Search))
         .child(tab_btn("calendar", SidebarTab::Journal))
         .child(tab_btn("checkbox", SidebarTab::Memos))
+        .when(super::miniflux_ui::is_enabled(app), |d| {
+            d.child(tab_btn("rss", SidebarTab::Miniflux))
+        })
         .child(tab_btn("bookmark", SidebarTab::Bookmarks))
         .child(
             act_btn("min_nav_graph", "affiliate", graph_on).on_mouse_down(
@@ -452,6 +526,7 @@ pub fn render_sidebar(
             SidebarTab::Search => crate::t!("sidebar-search"),
             SidebarTab::Journal => crate::t!("sidebar-journal"),
             SidebarTab::Memos => crate::t!("sidebar-memos"),
+            SidebarTab::Miniflux => crate::t!("sidebar-miniflux"),
             SidebarTab::Bookmarks => String::from("书签"),
         };
         div()
@@ -665,6 +740,7 @@ pub fn render_sidebar(
         SidebarTab::Search => super::search_ui::render_sidebar_panel(app, cx),
         SidebarTab::Journal => super::calendar::render_journal_panel(app, cx),
         SidebarTab::Memos => super::memos_ui::render_sidebar_panel(app, cx).into_any_element(),
+        SidebarTab::Miniflux => super::miniflux_ui::render_sidebar_panel(app, cx),
         SidebarTab::Bookmarks => super::ext::bookmarks::render_sidebar_panel(app, cx),
     };
 
@@ -700,7 +776,7 @@ pub fn render_sidebar(
 }
 
 /// The 24px app logo (`assets/logo/icon-64.png`; its rounded corners are in the PNG alpha).
-fn logo_mark() -> impl IntoElement {
+pub fn logo_mark() -> impl IntoElement {
     img("logo/icon-64.png").size(px(24.0)).flex_none()
 }
 

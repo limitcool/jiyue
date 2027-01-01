@@ -222,7 +222,9 @@ pub fn resolve_launch(args: &[String], cwd: &str, fs: &dyn LaunchFs) -> LaunchPl
     while i < args.len() {
         let arg = args[i].as_str();
         match arg {
-            "--vault" | "--theme" | "--open" | "--wait-parent" if i + 1 < args.len() => {
+            "--vault" | "--theme" | "--open" | "--wait-parent" | "--updated-from"
+                if i + 1 < args.len() =>
+            {
                 let value = args[i + 1].clone();
                 match arg {
                     "--vault" => vault_arg = Some(value),
@@ -838,5 +840,15 @@ mod uri_tests {
                 file: Some("a.md".into()),
             })
         );
+    }
+
+    #[test]
+    fn resolve_launch_ignores_updated_from_flag_and_value() {
+        let vault_path = if cfg!(windows) { r"D:\notes" } else { "/notes" };
+        let disk = Disk(vec![(vault_path, Kind::Dir)]);
+        let args = vec!["--updated-from".to_string(), "0.6.4".to_string()];
+        let plan = resolve_launch(&args, vault_path, &disk);
+        assert!(plan.vault.is_none());
+        assert!(plan.notes.is_empty());
     }
 }

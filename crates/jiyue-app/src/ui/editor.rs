@@ -113,7 +113,7 @@ pub fn render_editor(
         });
         area = area.child(div().size_full().child(editor));
     } else {
-        let body = preview(app, note, family, mode == ViewMode::Live, cx);
+        let body = preview(app, note, family.as_str(), mode == ViewMode::Live, cx);
         area = area.child(
             div()
                 .id("doc_scroll")
@@ -190,7 +190,7 @@ pub fn render_secondary(
             area = area.child(div().size_full().child(editor));
         }
         None => {
-            let body = preview(app, note, family, true, cx);
+            let body = preview(app, note, family.as_str(), true, cx);
             area = area.child(
                 div()
                     .id("doc_scroll_secondary")
@@ -207,7 +207,7 @@ pub fn render_secondary(
 fn preview(
     app: &RustdianApp,
     note: &Note,
-    family: &'static str,
+    family: &str,
     live: bool,
     cx: &mut Context<RustdianApp>,
 ) -> impl IntoElement + use<> {
@@ -289,7 +289,7 @@ fn preview(
             .font_family(fonts::face_name(fonts::Face::Editor, t.kind))
             .child(
                 div()
-                    .font_family(family)
+                    .font_family(SharedString::from(family.to_string()))
                     .text_size(px(32.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .line_height(relative(1.25))
@@ -519,7 +519,7 @@ pub(crate) fn body_blocks(
     t: &ActiveTheme,
     lines: &[&str],
     _title: &str,
-    family: &'static str,
+    family: &str,
     clicks: Clicks,
     cx: &mut Context<RustdianApp>,
 ) -> Vec<AnyElement> {
@@ -847,7 +847,7 @@ fn list_item(trimmed: &str) -> Option<(Option<usize>, &str)> {
 #[allow(clippy::too_many_arguments)]
 fn heading(
     t: &ActiveTheme,
-    family: &'static str,
+    family: &str,
     level: usize,
     text: &str,
     lineno: usize,
@@ -874,7 +874,7 @@ fn heading(
         .relative()
         .mt(px(mt))
         .mb(px(mb))
-        .font_family(family)
+        .font_family(SharedString::from(family.to_string()))
         .text_size(px(size))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(t.tx)
@@ -968,7 +968,7 @@ fn callout(
 #[allow(clippy::too_many_arguments)]
 fn task(
     t: &ActiveTheme,
-    family: &'static str,
+    family: &str,
     checked: bool,
     text: &str,
     clicks: Clicks,

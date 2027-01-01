@@ -9,7 +9,7 @@ use gpui::{
     TextRun, UnderlineStyle, div, font, prelude::*, px,
 };
 
-use super::MONO_FONT;
+use super::fonts;
 use crate::RustdianApp;
 use crate::theme::ActiveTheme;
 
@@ -480,7 +480,7 @@ pub fn build_with_resolver(
             Style::Bold => run(len, family, FontWeight::SEMIBOLD, color, None, strike),
             Style::Code => run(
                 len,
-                MONO_FONT,
+                fonts::code_name().as_str(),
                 FontWeight::NORMAL,
                 t.tx,
                 Some(t.hover),

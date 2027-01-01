@@ -340,5 +340,38 @@ void main() {
         expect(tabIndex, 3);
       },
     );
+
+    test(
+      'Zero raw Material dialogs, buttons, switches, or spinners outside jiyue_controls.dart',
+      () {
+        final rawPattern = RegExp(
+          r'\b(AlertDialog|ElevatedButton|TextButton|OutlinedButton|FilledButton|IconButton|Switch|CircularProgressIndicator)\s*\(',
+        );
+        final violations = <String>[];
+        for (final file
+            in libDir.listSync(recursive: true).whereType<File>()) {
+          if (!file.path.endsWith('.dart')) continue;
+          final normalized = file.path.replaceAll('\\', '/');
+          if (normalized.endsWith('/lib/widgets/jiyue_controls.dart')) {
+            continue;
+          }
+          if (normalized.contains('/lib/l10n/')) continue;
+          final lines = file.readAsLinesSync();
+          for (var i = 0; i < lines.length; i++) {
+            final line = lines[i];
+            if (line.trimLeft().startsWith('//')) continue;
+            if (rawPattern.hasMatch(line)) {
+              violations.add('$normalized:${i + 1}: ${line.trim()}');
+            }
+          }
+        }
+        expect(
+          violations,
+          isEmpty,
+          reason:
+              'Use Jiyue SSOT controls from jiyue_controls.dart instead:\n${violations.join('\n')}',
+        );
+      },
+    );
   });
 }

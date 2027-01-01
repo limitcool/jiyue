@@ -322,9 +322,9 @@ class _InboxPageState extends State<InboxPage> {
           ),
 
           if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Center(child: JiyueSpinner(colors: colors)),
             )
           else if (_section == 0)
             ..._buildCapturesList(l10n, colors)

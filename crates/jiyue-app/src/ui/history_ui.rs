@@ -595,7 +595,7 @@ pub fn statusbar_items(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<
         .cursor_pointer()
         .hover(|s| s.bg(t.hover))
         .text_color(color)
-        .font_family(crate::ui::UI_FONT)
+        .font_family(crate::ui::fonts::ui_name())
         .child(crate::ui::icons::icon("clock", 13.0, color))
         .child(gpui::SharedString::from(crate::t!("status-history")))
         .on_mouse_down(

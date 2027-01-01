@@ -116,21 +116,12 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             true,
         ));
 
-    let ui_row = font_row(
-        app,
-        cx,
-        Slot::Ui,
-        &cfg.ui_font,
-        &crate::t!("settings-font-default-ui"),
-        &snapshot.ui_family,
-        false,
-    );
+    let ui_row = font_row(app, cx, Slot::Ui, &cfg.ui_font, &snapshot.ui_family, false);
     let editor_row = font_row(
         app,
         cx,
         Slot::Editor,
         &cfg.editor_font,
-        &crate::t!("settings-font-same-as-ui"),
         &snapshot.editor_family,
         false,
     );
@@ -139,7 +130,6 @@ pub fn render_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         cx,
         Slot::Code,
         &cfg.code_font,
-        &crate::t!("settings-font-default-code"),
         &snapshot.code_family,
         true,
     );
@@ -218,7 +208,6 @@ fn font_row(
     cx: &mut Context<RustdianApp>,
     slot: Slot,
     value: &str,
-    default_label: &str,
     resolved: &str,
     last: bool,
 ) -> Div {
@@ -242,7 +231,11 @@ fn font_row(
         ),
     };
     let shown = if value.is_empty() {
-        crate::t!("settings-font-default", label = default_label)
+        if slot == Slot::Editor {
+            crate::t!("settings-font-follow-resolved", family = resolved)
+        } else {
+            crate::t!("settings-font-default-resolved", family = resolved)
+        }
     } else {
         value.to_string()
     };

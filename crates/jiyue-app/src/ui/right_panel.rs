@@ -13,10 +13,10 @@ use gpui::{
 };
 use jiyue_md::frontmatter::{self, Property, Value};
 
-use super::UI_FONT;
 use super::attach_ui;
 use super::attach_ui::props::{self, Block};
 use super::ext::ToastKind;
+use super::fonts;
 use super::icons::icon;
 use super::inline::rich_text;
 use super::keymap::primary_held;
@@ -1215,7 +1215,7 @@ fn cards(
                             &snippet,
                             &t,
                             t.tx2,
-                            UI_FONT,
+                            fonts::ui_name().as_str(),
                             Some(&target),
                             false,
                             key,
@@ -1968,7 +1968,7 @@ fn paint_local_scene(
             continue;
         };
         let r = scene.radii[lab.idx];
-        let mut f = font(UI_FONT);
+        let mut f = font(fonts::ui_name());
         if lab.emphasized {
             f.weight = FontWeight::SEMIBOLD;
         }

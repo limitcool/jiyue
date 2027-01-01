@@ -28,8 +28,8 @@ pub const MENU_ROW_H: f32 = 30.0;
 pub const MENU_SEP_H: f32 = 9.0;
 /// Padding above and below the menu rows.
 pub const MENU_PAD: f32 = 4.0;
-/// Tallest a menu gets before its rows scroll (11 full rows + vertical padding, avoiding half-cut rows).
-pub const MENU_MAX_H: f32 = 338.0;
+/// Tallest a menu gets before its rows scroll (fits up to ~14 rows with separators without cutting rows in half).
+pub const MENU_MAX_H: f32 = 440.0;
 /// Gap kept between an overlay and the window edge.
 pub const EDGE_MARGIN: f32 = 8.0;
 
@@ -210,19 +210,28 @@ pub fn menu_action(key: &str, items: &[MenuItem], highlight: Option<usize>) -> L
     }
 }
 
-/// Dimmed full-window layer with a centred card. A click on the dimmed area calls `on_close`;
-/// a click on the card does not. The header close button and Escape (see `is_escape`) also close.
-pub fn modal(
+/// Dimmed full-window layer with a centred card whose header/footer can be customised.
+/// When `fixed_height` is `Some(h)`, the card uses a fixed height and lets `body` fill it.
+#[allow(clippy::too_many_arguments)]
+pub fn modal_custom(
     t: &ActiveTheme,
-    title: &str,
+    header_leading: impl IntoElement,
+    header_extra: Option<AnyElement>,
     body: impl IntoElement,
-    footer: Vec<AnyElement>,
+    footer: AnyElement,
     width: f32,
+    fixed_height: Option<f32>,
     on_close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let close = Rc::new(on_close);
     let close_btn = close.clone();
     let scrim_close = close.clone();
+
+    let mut header_right = div().flex().flex_none().items_center().gap(px(6.0));
+    if let Some(extra) = header_extra {
+        header_right = header_right.child(extra);
+    }
+    header_right = header_right.child(icon_button(t, "x", move |e, w, cx| close_btn(e, w, cx)));
 
     let header = div()
         .flex()
@@ -235,15 +244,64 @@ pub fn modal(
         .border_b_1()
         .border_color(t.border_subtle)
         .rounded_t(px(RADIUS_XL - 1.0))
-        .child(
-            div()
-                .font_family(crate::ui::fonts::ui_name())
-                .text_size(px(15.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.tx)
-                .child(SharedString::from(title.to_string())),
-        )
-        .child(icon_button(t, "x", move |e, w, cx| close_btn(e, w, cx)));
+        .child(header_leading)
+        .child(header_right);
+
+    let mut card = div()
+        .flex()
+        .flex_col()
+        .w(px(width))
+        .bg(t.elevated)
+        .border_1()
+        .border_color(t.border_default)
+        .rounded(px(RADIUS_XL))
+        .shadow(t.shadow_modal())
+        .overflow_hidden()
+        .font_family(crate::ui::fonts::ui_name())
+        .text_size(px(13.0))
+        .text_color(t.tx);
+    if let Some(h) = fixed_height {
+        card = card.h(px(h));
+    } else {
+        card = card.max_h(px(620.0));
+    }
+    card = card
+        .child(header)
+        .child(div().flex().flex_1().min_h_0().flex_col().child(body))
+        .child(footer)
+        // A click on the card stops here, so the dimmed layer below does not see it.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(scrim_colour(t))
+        // Blocks the mouse for everything below the dimmed layer.
+        .occlude()
+        .on_mouse_down(MouseButton::Left, move |e, w, cx| scrim_close(e, w, cx))
+        .child(card)
+        .into_any_element()
+}
+
+/// Dimmed full-window layer with a centred card. A click on the dimmed area calls `on_close`;
+/// a click on the card does not. The header close button and Escape (see `is_escape`) also close.
+pub fn modal(
+    t: &ActiveTheme,
+    title: &str,
+    body: impl IntoElement,
+    footer: Vec<AnyElement>,
+    width: f32,
+    on_close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let header_leading = div()
+        .font_family(crate::ui::fonts::ui_name())
+        .text_size(px(15.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.tx)
+        .child(SharedString::from(title.to_string()));
 
     let mut footer_row = div()
         .flex()
@@ -262,46 +320,24 @@ pub fn modal(
         footer_row = footer_row.child(button_el);
     }
 
-    let card = div()
-        .flex()
-        .flex_col()
-        .w(px(width))
-        .max_h(px(620.0))
-        .bg(t.elevated)
-        .border_1()
-        .border_color(t.border_default)
-        .rounded(px(RADIUS_XL))
-        .shadow(t.shadow_modal())
-        .overflow_hidden()
-        .font_family(crate::ui::fonts::ui_name())
-        .text_size(px(13.0))
-        .text_color(t.tx)
-        .child(header)
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .px(px(20.0))
-                .pt(px(16.0))
-                .pb(px(20.0))
-                .child(body),
-        )
-        .child(footer_row)
-        // A click on the card stops here, so the dimmed layer below does not see it.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    let body_wrap = div()
+        .flex_1()
+        .min_h_0()
+        .px(px(20.0))
+        .pt(px(16.0))
+        .pb(px(20.0))
+        .child(body);
 
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(scrim_colour(t))
-        // Blocks the mouse for everything below the dimmed layer.
-        .occlude()
-        .on_mouse_down(MouseButton::Left, move |e, w, cx| scrim_close(e, w, cx))
-        .child(card)
-        .into_any_element()
+    modal_custom(
+        t,
+        header_leading,
+        None,
+        body_wrap,
+        footer_row.into_any_element(),
+        width,
+        None,
+        on_close,
+    )
 }
 
 /// Modal asking to confirm an action. `danger` makes the confirm button red. Both buttons and the

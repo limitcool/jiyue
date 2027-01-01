@@ -3116,6 +3116,12 @@ abstract class AppLocalizations {
   /// **'请输入要加密的内容'**
   String get encCreateTextEmpty;
 
+  /// No description provided for @encCreateIrrecoverableWarn.
+  ///
+  /// In zh, this message translates to:
+  /// **'请务必牢记此口令：本地不会保存你的口令，一旦忘记，加密内容将永久无法找回。'**
+  String get encCreateIrrecoverableWarn;
+
   /// No description provided for @encCreateBtn.
   ///
   /// In zh, this message translates to:

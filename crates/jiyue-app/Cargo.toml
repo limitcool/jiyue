@@ -24,6 +24,7 @@ jiyue-search = { path = "../jiyue-search" }
 jiyue-sync = { path = "../jiyue-sync" }
 jiyue-ai = { path = "../jiyue-ai" }
 jiyue-memos = { path = "../jiyue-memos" }
+jiyue-miniflux = { path = "../jiyue-miniflux" }
 jiyue-md = { path = "../jiyue-md" }
 jiyue-mcp = { path = "../jiyue-mcp" }
 # Version history (local snapshots under .jiyue/history) and HTML/template export.
@@ -48,6 +49,7 @@ similar = "2"
 # Auto update client (GitHub Releases & checksum verification).
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 futures-util = "0.3"
 futures-channel = "0.3"
 fluent-bundle = "0.15"

@@ -447,7 +447,7 @@ pub fn render_onboarding(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> An
         .flex()
         .items_center()
         .justify_center()
-        .bg(t.scrim)
+        .bg(t.scrim) // ui-ssot-allow: dedicated full-screen overlay shell
         .occlude()
         .font_family(crate::ui::fonts::ui_name())
         .on_mouse_down(

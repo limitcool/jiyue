@@ -96,6 +96,7 @@ pub struct FontSettings {
     pub generation: u64,
     pub ui_family: String,
     pub editor_family: String,
+    pub serif_family: String,
     pub code_family: String,
     /// Body size in px.
     pub editor_size: f32,
@@ -116,10 +117,114 @@ pub fn missing_message(slot: Slot, name: &str) -> String {
     format!("{}：未找到字体 {name}，已使用默认字体", slot.label())
 }
 
-/// Turns the configured settings into the resolved ones. `installed` is the list of installed
-/// families; an empty list means "not known yet", and then every configured name is accepted.
+/// Preferred UI sans-serif candidates ordered for `os` (`std::env::consts::OS` values).
+pub fn default_ui_candidates(os: &str) -> &'static [&'static str] {
+    match os {
+        "windows" => &[
+            "Noto Sans SC",
+            "Microsoft YaHei UI",
+            "微软雅黑", // i18n-allow-cjk: system font family name
+            "Segoe UI",
+            "SimSun",
+        ],
+        "macos" => &[
+            "PingFang SC",
+            "Noto Sans SC",
+            "Hiragino Sans GB",
+            "Helvetica Neue",
+        ],
+        _ => &[
+            "Noto Sans CJK SC",
+            "Noto Sans SC",
+            "WenQuanYi Micro Hei",
+            "Source Han Sans SC",
+            "DejaVu Sans",
+        ],
+    }
+}
+
+/// Preferred heading serif candidates ordered for `os`.
+pub fn default_serif_candidates(os: &str) -> &'static [&'static str] {
+    match os {
+        "windows" => &[
+            "Noto Serif SC",
+            "Source Han Serif SC",
+            "STSong",
+            "SimSun",
+            "宋体", // i18n-allow-cjk: system font family name
+            "Georgia",
+        ],
+        "macos" => &[
+            "Songti SC",
+            "Noto Serif SC",
+            "STSong",
+            "PingFang SC",
+            "Georgia",
+        ],
+        _ => &[
+            "Noto Serif CJK SC",
+            "Noto Serif SC",
+            "Source Han Serif SC",
+            "DejaVu Serif",
+        ],
+    }
+}
+
+/// Preferred monospace code font candidates ordered for `os`.
+pub fn default_mono_candidates(os: &str) -> &'static [&'static str] {
+    match os {
+        "windows" => &[
+            "JetBrainsMono Nerd Font",
+            "JetBrains Mono",
+            "Cascadia Mono",
+            "Cascadia Code",
+            "Consolas",
+            "Courier New",
+        ],
+        "macos" => &[
+            "SF Mono",
+            "JetBrainsMono Nerd Font",
+            "JetBrains Mono",
+            "Menlo",
+            "Monaco",
+        ],
+        _ => &[
+            "JetBrainsMono Nerd Font",
+            "JetBrains Mono",
+            "Fira Code",
+            "DejaVu Sans Mono",
+            "Liberation Mono",
+            "Monospace",
+        ],
+    }
+}
+
+/// Picks the first candidate installed on the system (case-insensitive), keeping the installed
+/// family casing. Returns `fallback` when the installed list is empty or no candidate matches.
+pub fn pick_platform_default(candidates: &[&str], installed: &[String], fallback: &str) -> String {
+    if installed.is_empty() {
+        return fallback.to_string();
+    }
+    for cand in candidates {
+        if let Some(found) = installed.iter().find(|f| f.eq_ignore_ascii_case(cand)) {
+            return found.clone();
+        }
+    }
+    fallback.to_string()
+}
+
+/// Turns the configured settings into the resolved ones for the current OS. `installed` is the
+/// list of installed families; an empty list means "not known yet", and then every configured name
+/// is accepted.
 pub fn resolve(config: &Appearance, installed: &[String]) -> FontSettings {
+    resolve_for_os(config, installed, std::env::consts::OS)
+}
+
+/// Pure OS-parameterized variant of [`resolve`] used by cross-platform unit tests.
+pub fn resolve_for_os(config: &Appearance, installed: &[String], os: &str) -> FontSettings {
     let (clean, clamp_warnings) = config.clamped();
+    let default_ui = pick_platform_default(default_ui_candidates(os), installed, UI_FONT);
+    let default_mono = pick_platform_default(default_mono_candidates(os), installed, MONO_FONT);
     let mut missing = Vec::new();
     let mut pick = |slot: Slot, name: &str, default: &str| -> String {
         if name.is_empty() {
@@ -131,13 +236,18 @@ pub fn resolve(config: &Appearance, installed: &[String]) -> FontSettings {
         missing.push(missing_message(slot, name));
         default.to_string()
     };
-    let ui_family = pick(Slot::Ui, &clean.ui_font, UI_FONT);
+    let ui_family = pick(Slot::Ui, &clean.ui_font, &default_ui);
     let editor_family = if clean.editor_font.is_empty() {
         ui_family.clone()
     } else {
-        pick(Slot::Editor, &clean.editor_font, UI_FONT)
+        pick(Slot::Editor, &clean.editor_font, &default_ui)
     };
-    let code_family = pick(Slot::Code, &clean.code_font, MONO_FONT);
+    let serif_family = if installed.is_empty() {
+        SERIF_FONT.to_string()
+    } else {
+        pick_platform_default(default_serif_candidates(os), installed, &editor_family)
+    };
+    let code_family = pick(Slot::Code, &clean.code_font, &default_mono);
     let editor_size = clean.editor_font_size;
     let code_size = if clean.code_font_size == CODE_SIZE_FOLLOW {
         editor_size * CODE_FOLLOW_RATIO
@@ -148,6 +258,7 @@ pub fn resolve(config: &Appearance, installed: &[String]) -> FontSettings {
         generation: 0,
         ui_family,
         editor_family,
+        serif_family,
         code_family,
         editor_size,
         code_size,
@@ -495,11 +606,16 @@ pub fn face_name(face: Face, kind: ThemeKind) -> SharedString {
         Face::Editor => s.editor_family.as_str(),
         Face::Code => s.code_family.as_str(),
         Face::Heading => match kind {
-            ThemeKind::Paper | ThemeKind::Moss => SERIF_FONT,
+            ThemeKind::Paper | ThemeKind::Moss => s.serif_family.as_str(),
             _ => s.editor_family.as_str(),
         },
     };
     SharedString::from(name.to_string())
+}
+
+/// The heading family for a theme (serif in Paper/Moss, editor face elsewhere).
+pub fn heading_name(kind: ThemeKind) -> SharedString {
+    face_name(Face::Heading, kind)
 }
 
 /// The interface family (a shorthand for `face_name(Face::Ui, _)`).
@@ -752,6 +868,37 @@ mod tests {
         assert_eq!(parse_number("abc"), None);
         assert_eq!(parse_number("inf"), None);
         assert_eq!(parse_number(""), None);
+    }
+
+    #[test]
+    fn platform_default_fallback_picks_first_installed_per_os() {
+        let win = resolve_for_os(
+            &Appearance::default(),
+            &names(&["Microsoft YaHei UI", "Segoe UI", "Consolas", "SimSun"]),
+            "windows",
+        );
+        assert_eq!(win.ui_family, "Microsoft YaHei UI");
+        assert_eq!(win.editor_family, "Microsoft YaHei UI");
+        assert_eq!(win.serif_family, "SimSun");
+        assert_eq!(win.code_family, "Consolas");
+
+        let mac = resolve_for_os(
+            &Appearance::default(),
+            &names(&["PingFang SC", "Songti SC", "Menlo"]),
+            "macos",
+        );
+        assert_eq!(mac.ui_family, "PingFang SC");
+        assert_eq!(mac.serif_family, "Songti SC");
+        assert_eq!(mac.code_family, "Menlo");
+
+        let linux = resolve_for_os(
+            &Appearance::default(),
+            &names(&["WenQuanYi Micro Hei", "DejaVu Sans Mono"]),
+            "linux",
+        );
+        assert_eq!(linux.ui_family, "WenQuanYi Micro Hei");
+        assert_eq!(linux.serif_family, "WenQuanYi Micro Hei");
+        assert_eq!(linux.code_family, "DejaVu Sans Mono");
     }
 
     #[test]

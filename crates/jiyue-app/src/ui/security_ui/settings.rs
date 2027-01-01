@@ -25,7 +25,7 @@ use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{
     BadgeKind, ButtonKind, badge, button, callout_banner, form_row, form_row_with_extra,
     icon_badge_box, option_rail, rail_option, section_title_icon, segmented, setting_card,
-    toggle_view,
+    status_banner, toggle_view,
 };
 use crate::ui::widgets::line_input::{LineInput, LineInputEvent};
 use crate::ui::widgets::modal;
@@ -519,74 +519,33 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     let method_count = lock::available_methods(&cfg, &cred).len();
 
     // ---- Top Semantic Protection Status Banner ----
-    let (bn_bg, bn_border, bn_fg, bn_text) = if cfg.lock_enabled && has_primary {
+    let (bn_kind, bn_text) = if cfg.lock_enabled && has_primary {
         (
-            t.ok_soft,
-            gpui::Rgba { a: 0.36, ..t.ok },
-            t.ok,
+            BadgeKind::Ok,
             crate::t!("sec-status-protected", count = method_count),
         )
     } else {
-        (
-            t.warn_soft,
-            gpui::Rgba { a: 0.36, ..t.warn },
-            t.warn,
-            crate::t!("sec-status-unprotected"),
-        )
+        (BadgeKind::Warn, crate::t!("sec-status-unprotected"))
     };
     let me_bn = cx.entity();
-    let banner = div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(12.0))
-        .w_full()
-        .px(px(14.0))
-        .py(px(11.0))
-        .rounded(px(RADIUS_M))
-        .bg(bn_bg)
-        .border_1()
-        .border_color(bn_border)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(30.0))
-                        .rounded(px(8.0))
-                        .bg(t.elevated)
-                        .child(icon("shield", 16.0, bn_fg)),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(bn_fg)
-                        .child(SharedString::from(bn_text)),
-                ),
+    let action_btn = if cfg.lock_enabled && has_primary {
+        button(
+            &t,
+            &crate::t!("sec-set-btn-lock-now"),
+            ButtonKind::Primary,
+            Some("shield"),
+            move |_, _, cx| me_bn.update(cx, lock::lock_now),
         )
-        .child(if cfg.lock_enabled && has_primary {
-            button(
-                &t,
-                &crate::t!("sec-set-btn-lock-now"),
-                ButtonKind::Primary,
-                Some("shield"),
-                move |_, _, cx| me_bn.update(cx, lock::lock_now),
-            )
-        } else {
-            button(
-                &t,
-                &crate::t!("sec-set-btn-set-pin"),
-                ButtonKind::Primary,
-                Some("hash"),
-                move |_, _, cx| me_bn.update(cx, |app, cx| open_primary_wizard(app, true, cx)),
-            )
-        });
+    } else {
+        button(
+            &t,
+            &crate::t!("sec-set-btn-set-pin"),
+            ButtonKind::Primary,
+            Some("hash"),
+            move |_, _, cx| me_bn.update(cx, |app, cx| open_primary_wizard(app, true, cx)),
+        )
+    };
+    let banner = status_banner(&t, "shield", &bn_text, None, bn_kind, action_btn);
     page = page.child(banner);
 
     // ---- Section 1: App Lock ----
@@ -1155,11 +1114,18 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     page = page.child(lock_card);
 
     // ---- Section 2: Content Block Encryption ----
-    page = page.child(section_title_icon(
-        &t,
-        Some("shield"),
-        &crate::t!("sec-set-enc-section"),
-    ));
+    page = page
+        .child(section_title_icon(
+            &t,
+            Some("shield"),
+            &crate::t!("sec-set-enc-section"),
+        ))
+        .child(div().mb(px(8.0)).child(callout_banner(
+            &t,
+            "alert-triangle",
+            &crate::t!("sec-enc-irrecoverable-warn"),
+            BadgeKind::Warn,
+        )));
 
     let mut enc_card = setting_card(&t);
     let cache_vals = [0u32, 5, 15, 30];

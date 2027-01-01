@@ -9,8 +9,9 @@ use crate::RustdianApp;
 use crate::theme::ActiveTheme;
 use crate::ui::icons::icon;
 use crate::ui::widgets::{
-    BadgeKind, ButtonKind, ButtonSize, action_chip, button, button_sized, choice_chip,
-    icon_badge_box, icon_button,
+    BadgeKind, ButtonKind, ButtonSize, action_chip, button, button_loading, button_sized,
+    callout_banner_action, choice_chip, icon_badge_box, icon_button, indeterminate_progress_bar,
+    spinner_colored,
 };
 use gpui::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, FontWeight, MouseButton,
@@ -118,43 +119,24 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         .flex_col()
         .gap(px(14.0));
     if !s.config.enabled {
-        list = list.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .p(px(14.0))
-                .rounded(px(10.0))
-                .bg(t.warn_soft)
-                .border_1()
-                .border_color(gpui::Rgba { a: 0.36, ..t.warn })
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(px(10.0))
-                        .child(icon_badge_box(&t, "sparkles", BadgeKind::Warn, 30.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(12.5))
-                                .line_height(px(18.0))
-                                .text_color(t.tx2)
-                                .child(crate::t!("ai-panel-disabled-notice")),
-                        ),
-                )
-                .child(button(
-                    &t,
-                    &crate::t!("ai-panel-open-settings"),
-                    ButtonKind::Secondary,
-                    Some("settings"),
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        super::settings::open_settings(this);
-                        cx.notify();
-                    }),
-                )),
+        let open_settings_btn = button(
+            &t,
+            &crate::t!("ai-panel-open-settings"),
+            ButtonKind::Secondary,
+            Some("settings"),
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                super::settings::open_settings(this);
+                cx.notify();
+            }),
         );
+        list = list.child(callout_banner_action(
+            &t,
+            "sparkles",
+            &crate::t!("ai-panel-disabled-notice"),
+            BadgeKind::Warn,
+            open_settings_btn,
+            true,
+        ));
     } else if s.messages.is_empty() {
         list = list.child(
             div()
@@ -295,10 +277,13 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         } else {
             crate::t!("ai-panel-send")
         };
-        button(
+        button_loading(
             &t,
+            "ai-panel-prep-spin",
             &label,
             ButtonKind::Primary,
+            ButtonSize::Medium,
+            s.preparing,
             Some("corner-down-left"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 super::chat::send_draft(this, cx);
@@ -519,8 +504,19 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
             if m.text.is_empty() && m.streaming {
                 col = col.child(
                     div()
-                        .text_color(t.tx3)
-                        .child(crate::t!("ai-panel-generating")),
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .text_color(t.tx3)
+                                .child(spinner_colored(format!("ai-msg-spin-{id}"), 13.0, t.ac))
+                                .child(crate::t!("ai-panel-generating")),
+                        )
+                        .child(indeterminate_progress_bar(&t, format!("ai-msg-bar-{id}"))),
                 );
             } else {
                 col = col.child(render_blocks(app, &m.text, cx));
@@ -528,8 +524,16 @@ fn render_message(app: &RustdianApp, m: &UiMessage, cx: &mut Context<RustdianApp
             if m.streaming && !m.text.is_empty() {
                 col = col.child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
                         .text_size(px(11.5))
                         .text_color(t.tx3)
+                        .child(spinner_colored(
+                            format!("ai-msg-tail-spin-{id}"),
+                            11.5,
+                            t.ac,
+                        ))
                         .child(crate::t!("ai-panel-generating")),
                 );
             }

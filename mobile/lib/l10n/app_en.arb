@@ -525,6 +525,7 @@
   "encCreatePassEmpty": "Passphrase cannot be empty",
   "encCreatePassMismatch": "Passphrases do not match",
   "encCreateTextEmpty": "Please enter content to encrypt",
+  "encCreateIrrecoverableWarn": "Remember this passphrase: Jiyue never stores it locally. If forgotten, the encrypted content cannot be recovered.",
   "encCreateBtn": "Encrypt & insert",
   "encCreateSuccess": "Content block encrypted",
   "encEditorToolLabel": "Encrypt",

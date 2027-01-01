@@ -30,8 +30,9 @@ use crate::ui::ext::{ExtEvent, ToastKind};
 use crate::ui::files_ui;
 use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{
-    BadgeKind, ButtonKind, IconBtnSize, badge, button, choice_chip_icon, empty_state, form_block,
-    icon_badge_box, icon_button_sized, icon_toggle_button, section_title_icon, segmented,
+    BadgeKind, ButtonKind, ButtonSize, IconBtnSize, badge, button_loading, choice_chip_icon,
+    empty_state, form_block, icon_badge_box, icon_button_loading, icon_button_sized,
+    icon_toggle_button, indeterminate_progress_bar, loading_banner, section_title_icon, segmented,
     segmented_full, setting_card, status_banner, toggle,
 };
 use crate::ui::widgets::form_row;
@@ -1106,10 +1107,12 @@ pub fn render_sidebar_panel(
             }),
         ));
     if memos_active {
-        top_right = top_right.child(icon_button_sized(
+        top_right = top_right.child(icon_button_loading(
             &t,
+            "memos-refresh-spin",
             "refresh",
             IconBtnSize::Small,
+            app.ext.memos.loading,
             cx.listener(|this, _, _, cx| {
                 refresh(this, cx);
             }),
@@ -1134,6 +1137,9 @@ pub fn render_sidebar_panel(
                 .child(top_left)
                 .child(top_right),
         )
+        .when(memos_active && app.ext.memos.loading, |d| {
+            d.child(indeterminate_progress_bar(&t, "memos-sidebar-bar"))
+        })
         .child(render_memos_body(app, true, cx))
 }
 
@@ -2200,15 +2206,30 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         .child(memos_card);
 
     if memos_cfg.enabled {
+        if app.ext.memos.loading {
+            root_col = root_col.child(div().mt(px(8.0)).child(loading_banner(
+                &t,
+                "memos-sync-loading",
+                &crate::t!("memos-status-syncing"),
+                None,
+            )));
+        }
         let footer = div()
             .flex()
             .items_center()
             .justify_end()
             .mt(px(12.0))
-            .child(button(
+            .child(button_loading(
                 &t,
-                &crate::t!("memos-remote-save"),
+                "memos-save-spin",
+                &crate::t!(if app.ext.memos.loading {
+                    "memos-status-syncing"
+                } else {
+                    "memos-remote-save"
+                }),
                 ButtonKind::Primary,
+                ButtonSize::Medium,
+                app.ext.memos.loading,
                 Some("check"),
                 cx.listener(move |this, _, _, cx| {
                     let root = this.vault.root_dir.clone();

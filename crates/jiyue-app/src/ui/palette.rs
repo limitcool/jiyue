@@ -649,7 +649,7 @@ impl RustdianApp {
         let selected = self.palette.selected.min(entries.len().saturating_sub(1));
         let cmds = commands();
 
-        let scrim = t.scrim;
+        let scrim = t.scrim; // ui-ssot-allow: dedicated full-screen overlay shell
 
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut flat = 0usize;

@@ -1105,7 +1105,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       return Scaffold(
         backgroundColor: colors.surface,
         body: Center(
-          child: CircularProgressIndicator(color: colors.accent),
+          child: JiyueSpinner(colors: colors),
         ),
       );
     }

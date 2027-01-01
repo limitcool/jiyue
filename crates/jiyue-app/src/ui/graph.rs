@@ -12,7 +12,7 @@ use gpui::{
     fill, font, point, prelude::*, px, size, transparent_black,
 };
 
-use super::UI_FONT;
+use super::fonts;
 use crate::RustdianApp;
 use crate::theme::{ActiveTheme, RADIUS_L};
 use crate::ui::icons::icon;
@@ -511,7 +511,7 @@ fn paint_scene(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window, cx: &
             .iter()
             .find(|n| n.idx == lab.idx)
             .map_or(4.0, |n| n.radius);
-        let mut f = font(UI_FONT);
+        let mut f = font(fonts::ui_name());
         if lab.emphasized {
             f.weight = FontWeight::SEMIBOLD;
         }

@@ -40,6 +40,7 @@ use vault::Vault;
 pub enum ViewportMode {
     Editor,
     GraphView,
+    Miniflux,
 }
 
 /// How often the configuration files are checked for changes.
@@ -288,6 +289,7 @@ impl RustdianApp {
         if changed.iter().any(|p| p == &user_config) {
             // Initialize i18n from user configuration
             i18n::set_locale(&config_store::saved_locale());
+            ui::fonts::ensure_installed(|| cx.text_system().all_font_names());
             ui::keymap::init_from_disk();
             ui::keymap::rebind(cx);
         }
@@ -298,6 +300,7 @@ impl RustdianApp {
         if changed.iter().any(|p| p == &vault_config) {
             self.vault.refresh_daily_settings();
             ui::memos_ui::invalidate_cache(self);
+            ui::miniflux_ui::invalidate_cache(self);
         }
         match self.configs.broken().first() {
             Some(issue) => self.toast(
@@ -1250,13 +1253,13 @@ impl RustdianApp {
     }
 
     /// Keyboard shortcuts on the root element.
-    fn on_key(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if ui::security_ui::lock::is_locked(self) {
             ui::security_ui::lock::handle_key(self, ev, cx);
             return;
         }
         let key = ev.keystroke.key.as_str();
-        if ui::ext::handle_key(self, ev, cx)
+        if ui::ext::handle_key(self, ev, window, cx)
             || ui::settings::handle_key(self, ev)
             || ui::palette::handle_key(self, ev)
         {
@@ -1670,7 +1673,10 @@ impl Render for RustdianApp {
                         .border_color(t.border_subtle)
                         .shadow(t.shadow_card())
                 })
-                .when(!welcome, |d| d.child(ui::crumb::render_crumb(this, cx)))
+                .when(
+                    !welcome && this.viewport_mode == ViewportMode::Editor,
+                    |d| d.child(ui::crumb::render_crumb(this, cx)),
+                )
                 .child(this.editor_area(cx));
 
             let main_column = div()
@@ -2108,6 +2114,15 @@ fn main() {
     }
     // Crash safety first: a panic writes the recovery copies and the crash log (see journal.rs).
     journal::install_panic_hook();
+    #[cfg(not(feature = "no-self-update"))]
+    {
+        let raw_args: Vec<String> = env::args().skip(1).collect();
+        if let Some(updater_args) = update::parse_updater_args(&raw_args) {
+            ui::updater_ui::run_updater_window(updater_args);
+            return;
+        }
+    }
+    let updated_from = update::parse_updated_from(&env::args().skip(1).collect::<Vec<_>>());
     // The Mermaid renderer (mermaid-rs-renderer) caches font metrics under $XDG_CACHE_HOME/mmdr,
     // or $HOME/.cache/mmdr when that is unset. Point it at the app's own cache folder, before any
     // thread exists, so nothing is written to the user's home cache.
@@ -2178,6 +2193,7 @@ fn main() {
             );
             // Initialize i18n from user configuration
             i18n::set_locale(&config_store::saved_locale());
+            ui::fonts::ensure_installed(|| cx.text_system().all_font_names());
             ui::keymap::init_from_disk();
             ui::keymap::rebind(cx);
             let Some(vault_dir) = vault_dir else {
@@ -2193,6 +2209,20 @@ fn main() {
                 if let Some(uri) = startup_uri.take() {
                     view.update(cx, |app, cx| app.apply_uri(uri, cx));
                 }
+                let had_update = updated_from.is_some();
+                if had_update {
+                    view.update(cx, |app, _| {
+                        app.toast(
+                            ui::ext::ToastKind::Success,
+                            crate::t!("update-toast-updated", version = env!("CARGO_PKG_VERSION")),
+                        );
+                    });
+                }
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    cx.update(|_| update::cleanup_updater_artifacts(had_update));
+                })
+                .detach();
                 ui::attach_ui::install_window_drop(window, &view, cx);
                 // Focus: check the configuration files again (cheap, once per activation).
                 let activation = view.update(cx, |_, cx| {

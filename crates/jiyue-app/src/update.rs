@@ -4,8 +4,11 @@
 //! for the current operating system and architecture, stream downloading with progress reports,
 //! SHA-256 verification against `SHA256SUMS`, and silent in-place installation on Windows.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 #[cfg(not(feature = "no-self-update"))]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -67,6 +70,10 @@ pub enum UpdateState {
         downloaded: u64,
         total: u64,
     },
+    /// Verifying downloaded installer SHA-256 checksum.
+    Verifying { version: String },
+    /// Handing off to the standalone updater window.
+    Applying { version: String },
     /// Download complete and verified, ready to restart.
     Ready {
         version: String,
@@ -527,17 +534,59 @@ pub fn update_cache_dir() -> PathBuf {
     std::env::temp_dir().join("jiyue-updates")
 }
 
+/// Stream progress update emitted while downloading and verifying an installer.
+#[cfg(not(feature = "no-self-update"))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DownloadProgress {
+    pub verifying: bool,
+    pub progress: f32,
+    pub downloaded: u64,
+    pub total: u64,
+}
+
+/// Outcome of a cancellable installer download.
+#[cfg(not(feature = "no-self-update"))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DownloadOutcome {
+    Ready(PathBuf),
+    Cancelled,
+}
+
 /// Downloads the installer described by `info` into `cache_dir`, streaming progress via callback.
 #[cfg(not(feature = "no-self-update"))]
+#[allow(dead_code)]
 pub fn download_installer<F>(info: &UpdateInfo, progress: F) -> Result<PathBuf, String>
 where
-    F: Fn(f32, u64, u64),
+    F: Fn(DownloadProgress),
+{
+    let cancel = AtomicBool::new(false);
+    match download_installer_cancellable(info, &cancel, progress)? {
+        DownloadOutcome::Ready(path) => Ok(path),
+        DownloadOutcome::Cancelled => Err("download cancelled".to_string()),
+    }
+}
+
+/// Downloads the installer with HTTP `Range` resume support and cooperative cancellation.
+///
+/// Cancelling leaves the partial `.part` file on disk so a subsequent attempt resumes cleanly.
+#[cfg(not(feature = "no-self-update"))]
+pub fn download_installer_cancellable<F>(
+    info: &UpdateInfo,
+    cancel: &AtomicBool,
+    progress: F,
+) -> Result<DownloadOutcome, String>
+where
+    F: Fn(DownloadProgress),
 {
     let cache_dir = update_cache_dir();
     std::fs::create_dir_all(&cache_dir).map_err(|e| format!("创建更新目录失败: {e}"))?;
 
     let final_path = cache_dir.join(&info.file_name);
     let part_path = cache_dir.join(format!("{}.part", info.file_name));
+
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(DownloadOutcome::Cancelled);
+    }
 
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(300))
@@ -558,40 +607,97 @@ where
         None
     };
 
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(DownloadOutcome::Cancelled);
+    }
+
     // If file already exists and passes checksum, reuse it directly!
     if final_path.exists()
         && let Some(ref hash) = expected_hash
         && let Ok(true) = verify_file_sha256(&final_path, hash)
     {
-        progress(1.0, info.file_size, info.file_size);
-        return Ok(final_path);
+        progress(DownloadProgress {
+            verifying: false,
+            progress: 1.0,
+            downloaded: info.file_size,
+            total: info.file_size,
+        });
+        return Ok(DownloadOutcome::Ready(final_path));
     }
 
-    let mut resp = client
-        .get(&info.download_url)
-        .send()
-        .map_err(|e| format!("下载安装包失败: {e}"))?;
+    let existing_len = std::fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+    let want_resume = existing_len > 0 && (info.file_size == 0 || existing_len < info.file_size);
 
-    if !resp.status().is_success() {
-        return Err(format!("下载请求失败 (HTTP {})", resp.status()));
+    let mut resp = if want_resume {
+        client
+            .get(&info.download_url)
+            .header("Range", format!("bytes={existing_len}-"))
+            .send()
+            .map_err(|e| format!("下载安装包失败: {e}"))?
+    } else {
+        client
+            .get(&info.download_url)
+            .send()
+            .map_err(|e| format!("download request failed: {e}"))?
+    };
+
+    if resp.status().as_u16() == 416 {
+        let _ = std::fs::remove_file(&part_path);
+        resp = client
+            .get(&info.download_url)
+            .send()
+            .map_err(|e| format!("download retry failed: {e}"))?;
     }
 
-    let total_size = resp.content_length().unwrap_or(info.file_size);
-    let mut file =
-        std::fs::File::create(&part_path).map_err(|e| format!("创建临时文件失败: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("下载请求失败 (HTTP {status})"));
+    }
 
-    use std::io::Read;
+    let resumed = want_resume && status.as_u16() == 206;
+    let (mut file, mut downloaded, total_size) = if resumed {
+        let f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&part_path)
+            .map_err(|e| format!("open partial file failed: {e}"))?;
+        let total = resp
+            .content_length()
+            .map(|rem| existing_len + rem)
+            .unwrap_or(info.file_size);
+        (f, existing_len, total)
+    } else {
+        let f = std::fs::File::create(&part_path).map_err(|e| format!("创建临时文件失败: {e}"))?;
+        let total = resp.content_length().unwrap_or(info.file_size);
+        (f, 0u64, total)
+    };
+
+    use std::io::{Read, Write};
     let mut buffer = [0u8; 16384]; // 16KB buffer
-    let mut downloaded: u64 = 0;
+
+    if resumed && total_size > 0 {
+        progress(DownloadProgress {
+            verifying: false,
+            progress: (downloaded as f32 / total_size as f32).clamp(0.0, 1.0),
+            downloaded,
+            total: total_size,
+        });
+    }
 
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = file.flush();
+            return Ok(DownloadOutcome::Cancelled);
+        }
         let n = resp
             .read(&mut buffer)
             .map_err(|e| format!("读取下载数据失败: {e}"))?;
+        if cancel.load(Ordering::Relaxed) {
+            let _ = file.flush();
+            return Ok(DownloadOutcome::Cancelled);
+        }
         if n == 0 {
             break;
         }
-        use std::io::Write;
         file.write_all(&buffer[..n])
             .map_err(|e| format!("写入文件失败: {e}"))?;
         downloaded += n as u64;
@@ -600,14 +706,29 @@ where
         } else {
             0.0
         };
-        progress(p, downloaded, total_size);
+        progress(DownloadProgress {
+            verifying: false,
+            progress: p,
+            downloaded,
+            total: total_size,
+        });
     }
 
     file.sync_all().map_err(|e| format!("同步文件失败: {e}"))?;
     drop(file);
 
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(DownloadOutcome::Cancelled);
+    }
+
     // Verify hash if available
     if let Some(ref hash) = expected_hash {
+        progress(DownloadProgress {
+            verifying: true,
+            progress: 1.0,
+            downloaded,
+            total: total_size,
+        });
         let valid =
             verify_file_sha256(&part_path, hash).map_err(|e| format!("校验哈希错误: {e}"))?;
         if !valid {
@@ -622,7 +743,7 @@ where
     }
     std::fs::rename(&part_path, &final_path).map_err(|e| format!("保存最终文件失败: {e}"))?;
 
-    Ok(final_path)
+    Ok(DownloadOutcome::Ready(final_path))
 }
 
 /// Formats raw GitHub Markdown release notes into clean, readable plain text.
@@ -676,183 +797,706 @@ fn strip_inline_md(s: &str) -> String {
     s.replace("**", "").replace('`', "")
 }
 
-#[cfg(any(windows, test))]
-fn windows_zip_update_script() -> &'static str {
-    concat!(
-        "Start-Sleep -Milliseconds 600; ",
-        "Wait-Process -Id ([int]$env:JIYUE_PID) -Timeout 15 -ErrorAction SilentlyContinue; ",
-        "$tmpDir = Join-Path $env:TEMP ('jiyue-update-' + $PID); ",
-        "try { ",
-        "if (Test-Path -LiteralPath $tmpDir) { Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }; ",
-        "Expand-Archive -LiteralPath $env:JIYUE_ZIP -DestinationPath $tmpDir -Force -ErrorAction Stop; ",
-        "$copied = $false; ",
-        "$lastErr = ''; ",
-        "for ($i = 0; $i -lt 20; $i++) { ",
-        "try { ",
-        "Copy-Item -Path (Join-Path $tmpDir '*') -Destination $env:JIYUE_DIR -Recurse -Force -ErrorAction Stop; ",
-        "$copied = $true; break ",
-        "} catch { ",
-        "$lastErr = $_.Exception.Message; ",
-        "Start-Sleep -Milliseconds 500 ",
-        "} ",
-        "}; ",
-        "if (-not $copied -and $env:JIYUE_LOG) { ",
-        "('zip update copy failed: ' + $lastErr) | Out-File -LiteralPath $env:JIYUE_LOG -Encoding utf8 -Append ",
-        "} ",
-        "} catch { ",
-        "if ($env:JIYUE_LOG) { ",
-        "('zip update failed: ' + $_.Exception.Message) | Out-File -LiteralPath $env:JIYUE_LOG -Encoding utf8 -Append ",
-        "} ",
-        "} finally { ",
-        "Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue ",
-        "}; ",
-        "if (Test-Path -LiteralPath $env:JIYUE_EXE) { ",
-        "Start-Process -FilePath $env:JIYUE_EXE -WorkingDirectory $env:JIYUE_DIR ",
-        "}"
-    )
+/// Arguments parsed for the standalone GPUI updater helper window (`--apply-update`).
+#[cfg_attr(feature = "no-self-update", allow(dead_code))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdaterArgs {
+    pub demo: bool,
+    pub wait_pid: Option<u32>,
+    pub installer: PathBuf,
+    pub target_exe: PathBuf,
+    pub from_version: String,
+    pub to_version: String,
+    pub ready_file: Option<PathBuf>,
+    pub log_path: PathBuf,
 }
 
-#[cfg(any(windows, test))]
-fn windows_msi_update_script() -> &'static str {
-    concat!(
-        "Start-Sleep -Milliseconds 600; ",
-        "Wait-Process -Id ([int]$env:JIYUE_PID) -Timeout 15 -ErrorAction SilentlyContinue; ",
-        "$msiArgs = @('/i', ('\"' + $env:JIYUE_MSI + '\"'), '/qn', '/norestart'); ",
-        "if ($env:JIYUE_LOG) { ",
-        "$msiArgs += @('/l*v', ('\"' + $env:JIYUE_LOG + '\"')) ",
-        "}; ",
-        "$proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs -Wait -PassThru -WindowStyle Hidden; ",
-        "if ($proc -and $proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010 -and $env:JIYUE_LOG) { ",
-        "('msiexec exit code: ' + $proc.ExitCode) | Out-File -LiteralPath $env:JIYUE_LOG -Encoding utf8 -Append ",
-        "}; ",
-        "$targetExe = $env:JIYUE_EXE; ",
-        "if (-not (Test-Path -LiteralPath $targetExe)) { ",
-        "try { ",
-        "$reg = Get-ItemProperty -Path 'HKCU:\\Software\\Jiyue\\Install' -Name 'InstallFolder' -ErrorAction Stop; ",
-        "if ($reg.InstallFolder) { ",
-        "$candidate = Join-Path $reg.InstallFolder 'jiyue.exe'; ",
-        "if (Test-Path -LiteralPath $candidate) { $targetExe = $candidate } ",
-        "} ",
-        "} catch {} ",
-        "}; ",
-        "if (Test-Path -LiteralPath $targetExe) { ",
-        "Start-Process -FilePath $targetExe -WorkingDirectory (Split-Path -Parent $targetExe) ",
-        "}"
-    )
+/// Installation stage emitted by the standalone updater backend.
+#[cfg_attr(feature = "no-self-update", allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallStage {
+    WaitingParent,
+    Extracting,
+    CopyingFiles,
+    RollingBack,
+    InstallingMsi,
+    OpeningDmg,
+    PreparingLinux,
 }
 
-/// Applies the update and restarts Jiyue.
-/// On Windows, triggers silent MSI installation or portable zip in-place extraction and relaunches the app.
+/// Live progress event emitted by [`run_install_step`].
+#[cfg_attr(feature = "no-self-update", allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InstallProgress {
+    pub stage: InstallStage,
+    pub fraction: Option<f32>,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Final outcome returned by [`run_install_step`].
+#[cfg_attr(feature = "no-self-update", allow(dead_code))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InstallOutcome {
+    RelaunchTarget(PathBuf),
+    ManualMacDmg,
+}
+
+/// Parses `--apply-update` or `--apply-update-demo` flags from CLI arguments.
+#[cfg_attr(feature = "no-self-update", allow(dead_code))]
+pub fn parse_updater_args(args: &[String]) -> Option<UpdaterArgs> {
+    let demo = args.iter().any(|a| a == "--apply-update-demo");
+    let apply = args.iter().any(|a| a == "--apply-update");
+    if !demo && !apply {
+        return None;
+    }
+
+    let mut wait_pid: Option<u32> = None;
+    let mut installer: Option<PathBuf> = None;
+    let mut target_exe: Option<PathBuf> = None;
+    let mut from_version = env!("CARGO_PKG_VERSION").to_string();
+    let mut to_version: Option<String> = None;
+    let mut ready_file: Option<PathBuf> = None;
+    let mut log_path: Option<PathBuf> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--wait-pid" if i + 1 < args.len() => {
+                wait_pid = args[i + 1].parse::<u32>().ok();
+                i += 2;
+                continue;
+            }
+            "--installer" if i + 1 < args.len() => {
+                installer = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+                continue;
+            }
+            "--target-exe" if i + 1 < args.len() => {
+                target_exe = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+                continue;
+            }
+            "--from-version" if i + 1 < args.len() => {
+                from_version = args[i + 1].clone();
+                i += 2;
+                continue;
+            }
+            "--to-version" if i + 1 < args.len() => {
+                to_version = Some(args[i + 1].clone());
+                i += 2;
+                continue;
+            }
+            "--ready-file" if i + 1 < args.len() => {
+                ready_file = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+                continue;
+            }
+            "--log-path" if i + 1 < args.len() => {
+                log_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    let default_log = update_cache_dir().join("update.log");
+    if demo {
+        return Some(UpdaterArgs {
+            demo: true,
+            wait_pid: None,
+            installer: PathBuf::new(),
+            target_exe: std::env::current_exe().unwrap_or_default(),
+            from_version,
+            to_version: to_version.unwrap_or_else(|| "0.6.5".to_string()),
+            ready_file,
+            log_path: log_path.unwrap_or(default_log),
+        });
+    }
+
+    Some(UpdaterArgs {
+        demo: false,
+        wait_pid,
+        installer: installer?,
+        target_exe: target_exe?,
+        from_version,
+        to_version: to_version.unwrap_or_default(),
+        ready_file,
+        log_path: log_path.unwrap_or(default_log),
+    })
+}
+
+/// Parses `--updated-from <version>` passed when relaunching after a successful update.
+pub fn parse_updated_from(args: &[String]) -> Option<String> {
+    let mut i = 0;
+    while i + 1 < args.len() {
+        if args[i] == "--updated-from" {
+            let v = args[i + 1].trim();
+            if !v.is_empty() {
+                return Some(v.to_string());
+            }
+            return None;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Path of the temporary self-copied updater executable inside `update_cache_dir`.
+pub fn updater_helper_path() -> PathBuf {
+    updater_helper_path_in(&update_cache_dir())
+}
+
+fn updater_helper_path_in(cache_dir: &Path) -> PathBuf {
+    cache_dir.join(if cfg!(windows) {
+        "jiyue-updater.exe"
+    } else {
+        "jiyue-updater"
+    })
+}
+
+const STALE_INSTALLER_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
+
+/// Resolves the real binary or AppImage file to replace on self-update.
+///
+/// On Linux AppImage runs, `current_exe()` points inside the ephemeral `/tmp/.mount_*` FUSE tree;
+/// prefer the `APPIMAGE` environment variable so the updater replaces the actual `.AppImage` file.
+pub fn resolve_self_update_target(current_exe: PathBuf, appimage_env: Option<OsString>) -> PathBuf {
+    if let Some(appimage) = appimage_env
+        && !appimage.is_empty()
+    {
+        return PathBuf::from(appimage);
+    }
+    current_exe
+}
+
+/// Silently removes leftover helper binaries, ready-flag files, and stale installer packages.
+pub fn cleanup_updater_artifacts(remove_installers: bool) {
+    cleanup_updater_artifacts_in(
+        &update_cache_dir(),
+        remove_installers,
+        STALE_INSTALLER_MAX_AGE,
+    );
+}
+
+fn is_installer_cache_file(file_name: &str) -> bool {
+    let lower = file_name.to_ascii_lowercase();
+    [".msi", ".zip", ".dmg", ".appimage", ".deb", ".part"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+fn cleanup_updater_artifacts_in(cache_dir: &Path, remove_installers: bool, max_age: Duration) {
+    let _ = std::fs::remove_file(updater_helper_path_in(cache_dir));
+    let Ok(entries) = std::fs::read_dir(cache_dir) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let s = name.to_string_lossy();
+        if s.starts_with("updater-ready-") && s.ends_with(".flag") {
+            let _ = std::fs::remove_file(entry.path());
+            continue;
+        }
+        if is_installer_cache_file(&s) {
+            let stale = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| now.duration_since(t).ok())
+                .is_some_and(|age| age >= max_age);
+            if remove_installers || stale {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+/// Extracts a ZIP archive into `dst_dir` using pure Rust `zip`, reporting per-file progress and
+/// rejecting entries with unsafe traversal paths (Zip Slip).
+#[cfg_attr(feature = "no-self-update", allow(dead_code))]
+pub fn extract_zip_with_progress<F>(
+    zip_path: &Path,
+    dst_dir: &Path,
+    mut on_entry: F,
+) -> Result<usize, String>
+where
+    F: FnMut(usize, usize),
+{
+    let file = std::fs::File::open(zip_path).map_err(|e| format!("open zip failed: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("read zip failed: {e}"))?;
+    std::fs::create_dir_all(dst_dir).map_err(|e| format!("create extract dir failed: {e}"))?;
+
+    let mut total = 0usize;
+    for idx in 0..archive.len() {
+        let entry = archive
+            .by_index(idx)
+            .map_err(|e| format!("read zip entry #{idx} failed: {e}"))?;
+        if entry.enclosed_name().is_none() {
+            return Err(format!("unsafe zip entry path: {}", entry.name()));
+        }
+        if !entry.is_dir() {
+            total += 1;
+        }
+    }
+
+    let mut done = 0usize;
+    for idx in 0..archive.len() {
+        let mut entry = archive
+            .by_index(idx)
+            .map_err(|e| format!("read zip entry #{idx} failed: {e}"))?;
+        let Some(rel) = entry.enclosed_name() else {
+            return Err(format!("unsafe zip entry path: {}", entry.name()));
+        };
+        let out_path = dst_dir.join(rel);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&out_path)
+                .map_err(|e| format!("create extracted dir failed: {e}"))?;
+            continue;
+        }
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("create parent dir failed: {e}"))?;
+        }
+        let mut out_file =
+            std::fs::File::create(&out_path).map_err(|e| format!("create file failed: {e}"))?;
+        std::io::copy(&mut entry, &mut out_file)
+            .map_err(|e| format!("extract file failed: {e}"))?;
+        done += 1;
+        on_entry(done, total);
+    }
+    Ok(done)
+}
+
+fn collect_relative_files(base: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("read_dir failed: {e}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("read_dir entry failed: {e}"))?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_relative_files(base, &path, out)?;
+        } else if path.is_file() {
+            let rel = path
+                .strip_prefix(base)
+                .map_err(|e| format!("strip_prefix failed: {e}"))?;
+            out.push(rel.to_path_buf());
+        }
+    }
+    Ok(())
+}
+
+/// Recursively copies every file from `src_dir` into `dst_dir` with retry, backup/rollback,
+/// and per-file progress callbacks.
+#[cfg_attr(feature = "no-self-update", allow(dead_code))]
+pub fn copy_dir_recursive_with_progress<F>(
+    src_dir: &Path,
+    dst_dir: &Path,
+    on_file: F,
+) -> Result<usize, String>
+where
+    F: FnMut(usize, usize),
+{
+    copy_dir_with_rollback_and_progress(src_dir, dst_dir, on_file, || {})
+}
+
+/// Same as [`copy_dir_recursive_with_progress`], additionally notifying `on_rollback` before
+/// restoring backed-up files when a copy step fails partway through.
+#[cfg_attr(feature = "no-self-update", allow(dead_code))]
+pub fn copy_dir_with_rollback_and_progress<F, R>(
+    src_dir: &Path,
+    dst_dir: &Path,
+    mut on_file: F,
+    mut on_rollback: R,
+) -> Result<usize, String>
+where
+    F: FnMut(usize, usize),
+    R: FnMut(),
+{
+    static BACKUP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    let mut files = Vec::new();
+    collect_relative_files(src_dir, src_dir, &mut files)?;
+    files.sort();
+    let total = files.len();
+
+    let seq = BACKUP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let backup_dir =
+        std::env::temp_dir().join(format!("jiyue-backup-{}-{}", std::process::id(), seq));
+    let _ = std::fs::remove_dir_all(&backup_dir);
+    let mut overwritten: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut created: Vec<PathBuf> = Vec::new();
+
+    for (idx, rel) in files.iter().enumerate() {
+        let src = src_dir.join(rel);
+        let dst = dst_dir.join(rel);
+        if let Some(parent) = dst.parent()
+            && let Err(e) = std::fs::create_dir_all(parent)
+        {
+            rollback_files(&overwritten, &created, &mut on_rollback);
+            let _ = std::fs::remove_dir_all(&backup_dir);
+            return Err(format!("create_dir_all failed: {e}"));
+        }
+        if dst.is_file() {
+            let bak = backup_dir.join(rel);
+            if let Some(bp) = bak.parent() {
+                let _ = std::fs::create_dir_all(bp);
+            }
+            if let Err(e) = std::fs::copy(&dst, &bak) {
+                rollback_files(&overwritten, &created, &mut on_rollback);
+                let _ = std::fs::remove_dir_all(&backup_dir);
+                return Err(format!("backup {} failed: {e}", rel.display()));
+            }
+            overwritten.push((bak, dst.clone()));
+        } else if !dst.exists() {
+            created.push(dst.clone());
+        }
+
+        let tmp = dst.with_extension("jiyue-tmp");
+        let mut ok = false;
+        let mut last_err = String::new();
+        for _ in 0..12 {
+            let copy_res = std::fs::copy(&src, &tmp).and_then(|_| std::fs::rename(&tmp, &dst));
+            match copy_res {
+                Ok(_) => {
+                    ok = true;
+                    break;
+                }
+                Err(_) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    match std::fs::copy(&src, &dst) {
+                        Ok(_) => {
+                            ok = true;
+                            break;
+                        }
+                        Err(e) => {
+                            last_err = e.to_string();
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                        }
+                    }
+                }
+            }
+        }
+        if !ok {
+            rollback_files(&overwritten, &created, &mut on_rollback);
+            let _ = std::fs::remove_dir_all(&backup_dir);
+            return Err(format!("copy {} failed: {last_err}", rel.display()));
+        }
+        on_file(idx + 1, total);
+    }
+    let _ = std::fs::remove_dir_all(&backup_dir);
+    Ok(total)
+}
+
+fn rollback_files(
+    overwritten: &[(PathBuf, PathBuf)],
+    created: &[PathBuf],
+    on_rollback: &mut impl FnMut(),
+) {
+    if overwritten.is_empty() && created.is_empty() {
+        return;
+    }
+    on_rollback();
+    for path in created.iter().rev() {
+        let _ = std::fs::remove_file(path);
+    }
+    for (bak, dst) in overwritten.iter().rev() {
+        if dst.is_file() || !dst.exists() {
+            let _ = std::fs::copy(bak, dst);
+        }
+    }
+}
+
 #[cfg(not(feature = "no-self-update"))]
-pub fn apply_update_and_restart(installer_path: &Path) -> Result<(), String> {
+fn append_update_log(log_path: &Path, line: &str) {
+    use std::io::Write;
+    if let Some(parent) = log_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)
+    {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+/// Executes the platform-native installation steps while reporting live progress to the updater UI.
+#[cfg(not(feature = "no-self-update"))]
+pub fn run_install_step<F>(args: &UpdaterArgs, mut report: F) -> Result<InstallOutcome, String>
+where
+    F: FnMut(InstallProgress),
+{
+    report(InstallProgress {
+        stage: InstallStage::WaitingParent,
+        fraction: Some(0.12),
+        done: 0,
+        total: 0,
+    });
+    if let Some(pid) = args.wait_pid {
+        crate::vaults::wait_for_parent_exit(pid, Duration::from_secs(15));
+    }
+
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-        let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let pid = std::process::id();
-        let cache_dir = update_cache_dir();
-        let _ = std::fs::create_dir_all(&cache_dir);
-        let log_path = cache_dir.join("update.log");
-        let is_zip = installer_path
+        let is_zip = args
+            .installer
             .extension()
             .and_then(|s| s.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
 
-        let mut cmd = std::process::Command::new("powershell.exe");
         if is_zip {
-            let install_dir = current_exe
+            let target_dir = args
+                .target_exe
                 .parent()
-                .ok_or_else(|| "无法确定当前程序所在目录".to_string())?;
-            cmd.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                windows_zip_update_script(),
-            ])
-            .env("JIYUE_PID", pid.to_string())
-            .env("JIYUE_ZIP", installer_path.as_os_str())
-            .env("JIYUE_DIR", install_dir.as_os_str())
-            .env("JIYUE_EXE", current_exe.as_os_str())
-            .env("JIYUE_LOG", log_path.as_os_str());
-        } else {
-            cmd.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                windows_msi_update_script(),
-            ])
-            .env("JIYUE_PID", pid.to_string())
-            .env("JIYUE_MSI", installer_path.as_os_str())
-            .env("JIYUE_EXE", current_exe.as_os_str())
-            .env("JIYUE_LOG", log_path.as_os_str());
+                .ok_or_else(|| "cannot determine target directory".to_string())?;
+            let tmp_dir = std::env::temp_dir().join(format!("jiyue-update-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+
+            report(InstallProgress {
+                stage: InstallStage::Extracting,
+                fraction: Some(0.15),
+                done: 0,
+                total: 0,
+            });
+            let extract_res =
+                extract_zip_with_progress(&args.installer, &tmp_dir, |done, total| {
+                    let ratio = if total > 0 {
+                        done as f32 / total as f32
+                    } else {
+                        1.0
+                    };
+                    report(InstallProgress {
+                        stage: InstallStage::Extracting,
+                        fraction: Some(0.15 + 0.30 * ratio),
+                        done,
+                        total,
+                    });
+                });
+            if let Err(err) = extract_res {
+                let _ = std::fs::remove_dir_all(&tmp_dir);
+                append_update_log(&args.log_path, &err);
+                return Err(err);
+            }
+
+            let report_cell = std::cell::RefCell::new(report);
+            let copy_res = copy_dir_with_rollback_and_progress(
+                &tmp_dir,
+                target_dir,
+                |done, total| {
+                    let ratio = if total > 0 {
+                        done as f32 / total as f32
+                    } else {
+                        1.0
+                    };
+                    (report_cell.borrow_mut())(InstallProgress {
+                        stage: InstallStage::CopyingFiles,
+                        fraction: Some(0.45 + 0.48 * ratio),
+                        done,
+                        total,
+                    });
+                },
+                || {
+                    (report_cell.borrow_mut())(InstallProgress {
+                        stage: InstallStage::RollingBack,
+                        fraction: None,
+                        done: 0,
+                        total: 0,
+                    });
+                },
+            );
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            if let Err(err) = copy_res {
+                append_update_log(&args.log_path, &err);
+                return Err(err);
+            }
+            return Ok(InstallOutcome::RelaunchTarget(args.target_exe.clone()));
         }
 
-        cmd.stdin(std::process::Stdio::null())
+        report(InstallProgress {
+            stage: InstallStage::InstallingMsi,
+            fraction: None,
+            done: 0,
+            total: 0,
+        });
+        let status = std::process::Command::new("msiexec.exe")
+            .arg("/i")
+            .arg(&args.installer)
+            .arg("/qn")
+            .arg("/norestart")
+            .arg("/l*v")
+            .arg(&args.log_path)
+            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("启动静默升级进程失败: {e}"))?;
-        crate::single_instance::remove_lock_for_pid(
-            &crate::single_instance::default_lock_path(),
-            pid,
-            None,
-        );
-        std::process::exit(0);
+            .status()
+            .map_err(|e| {
+                let msg = format!("msiexec spawn failed: {e}");
+                append_update_log(&args.log_path, &msg);
+                msg
+            })?;
+        let code = status.code().unwrap_or(-1);
+        if code != 0 && code != 3010 {
+            let msg = format!("msiexec exit code: {code}");
+            append_update_log(&args.log_path, &msg);
+            return Err(msg);
+        }
+        let mut target = args.target_exe.clone();
+        if !target.exists()
+            && let Some(dir) = read_msi_install_folder()
+        {
+            let candidate = Path::new(&dir).join("jiyue.exe");
+            if candidate.exists() {
+                target = candidate;
+            }
+        }
+        Ok(InstallOutcome::RelaunchTarget(target))
     }
 
     #[cfg(target_os = "macos")]
     {
+        report(InstallProgress {
+            stage: InstallStage::OpeningDmg,
+            fraction: Some(0.7),
+            done: 0,
+            total: 0,
+        });
         std::process::Command::new("open")
-            .arg(installer_path)
+            .arg(&args.installer)
             .spawn()
-            .map_err(|e| format!("打开安装镜像失败: {e}"))?;
-        crate::single_instance::remove_lock_for_pid(
-            &crate::single_instance::default_lock_path(),
-            std::process::id(),
-            None,
-        );
-        std::process::exit(0);
+            .map_err(|e| {
+                let msg = format!("打开安装镜像失败: {e}");
+                append_update_log(&args.log_path, &msg);
+                msg
+            })?;
+        Ok(InstallOutcome::ManualMacDmg)
     }
 
     #[cfg(target_os = "linux")]
     {
-        // For AppImage or debian packages
-        if installer_path.extension().and_then(|s| s.to_str()) == Some("AppImage") {
+        report(InstallProgress {
+            stage: InstallStage::PreparingLinux,
+            fraction: Some(0.6),
+            done: 0,
+            total: 0,
+        });
+        if args.installer.extension().and_then(|s| s.to_str()) == Some("AppImage") {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let mut perms = std::fs::metadata(installer_path)
+                let mut perms = std::fs::metadata(&args.installer)
                     .map_err(|e| e.to_string())?
                     .permissions();
                 perms.set_mode(0o755);
-                let _ = std::fs::set_permissions(installer_path, perms);
+                let _ = std::fs::set_permissions(&args.installer, perms);
             }
-            std::process::Command::new(installer_path)
-                .spawn()
-                .map_err(|e| format!("启动新版本失败: {e}"))?;
-            crate::single_instance::remove_lock_for_pid(
-                &crate::single_instance::default_lock_path(),
-                std::process::id(),
-                None,
-            );
-            std::process::exit(0);
-        } else {
-            return Err(format!(
-                "安装包已下载至 {}，请在终端中使用包管理器安装",
-                installer_path.display()
-            ));
+            if args.target_exe.exists() && std::fs::copy(&args.installer, &args.target_exe).is_ok()
+            {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if let Ok(meta) = std::fs::metadata(&args.target_exe) {
+                        let mut perms = meta.permissions();
+                        perms.set_mode(0o755);
+                        let _ = std::fs::set_permissions(&args.target_exe, perms);
+                    }
+                }
+                return Ok(InstallOutcome::RelaunchTarget(args.target_exe.clone()));
+            }
+            return Ok(InstallOutcome::RelaunchTarget(args.installer.clone()));
         }
+        Err(format!(
+            "安装包已下载至 {}，请在终端中使用包管理器安装",
+            args.installer.display()
+        ))
     }
+}
 
-    #[allow(unreachable_code)]
+/// Launches the updated executable and passes `--updated-from` so the new window shows a toast.
+#[cfg(not(feature = "no-self-update"))]
+pub fn relaunch_target(target_exe: &Path, from_version: &str) -> Result<(), String> {
+    let mut cmd = std::process::Command::new(target_exe);
+    if let Some(dir) = target_exe.parent() {
+        cmd.current_dir(dir);
+    }
+    if !from_version.trim().is_empty() {
+        cmd.arg("--updated-from").arg(from_version.trim());
+    }
+    cmd.spawn().map_err(|e| format!("启动新版本失败: {e}"))?;
     Ok(())
+}
+
+/// Copies the current binary to a temporary updater helper, waits until its native progress window
+/// is ready, then releases the single-instance lock and exits gracefully.
+#[cfg(not(feature = "no-self-update"))]
+pub fn apply_update_and_restart(installer_path: &Path, to_version: &str) -> Result<(), String> {
+    let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let target_exe = resolve_self_update_target(
+        current_exe.clone(),
+        cfg!(target_os = "linux")
+            .then(|| std::env::var_os("APPIMAGE"))
+            .flatten(),
+    );
+    if cfg!(windows) {
+        let _ = target_exe
+            .parent()
+            .ok_or_else(|| "无法确定当前程序所在目录".to_string())?;
+    }
+    let pid = std::process::id();
+    let cache_dir = update_cache_dir();
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let helper_exe = updater_helper_path_in(&cache_dir);
+    let _ = std::fs::remove_file(&helper_exe);
+    std::fs::copy(&current_exe, &helper_exe)
+        .map_err(|e| format!("copy updater helper failed: {e}"))?;
+
+    let ready_file = cache_dir.join(format!("updater-ready-{pid}.flag"));
+    let _ = std::fs::remove_file(&ready_file);
+    let log_path = cache_dir.join("update.log");
+
+    let mut cmd = std::process::Command::new(&helper_exe);
+    cmd.arg("--apply-update")
+        .arg("--wait-pid")
+        .arg(pid.to_string())
+        .arg("--installer")
+        .arg(installer_path)
+        .arg("--target-exe")
+        .arg(&target_exe)
+        .arg("--from-version")
+        .arg(env!("CARGO_PKG_VERSION"))
+        .arg("--to-version")
+        .arg(to_version)
+        .arg("--ready-file")
+        .arg(&ready_file)
+        .arg("--log-path")
+        .arg(&log_path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+
+    cmd.spawn()
+        .map_err(|e| format!("启动静默升级进程失败: {e}"))?;
+
+    let deadline = std::time::Instant::now() + Duration::from_millis(1500);
+    while std::time::Instant::now() < deadline {
+        if ready_file.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    crate::single_instance::remove_lock_for_pid(
+        &crate::single_instance::default_lock_path(),
+        pid,
+        None,
+    );
+    std::process::exit(0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1094,23 +1738,180 @@ ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad *Jiyue-0.1.2-aa
     }
 
     #[test]
-    fn windows_update_scripts_stage_and_relaunch_safely() {
-        let zip_script = windows_zip_update_script();
-        assert!(
-            zip_script
-                .contains("Expand-Archive -LiteralPath $env:JIYUE_ZIP -DestinationPath $tmpDir")
-        );
-        assert!(
-            zip_script
-                .contains("Copy-Item -Path (Join-Path $tmpDir '*') -Destination $env:JIYUE_DIR")
-        );
-        assert!(zip_script.contains("Remove-Item -LiteralPath $tmpDir"));
-        assert!(zip_script.contains("-WorkingDirectory $env:JIYUE_DIR"));
+    fn parse_updater_args_handles_real_demo_and_invalid() {
+        let demo = parse_updater_args(&[
+            "--apply-update-demo".into(),
+            "--to-version".into(),
+            "0.9.0".into(),
+        ])
+        .expect("demo args");
+        assert!(demo.demo);
+        assert_eq!(demo.to_version, "0.9.0");
 
-        let msi_script = windows_msi_update_script();
-        assert!(msi_script.contains("-PassThru"));
-        assert!(msi_script.contains("InstallFolder"));
-        assert!(msi_script.contains("-WorkingDirectory (Split-Path -Parent $targetExe)"));
+        let real = parse_updater_args(&[
+            "--apply-update".into(),
+            "--wait-pid".into(),
+            "4242".into(),
+            "--installer".into(),
+            "/tmp/jiyue.zip".into(),
+            "--target-exe".into(),
+            "/opt/jiyue".into(),
+            "--from-version".into(),
+            "0.6.4".into(),
+            "--to-version".into(),
+            "0.6.5".into(),
+            "--ready-file".into(),
+            "/tmp/ready.flag".into(),
+            "--log-path".into(),
+            "/tmp/update.log".into(),
+        ])
+        .expect("real args");
+        assert!(!real.demo);
+        assert_eq!(real.wait_pid, Some(4242));
+        assert_eq!(real.from_version, "0.6.4");
+        assert_eq!(real.to_version, "0.6.5");
+        assert_eq!(real.ready_file, Some(PathBuf::from("/tmp/ready.flag")));
+
+        assert!(parse_updater_args(&["--apply-update".into()]).is_none());
+        assert!(parse_updater_args(&["--vault".into(), "/tmp".into()]).is_none());
+    }
+
+    #[test]
+    fn parse_updated_from_extracts_version() {
+        assert_eq!(
+            parse_updated_from(&["--updated-from".into(), "0.6.4".into()]),
+            Some("0.6.4".into())
+        );
+        assert_eq!(parse_updated_from(&["--updated-from".into()]), None);
+        assert_eq!(parse_updated_from(&["--vault".into(), "x".into()]), None);
+    }
+
+    #[test]
+    fn copy_dir_recursive_with_progress_copies_nested_files_and_reports_monotonic_progress() {
+        let base = std::env::temp_dir().join(format!("jiyue-copy-test-{}", std::process::id()));
+        let src = base.join("src");
+        let dst = base.join("dst");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(src.join("nested")).expect("mkdir");
+        std::fs::write(src.join("a.txt"), "alpha").expect("write a");
+        std::fs::write(src.join("nested").join("b.txt"), "beta").expect("write b");
+
+        let mut events = Vec::new();
+        let copied = copy_dir_recursive_with_progress(&src, &dst, |d, t| events.push((d, t)))
+            .expect("copy dir");
+        assert_eq!(copied, 2);
+        assert_eq!(events, vec![(1, 2), (2, 2)]);
+        assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "alpha");
+        assert_eq!(
+            std::fs::read_to_string(dst.join("nested").join("b.txt")).unwrap(),
+            "beta"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn resolve_self_update_target_prefers_appimage_env() {
+        let fallback = PathBuf::from("/tmp/.mount_abc/usr/bin/jiyue");
+        assert_eq!(
+            resolve_self_update_target(
+                fallback.clone(),
+                Some(OsString::from("/opt/Jiyue.AppImage"))
+            ),
+            PathBuf::from("/opt/Jiyue.AppImage")
+        );
+        assert_eq!(
+            resolve_self_update_target(fallback.clone(), Some(OsString::new())),
+            fallback
+        );
+        assert_eq!(resolve_self_update_target(fallback.clone(), None), fallback);
+    }
+
+    #[test]
+    fn extract_zip_with_progress_extracts_nested_and_reports_progress() {
+        use std::io::Write;
+        let base = std::env::temp_dir().join(format!("jiyue-zip-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("mkdir");
+        let zip_path = base.join("pkg.zip");
+        let out_dir = base.join("out");
+
+        {
+            let file = std::fs::File::create(&zip_path).expect("create zip");
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("a.txt", opts).expect("entry a");
+            zw.write_all(b"alpha").expect("write a");
+            zw.start_file("sub/b.txt", opts).expect("entry b");
+            zw.write_all(b"beta").expect("write b");
+            zw.finish().expect("finish zip");
+        }
+
+        let mut events = Vec::new();
+        let count = extract_zip_with_progress(&zip_path, &out_dir, |d, t| events.push((d, t)))
+            .expect("extract");
+        assert_eq!(count, 2);
+        assert_eq!(events, vec![(1, 2), (2, 2)]);
+        assert_eq!(
+            std::fs::read_to_string(out_dir.join("a.txt")).unwrap(),
+            "alpha"
+        );
+        assert_eq!(
+            std::fs::read_to_string(out_dir.join("sub").join("b.txt")).unwrap(),
+            "beta"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn copy_dir_recursive_with_progress_rolls_back_on_midway_failure() {
+        let base = std::env::temp_dir().join(format!("jiyue-rollback-test-{}", std::process::id()));
+        let src = base.join("src");
+        let dst = base.join("dst");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&src).expect("mkdir src");
+        std::fs::create_dir_all(dst.join("b.txt")).expect("mkdir blocking dir");
+        std::fs::write(src.join("a.txt"), "new-a").expect("write new a");
+        std::fs::write(src.join("b.txt"), "new-b").expect("write new b");
+        std::fs::write(dst.join("a.txt"), "old-a").expect("write old a");
+
+        let mut rolled_back = false;
+        let res = copy_dir_with_rollback_and_progress(&src, &dst, |_, _| {}, || rolled_back = true);
+        assert!(res.is_err(), "copying over a directory must fail");
+        assert!(rolled_back, "rollback callback must fire");
+        assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "old-a");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn cleanup_updater_artifacts_removes_stale_files() {
+        let dir = std::env::temp_dir().join(format!("jiyue-cleanup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let helper = updater_helper_path_in(&dir);
+        let flag = dir.join("updater-ready-999.flag");
+        let pkg = dir.join("Jiyue-0.6.4-x64.msi");
+        let part = dir.join("Jiyue-0.6.5-x64.msi.part");
+        let keep = dir.join("update.log");
+        std::fs::write(&helper, "bin").expect("write helper");
+        std::fs::write(&flag, "ok").expect("write flag");
+        std::fs::write(&pkg, "msi").expect("write msi");
+        std::fs::write(&part, "part").expect("write part");
+        std::fs::write(&keep, "log").expect("write log");
+
+        // Fresh packages remain when remove_installers = false.
+        cleanup_updater_artifacts_in(&dir, false, Duration::from_secs(3600));
+        assert!(!helper.exists());
+        assert!(!flag.exists());
+        assert!(pkg.exists());
+        assert!(part.exists());
+        assert!(keep.exists());
+
+        // Post-upgrade cleanup removes installer caches while preserving update.log.
+        cleanup_updater_artifacts_in(&dir, true, Duration::from_secs(3600));
+        assert!(!pkg.exists());
+        assert!(!part.exists());
+        assert!(keep.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -23,7 +23,7 @@ use gpui::{
 
 use super::text_edit::{self, EditKind, TextState};
 use crate::theme::{ActiveTheme, RADIUS_M};
-use crate::ui::UI_FONT;
+use crate::ui::fonts;
 use crate::ui::text_input::{
     range_utf8_to_utf16, range_utf16_to_utf8, utf8_to_utf16, utf16_to_utf8,
 };
@@ -811,7 +811,7 @@ impl Element for TextElement {
         };
         let base_run = TextRun {
             len: display.len(),
-            font: font(UI_FONT),
+            font: font(fonts::ui_name()),
             color: Hsla::from(color),
             background_color: None,
             underline: None,

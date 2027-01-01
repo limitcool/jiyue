@@ -388,6 +388,9 @@ fn tick(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
 /// Escape closes whatever AI overlay is open.
 pub fn handle_key(app: &mut RustdianApp, ev: &KeyDownEvent, cx: &mut Context<RustdianApp>) -> bool {
     let key = ev.keystroke.key.as_str();
+    if app.ext.ai.menu.is_some() && selection::handle_menu_key(app, key, cx) {
+        return true;
+    }
     if key == "escape" {
         if app.ext.ai.modal != Modal::None {
             app.ext.ai.modal = Modal::None;
@@ -490,9 +493,11 @@ pub fn palette_commands() -> Vec<PaletteCommand> {
 
 /// Status bar: the `AI` button that opens the panel, and the index progress while it runs.
 pub fn statusbar_items(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElement> {
+    if !app.ext.ai.config.enabled {
+        return Vec::new();
+    }
     let t = app.theme;
     let on = app.ext.ai.panel_open;
-    let enabled = app.ext.ai.config.enabled;
     let color = if on { t.ac } else { t.tx3 };
     let mut out: Vec<AnyElement> = vec![
         div()
@@ -506,11 +511,7 @@ pub fn statusbar_items(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<
             .hover(|s| s.bg(t.hover))
             .text_color(color)
             .child(icon("bulb", 13.0, color))
-            .child(if enabled {
-                gpui::SharedString::from(crate::t!("status-ai-on"))
-            } else {
-                gpui::SharedString::from(crate::t!("status-ai-off"))
-            })
+            .child(gpui::SharedString::from(crate::t!("status-ai-on")))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
@@ -568,7 +569,10 @@ fn render_selection_capsule(
     app: &RustdianApp,
     cx: &mut Context<RustdianApp>,
 ) -> Option<AnyElement> {
-    if !app.ext.ai.config.enabled || app.settings.open {
+    if !app.ext.ai.config.enabled
+        || app.settings.open
+        || app.viewport_mode != crate::ViewportMode::Editor
+    {
         return None;
     }
     if app.ext.ai.menu.is_some() || app.ext.ai.card.is_some() || app.ext.ai.modal != Modal::None {
@@ -599,7 +603,7 @@ fn render_selection_capsule(
             .shadow(t.shadow_popover())
             .cursor_pointer()
             .hover(|s| s.bg(t.hover).border_color(t.ac))
-            .child(icon("bulb", 14.0, t.ac))
+            .child(icon("sparkles", 14.0, t.ac))
             .child(
                 div()
                     .font_weight(gpui::FontWeight::MEDIUM)
@@ -610,8 +614,14 @@ fn render_selection_capsule(
             .child(crate::ui::widgets::kbd(&t, "Ctrl+J"))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
-                    selection::open_menu(this, cx);
+                cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
+                    let sz = window.viewport_size();
+                    selection::open_menu_at(
+                        this,
+                        Some((f32::from(ev.position.x), f32::from(ev.position.y))),
+                        Some((f32::from(sz.width), f32::from(sz.height))),
+                        cx,
+                    );
                 }),
             )
             .into_any_element(),

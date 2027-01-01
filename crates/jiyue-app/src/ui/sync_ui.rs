@@ -548,7 +548,7 @@ pub fn statusbar_items(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<
     let t = app.theme;
     let s = &app.ext.sync;
     let (text, dot, color) = match status(s) {
-        Status::Off => (crate::t!("status-sync-off"), t.tx3, t.tx3),
+        Status::Off => return Vec::new(),
         Status::Running(p) => (schedule::progress_text(p.done, p.total), t.ac, t.tx2),
         Status::Failed => (crate::t!("status-sync-failed"), t.danger, t.danger),
         Status::Conflicts(n) => (crate::t!("status-sync-conflicts", count = n), t.ac, t.ac),

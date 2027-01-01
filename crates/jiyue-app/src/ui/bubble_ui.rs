@@ -62,7 +62,8 @@ const FORMAT_BTNS: [FormatBtn; 6] = [
 
 /// Renders the floating selection toolbar overlay when an editable selection is active.
 pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElement> {
-    if super::ext::overlay_open(app)
+    if app.viewport_mode != crate::ViewportMode::Editor
+        || super::ext::overlay_open(app)
         || app.ext.slash.any_open()
         || app.ext.ai.menu.is_some()
         || app.ext.ai.card.is_some()
@@ -160,7 +161,7 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
                 BtnVisual::Italic => btn.italic().child("I"),
                 BtnVisual::Strike => btn.line_through().child("S"),
                 BtnVisual::Highlight => btn
-                    .font_family(crate::ui::MONO_FONT)
+                    .font_family(crate::ui::fonts::code_name())
                     .text_size(px(11.0))
                     .child(SharedString::from("==")),
                 BtnVisual::Icon(name) => btn.child(icon(name, 14.0, fg)),

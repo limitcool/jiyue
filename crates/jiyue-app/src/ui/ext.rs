@@ -63,6 +63,7 @@ pub struct ExtState {
     pub bookmarks: bookmarks::State,
     pub vaults: vaults_ui::State,
     pub memos: super::memos_ui::State,
+    pub miniflux: super::miniflux_ui::State,
     pub security: security_ui::State,
     pub toasts: Toasts,
 }
@@ -83,6 +84,7 @@ pub enum ExtCommand {
     Bookmarks(bookmarks::Command),
     Vaults(vaults_ui::Command),
     Security(security_ui::Command),
+    Miniflux(super::miniflux_ui::Command),
     /// 插入脚注 on the active note, from the palette. The key chord is a GPUI binding on the editor.
     InsertFootnote,
     /// Fold/unfold heading or list sections in the active editor.
@@ -142,6 +144,8 @@ pub struct Toast {
 pub enum ToastAction {
     /// 在资源管理器中显示: selects the file in Explorer.
     Reveal(std::path::PathBuf),
+    /// Opens Settings directly at the given category index.
+    OpenSettingsCategory(usize),
 }
 
 /// The toast queue. Expired toasts are removed by `purge`, which `render` calls every frame.
@@ -293,7 +297,8 @@ fn toast_layer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         let id = toast.id;
         let action_button = toast.action.clone().map(|action| {
             let label = match &action {
-                ToastAction::Reveal(_) => "在资源管理器中显示",
+                ToastAction::Reveal(_) => "在资源管理器中显示".to_string(),
+                ToastAction::OpenSettingsCategory(_) => crate::t!("update-toast-action"),
             };
             div()
                 .flex_none()
@@ -308,12 +313,21 @@ fn toast_layer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .hover(|s| s.bg(t.hover).border_color(t.ac))
                 .child(SharedString::from(label))
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                    cx.stop_propagation();
-                    match &action {
-                        ToastAction::Reveal(path) => reveal_in_explorer(path),
-                    }
-                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.ext.toasts.dismiss(id);
+                        match &action {
+                            ToastAction::Reveal(path) => reveal_in_explorer(path),
+                            ToastAction::OpenSettingsCategory(cat) => {
+                                this.settings.category = *cat;
+                                this.settings.open = true;
+                            }
+                        }
+                        cx.notify();
+                    }),
+                )
                 .into_any_element()
         });
         stack = stack.child(
@@ -394,6 +408,7 @@ pub fn init(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     slash_ui::init(app, cx);
     bookmarks::init(app, cx);
     super::memos_ui::init(app, cx);
+    super::miniflux_ui::init(app, cx);
     security_ui::init(app, cx);
 }
 
@@ -413,6 +428,7 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
     out.extend(slash_ui::overlays(app, cx));
     out.extend(bookmarks::overlays(app, cx));
     out.extend(vaults_ui::overlays(app, cx));
+    out.extend(super::miniflux_ui::overlays(app, cx));
     if app.open_widgets_demo {
         out.push(super::widgets::demo::render_demo(app.theme, cx));
     }
@@ -425,7 +441,12 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
 }
 
 /// Keyboard hook, called before the app's own shortcuts. The first module that returns true wins.
-pub fn handle_key(app: &mut RustdianApp, ev: &KeyDownEvent, cx: &mut Context<RustdianApp>) -> bool {
+pub fn handle_key(
+    app: &mut RustdianApp,
+    ev: &KeyDownEvent,
+    window: &gpui::Window,
+    cx: &mut Context<RustdianApp>,
+) -> bool {
     security_ui::handle_key(app, ev, cx)
         || vaults_ui::handle_key(app, ev, cx)
         || template_ui::handle_key(app, ev, cx)
@@ -438,6 +459,7 @@ pub fn handle_key(app: &mut RustdianApp, ev: &KeyDownEvent, cx: &mut Context<Rus
         || attach_ui::handle_key(app, ev, cx)
         || sync_ui::handle_key(app, ev, cx)
         || ai_ui::handle_key(app, ev, cx)
+        || super::miniflux_ui::handle_key(app, ev, window, cx)
 }
 
 /// Broadcasts an event to every module.
@@ -453,6 +475,7 @@ pub fn on_event(app: &mut RustdianApp, ev: &ExtEvent, cx: &mut Context<RustdianA
     ai_ui::on_event(app, ev, cx);
     slash_ui::on_event(app, ev, cx);
     super::memos_ui::on_event(app, ev, cx);
+    super::miniflux_ui::on_event(app, ev, cx);
 }
 
 /// Runs a command on the module that owns it.
@@ -470,6 +493,7 @@ pub fn run(app: &mut RustdianApp, cmd: ExtCommand, cx: &mut Context<RustdianApp>
         ExtCommand::Bookmarks(c) => bookmarks::run(app, c, cx),
         ExtCommand::Vaults(c) => vaults_ui::run(app, c, cx),
         ExtCommand::Security(c) => security_ui::run(app, c, cx),
+        ExtCommand::Miniflux(c) => super::miniflux_ui::run(app, c, cx),
         ExtCommand::InsertFootnote => insert_footnote(app, cx),
         ExtCommand::ToggleFold => fold_command(app, FoldAction::Toggle, cx),
         ExtCommand::FoldAll => fold_command(app, FoldAction::All, cx),
@@ -558,6 +582,7 @@ pub fn palette_commands() -> Vec<PaletteCommand> {
     out.extend(bookmarks::palette_commands());
     out.extend(vaults_ui::palette_commands());
     out.extend(security_ui::palette_commands());
+    out.extend(super::miniflux_ui::palette_commands());
     out
 }
 
@@ -586,6 +611,7 @@ pub fn overlay_open(app: &RustdianApp) -> bool {
         || bookmarks::overlay_open(app)
         || vaults_ui::overlay_open(app)
         || security_ui::overlay_open(app)
+        || super::miniflux_ui::overlay_open(app)
         || app.open_widgets_demo
 }
 

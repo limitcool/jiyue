@@ -471,6 +471,12 @@ class _EncryptBlockDialogState extends State<_EncryptBlockDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            JiyueBanner(
+              colors: colors,
+              tone: JiyueBadgeTone.warn,
+              message: l10n.encCreateIrrecoverableWarn,
+            ),
+            const SizedBox(height: 10),
             if (_needsContentField) ...[
               JiyueTextField(
                 colors: colors,

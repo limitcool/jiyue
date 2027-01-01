@@ -1672,6 +1672,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get encCreateTextEmpty => '请输入要加密的内容';
 
   @override
+  String get encCreateIrrecoverableWarn =>
+      '请务必牢记此口令：本地不会保存你的口令，一旦忘记，加密内容将永久无法找回。';
+
+  @override
   String get encCreateBtn => '加密并插入';
 
   @override

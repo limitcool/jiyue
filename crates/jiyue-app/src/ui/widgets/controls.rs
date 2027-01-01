@@ -82,6 +82,44 @@ pub fn button_sized(
     icon_name: Option<&str>,
     on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
+    button_inner(t, None, label, kind, size, false, icon_name, Some(on_click))
+}
+
+/// Push button with built-in spinning loading state that disables duplicate clicks while `loading` is true.
+#[allow(clippy::too_many_arguments)]
+pub fn button_loading(
+    t: &ActiveTheme,
+    id: impl Into<ElementId>,
+    label: &str,
+    kind: ButtonKind,
+    size: ButtonSize,
+    loading: bool,
+    icon_name: Option<&str>,
+    on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    button_inner(
+        t,
+        Some(id.into()),
+        label,
+        kind,
+        size,
+        loading,
+        icon_name,
+        (!loading).then_some(on_click),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn button_inner(
+    t: &ActiveTheme,
+    spin_id: Option<ElementId>,
+    label: &str,
+    kind: ButtonKind,
+    size: ButtonSize,
+    loading: bool,
+    icon_name: Option<&str>,
+    on_click: Option<impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>,
+) -> Div {
     let (fg, border, hover) = match kind {
         ButtonKind::Primary => (t.ac_on, t.ac, t.ac_hover),
         ButtonKind::Secondary => (t.tx, t.border_default, t.hover),
@@ -111,27 +149,39 @@ pub fn button_sized(
         .text_size(px(font_sz))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
-        .cursor_pointer()
         .whitespace_nowrap();
 
-    if let Some(name) = icon_name {
-        el = el.child(icon(name, icon_sz, fg));
+    if loading {
+        let sid = spin_id.unwrap_or_else(|| ElementId::Name("btn-loading-spin".into()));
+        el = el.opacity(0.82).child(spinner_colored(sid, icon_sz, fg));
+    } else {
+        el = el.cursor_pointer();
+        if let Some(name) = icon_name {
+            el = el.child(icon(name, icon_sz, fg));
+        }
     }
     el = el.child(SharedString::from(label.to_string()));
     let border_hover = t.border_hover;
     let ac_hover = t.ac_hover;
     let tx = t.tx;
     el = match kind {
-        ButtonKind::Primary => el.bg(t.ac).hover(move |s| s.bg(ac_hover)),
-        ButtonKind::Secondary => el
-            .bg(t.elevated)
-            .hover(move |s| s.bg(hover).border_color(border_hover)),
+        ButtonKind::Primary => el
+            .bg(t.ac)
+            .when(!loading, |d| d.hover(move |s| s.bg(ac_hover))),
+        ButtonKind::Secondary => el.bg(t.elevated).when(!loading, |d| {
+            d.hover(move |s| s.bg(hover).border_color(border_hover))
+        }),
         ButtonKind::Ghost => el
             .bg(gpui::transparent_black())
-            .hover(move |s| s.bg(hover).text_color(tx)),
-        ButtonKind::Danger => el.bg(t.danger).hover(|s| s.opacity(0.90)),
+            .when(!loading, |d| d.hover(move |s| s.bg(hover).text_color(tx))),
+        ButtonKind::Danger => el
+            .bg(t.danger)
+            .when(!loading, |d| d.hover(|s| s.opacity(0.90))),
     };
-    el.on_mouse_down(MouseButton::Left, on_click)
+    if let Some(handler) = on_click {
+        el = el.on_mouse_down(MouseButton::Left, handler);
+    }
+    el
 }
 
 /// Push button, 30px high. `icon` is an embedded icon name drawn before the label.
@@ -898,6 +948,72 @@ pub fn callout_banner(t: &ActiveTheme, icon_name: &str, text: &str, kind: BadgeK
         )
 }
 
+/// Semantic callout banner with an action slot (`stacked == true`: actions below text;
+/// `stacked == false`: action button trailing on the right).
+pub fn callout_banner_action(
+    t: &ActiveTheme,
+    icon_name: &str,
+    text: &str,
+    kind: BadgeKind,
+    actions: impl IntoElement,
+    stacked: bool,
+) -> Div {
+    let soft_border = |c: gpui::Rgba| gpui::Rgba { a: 0.36, ..c };
+    let (bg, border) = match kind {
+        BadgeKind::Ok => (t.ok_soft, soft_border(t.ok)),
+        BadgeKind::Warn => (t.warn_soft, soft_border(t.warn)),
+        BadgeKind::Danger => (t.danger_soft, soft_border(t.danger)),
+        BadgeKind::Accent => (t.ac_soft, t.ac_line),
+        BadgeKind::Neutral => (t.panel, t.border_default),
+    };
+    let icon_box = icon_badge_box(t, icon_name, kind, 28.0);
+    let msg = div()
+        .flex_1()
+        .min_w_0()
+        .text_size(px(12.5))
+        .line_height(px(18.0))
+        .text_color(t.tx)
+        .child(SharedString::from(text.to_string()));
+    if stacked {
+        div()
+            .flex()
+            .items_start()
+            .gap(px(10.0))
+            .p(px(12.0))
+            .rounded(px(RADIUS_M))
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .font_family(crate::ui::fonts::ui_name())
+            .child(icon_box)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(msg)
+                    .child(actions),
+            )
+    } else {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .px(px(10.0))
+            .py(px(8.0))
+            .rounded(px(RADIUS_M))
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .font_family(crate::ui::fonts::ui_name())
+            .child(icon_box)
+            .child(msg)
+            .child(div().flex_none().child(actions))
+    }
+}
+
 /// Square rounded icon box with soft semantic tint (e.g. inside banners, tiles, and cards).
 pub fn icon_badge_box(t: &ActiveTheme, icon_name: &str, kind: BadgeKind, size: f32) -> Div {
     let (fg, bg) = match kind {
@@ -1373,19 +1489,151 @@ pub fn clamp_fraction(f: f32) -> f32 {
     if f.is_nan() { 0.0 } else { f.clamp(0.0, 1.0) }
 }
 
-/// Rotating spinner, `size` px. Uses the `dots` icon turned by a 900 ms repeating animation.
+/// Square icon-only button that swaps to a spinning loader and disables clicks while `loading` is true.
+pub fn icon_button_loading(
+    t: &ActiveTheme,
+    id: impl Into<ElementId>,
+    icon_name: &str,
+    size: IconBtnSize,
+    loading: bool,
+    on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    if !loading {
+        return icon_button_sized(t, icon_name, size, on_click);
+    }
+    let (box_sz, icon_sz, radius) = match size {
+        IconBtnSize::Medium => (28.0, 15.0, RADIUS_M),
+        IconBtnSize::Small => (24.0, 14.0, RADIUS_S),
+        IconBtnSize::Xs => (20.0, 12.0, RADIUS_S),
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(box_sz))
+        .rounded(px(radius))
+        .bg(t.ac_soft)
+        .child(spinner_colored(id, icon_sz, t.ac))
+}
+
+/// Rotating spinner, `size` px. Uses `loader-2.svg` turned by an 850 ms repeating animation.
 pub fn spinner(t: &ActiveTheme, size: f32) -> AnyElement {
+    spinner_colored("widgets-spinner", size, t.ac)
+}
+
+/// Rotating arc spinner with an explicit animation `id` and tint `color`.
+pub fn spinner_colored(id: impl Into<ElementId>, size: f32, color: gpui::Rgba) -> AnyElement {
     svg()
-        .path("icons/dots.svg")
+        .path("icons/loader-2.svg")
         .size(px(size))
         .flex_none()
-        .text_color(t.ac)
+        .text_color(color)
         .with_animation(
-            "widgets-spinner",
-            Animation::new(Duration::from_millis(900)).repeat(),
+            id,
+            Animation::new(Duration::from_millis(850)).repeat(),
             |el, delta| el.with_transformation(Transformation::rotate(percentage(delta))),
         )
         .into_any_element()
+}
+
+/// Thin animated indeterminate progress bar for asynchronous operations with unknown total size.
+pub fn indeterminate_progress_bar(t: &ActiveTheme, id: impl Into<ElementId>) -> AnyElement {
+    let ac = t.ac;
+    div()
+        .relative()
+        .flex_none()
+        .w_full()
+        .h(px(3.0))
+        .rounded(px(RADIUS_PILL))
+        .bg(t.ac_soft)
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .h_full()
+                .w(relative(0.36))
+                .rounded(px(RADIUS_PILL))
+                .bg(ac)
+                .with_animation(
+                    id,
+                    Animation::new(Duration::from_millis(1250)).repeat(),
+                    |el, delta| {
+                        let offset = -0.36 + 1.36 * delta;
+                        el.left(relative(offset))
+                    },
+                ),
+        )
+        .into_any_element()
+}
+
+/// Standard async loading banner: spinning arc, title, optional subtitle, and bottom animated bar.
+pub fn loading_banner(
+    t: &ActiveTheme,
+    id: impl Into<ElementId>,
+    title: &str,
+    subtitle: Option<&str>,
+) -> Div {
+    let base_id = id.into();
+    let spin_id = ElementId::Name(SharedString::from(format!("{base_id:?}-spin")));
+    let bar_id = ElementId::Name(SharedString::from(format!("{base_id:?}-bar")));
+    let mut text_col = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap(px(2.0))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.tx)
+                .child(SharedString::from(title.to_string())),
+        );
+    if let Some(sub) = subtitle.filter(|s| !s.is_empty()) {
+        text_col = text_col.child(
+            div()
+                .text_size(px(11.5))
+                .line_height(px(16.0))
+                .text_color(t.tx3)
+                .child(SharedString::from(sub.to_string())),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w_full()
+        .rounded(px(RADIUS_M))
+        .bg(t.ac_soft)
+        .border_1()
+        .border_color(t.ac_line)
+        .overflow_hidden()
+        .font_family(crate::ui::fonts::ui_name())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(26.0))
+                        .rounded(px(RADIUS_S))
+                        .bg(t.elevated)
+                        .border_1()
+                        .border_color(t.ac_line)
+                        .child(spinner_colored(spin_id, 14.0, t.ac)),
+                )
+                .child(text_col),
+        )
+        .child(indeterminate_progress_bar(t, bar_id))
 }
 
 /// Centred placeholder for an empty list or panel.

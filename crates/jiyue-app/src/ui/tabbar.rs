@@ -342,7 +342,7 @@ pub fn render_tabbar(
     }
 
     row = row.child(strips);
-    if !app.is_welcome_view() {
+    if !app.is_welcome_view() && app.viewport_mode == crate::ViewportMode::Editor {
         let split_on = app.layout.split.is_some();
         let right_on = app.right_sidebar_open;
         let tools = div()
@@ -954,6 +954,7 @@ pub fn activate_tab(app: &mut RustdianApp, pos: usize) {
     if let Some(&note_idx) = app.vault.open_tabs.get(pos) {
         app.vault.active_tab_index = pos;
         app.vault.active_note_index = note_idx;
+        app.viewport_mode = crate::ViewportMode::Editor;
     }
 }
 

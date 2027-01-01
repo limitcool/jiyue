@@ -20,8 +20,8 @@ use crate::ui::widgets::controls::{
     selectable_row,
 };
 
-/// Number of settings categories (`0..=9`).
-pub const CATEGORY_COUNT: usize = 10;
+/// Number of settings categories (`0..=10`).
+pub const CATEGORY_COUNT: usize = 11;
 /// Maximum number of hits returned per query.
 const MAX_HITS: usize = 40;
 
@@ -431,9 +431,46 @@ pub const ENTRIES: &[SettingEntry] = &[
         scroll_y: 360.0,
         open_qr: false,
     },
-    // 6: 快捷键 (individual bindings are indexed dynamically from keymap::SPECS)
+    // 6: 订阅阅读 (Miniflux)
     SettingEntry {
-        category: 6,
+        category: settings::CAT_MINIFLUX,
+        icon: "rss",
+        title_key: "miniflux-set-enable",
+        desc_key: "miniflux-set-enable-desc",
+        keywords: "miniflux rss feed subscribe atom 订阅 阅读 订阅源", // i18n-allow-cjk: search keywords
+        scroll_y: 0.0,
+        open_qr: false,
+    },
+    SettingEntry {
+        category: settings::CAT_MINIFLUX,
+        icon: "globe",
+        title_key: "miniflux-set-url",
+        desc_key: "miniflux-set-token-desc",
+        keywords: "miniflux server url token api key 服务地址 令牌 密钥", // i18n-allow-cjk: search keywords
+        scroll_y: 90.0,
+        open_qr: false,
+    },
+    SettingEntry {
+        category: settings::CAT_MINIFLUX,
+        icon: "file-plus",
+        title_key: "miniflux-set-folder",
+        desc_key: "miniflux-set-folder-desc",
+        keywords: "miniflux clip folder rss markdown 剪藏 目录 归档", // i18n-allow-cjk: search keywords
+        scroll_y: 260.0,
+        open_qr: false,
+    },
+    SettingEntry {
+        category: settings::CAT_MINIFLUX,
+        icon: "refresh",
+        title_key: "miniflux-set-interval",
+        desc_key: "miniflux-set-interval-desc",
+        keywords: "miniflux refresh interval sync 自动刷新 间隔 轮询", // i18n-allow-cjk: search keywords
+        scroll_y: 400.0,
+        open_qr: false,
+    },
+    // 7: 快捷键 (individual bindings are indexed dynamically from keymap::SPECS)
+    SettingEntry {
+        category: settings::CAT_KEYMAP,
         icon: "keyboard",
         title_key: "keymap-reset-all",
         desc_key: "keymap-reset-all-confirm-desc",
@@ -441,9 +478,9 @@ pub const ENTRIES: &[SettingEntry] = &[
         scroll_y: 0.0,
         open_qr: false,
     },
-    // 7: 笔记库
+    // 8: 笔记库
     SettingEntry {
-        category: 7,
+        category: settings::CAT_LIBRARY,
         icon: "book-2",
         title_key: "settings-vault-name",
         desc_key: "settings-vault-name-desc",
@@ -452,7 +489,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 7,
+        category: settings::CAT_LIBRARY,
         icon: "folder-open",
         title_key: "settings-vault-path",
         desc_key: "settings-vault-path-desc",
@@ -461,7 +498,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 7,
+        category: settings::CAT_LIBRARY,
         icon: "folder-open",
         title_key: "settings-vault-open-other",
         desc_key: "settings-cat-desc-vaults",
@@ -470,7 +507,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 7,
+        category: settings::CAT_LIBRARY,
         icon: "clock",
         title_key: "settings-vault-recent-title",
         desc_key: "settings-cat-desc-vaults",
@@ -478,9 +515,9 @@ pub const ENTRIES: &[SettingEntry] = &[
         scroll_y: 260.0,
         open_qr: false,
     },
-    // 8: 安全与隐私
+    // 9: 安全与隐私
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "shield",
         title_key: "sec-set-lock-enable",
         desc_key: "sec-set-lock-enable-desc",
@@ -489,7 +526,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "hash",
         title_key: "sec-set-primary-secret",
         desc_key: "sec-set-pin-len-desc",
@@ -498,7 +535,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "sliders",
         title_key: "sec-set-default-method",
         desc_key: "sec-set-default-method-desc",
@@ -507,7 +544,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "sparkles",
         title_key: "sec-set-fun-methods",
         desc_key: "sec-set-fun-methods-desc",
@@ -516,7 +553,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "clock",
         title_key: "sec-set-cover-style",
         desc_key: "sec-set-cover-style-desc",
@@ -525,7 +562,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "clock",
         title_key: "sec-set-idle-timeout",
         desc_key: "sec-set-blur-timeout-desc",
@@ -534,7 +571,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "bolt",
         title_key: "sec-set-lock-startup",
         desc_key: "sec-set-lock-sleep-desc",
@@ -543,7 +580,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "eye",
         title_key: "sec-set-allow-bio",
         desc_key: "sec-set-allow-bio-desc",
@@ -552,7 +589,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "qrcode",
         title_key: "sec-set-allow-qr",
         desc_key: "sec-set-allow-qr-desc",
@@ -561,7 +598,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "shield",
         title_key: "sec-set-enc-section",
         desc_key: "sec-set-enc-cache-desc",
@@ -570,7 +607,7 @@ pub const ENTRIES: &[SettingEntry] = &[
         open_qr: false,
     },
     SettingEntry {
-        category: 8,
+        category: settings::CAT_SECURITY,
         icon: "database",
         title_key: "sec-set-enc-keychain",
         desc_key: "sec-set-enc-keychain-desc",
@@ -578,9 +615,9 @@ pub const ENTRIES: &[SettingEntry] = &[
         scroll_y: 900.0,
         open_qr: false,
     },
-    // 9: 关于
+    // 10: 关于
     SettingEntry {
-        category: 9,
+        category: 10,
         icon: "download",
         title_key: "update-card-title",
         desc_key: "settings-cat-desc-about",

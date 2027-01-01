@@ -42,6 +42,11 @@ RAW_COLOR_RE = re.compile(
 BG_ACTIVE_RE = re.compile(r"\.bg\(\s*(?:t|theme)\.active\s*\)")
 HAND_SEARCH_ICON_RE = re.compile(r'icon\(\s*"search"')
 DEFERRED_POPOVER_RE = re.compile(r"\b(?:gpui::)?deferred\(")
+SOFT_BANNER_BG_RE = re.compile(
+    r"\.bg\(\s*(?:t|theme)\.(?:danger_soft|warn_soft|ok_soft)\s*\)"
+)
+RAW_ANIMATION_RE = re.compile(r"\.with_animation\(")
+RAW_SCRIM_RE = re.compile(r"\b(?:(?:t|theme)\.scrim|scrim_colour\()")
 TEST_MOD_RE = re.compile(r"^\s*#\[cfg\(test\)\]")
 
 
@@ -118,6 +123,29 @@ def check_file(path: pathlib.Path) -> list[str]:
             violations.append(
                 f"{rel}:{lineno}: raw `deferred(...)` floating popover forbidden outside widgets/ "
                 "(use `widgets::modal` or window-level `widgets::context_menu` instead)"
+            )
+
+        # 5. Hand-rolled semantic soft-tinted banners/badges forbidden outside widgets/
+        if not is_ssot_owner and SOFT_BANNER_BG_RE.search(code):
+            violations.append(
+                f"{rel}:{lineno}: hand-rolled semantic tinted bg forbidden outside widgets/ "
+                "(use `badge` / `callout_banner` / `callout_banner_action` / `status_banner`, "
+                "or annotate `// ui-ssot-allow: <reason>`)"
+            )
+
+        # 6. Hand-rolled animations/spinners forbidden outside widgets/
+        if not is_ssot_owner and RAW_ANIMATION_RE.search(code):
+            violations.append(
+                f"{rel}:{lineno}: raw `.with_animation(...)` forbidden outside widgets/ "
+                "(use `controls::spinner` / `indeterminate_progress_bar` / `loading_banner` instead)"
+            )
+
+        # 7. Hand-rolled modal scrims forbidden outside widgets/
+        if not is_ssot_owner and RAW_SCRIM_RE.search(code):
+            violations.append(
+                f"{rel}:{lineno}: raw modal scrim forbidden outside widgets/ "
+                "(use `widgets::modal` / `modal_custom` / `confirm_dialog`, "
+                "or annotate `// ui-ssot-allow: <reason>`)"
             )
 
     return violations

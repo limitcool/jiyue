@@ -7,9 +7,7 @@
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use gpui::{
-    AnyElement, Context, Entity, FontWeight, MouseButton, SharedString, div, prelude::*, px,
-};
+use gpui::{AnyElement, Context, Entity, FontWeight, SharedString, div, prelude::*, px};
 use jiyue_core::enc::{self, BlockKey};
 use zeroize::Zeroizing;
 
@@ -19,10 +17,11 @@ use crate::theme::{RADIUS_M, RADIUS_XL};
 use crate::ui::ext::ToastKind;
 use crate::ui::text_input::TextEditor;
 use crate::ui::widgets::controls::{
-    BadgeKind, ButtonKind, button, callout_banner, icon_badge_box, icon_button,
+    BadgeKind, ButtonKind, ButtonSize, button, button_loading, callout_banner, icon_badge_box,
+    loading_banner,
 };
 use crate::ui::widgets::line_input::{LineInput, LineInputEvent};
-use crate::ui::widgets::overlay::modal as overlay_modal;
+use crate::ui::widgets::overlay::{modal as overlay_modal, modal_custom};
 
 pub const KEYCHAIN_BLOCK_PASS_KEY: &str = "block_default_pass";
 
@@ -651,6 +650,17 @@ pub fn overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyEl
             ..
         } => {
             let mut body = div().flex().flex_col().gap(px(12.0));
+            let warn_key = if *remember_keychain || *use_default_if_saved {
+                "sec-enc-irrecoverable-warn-keychain"
+            } else {
+                "sec-enc-irrecoverable-warn"
+            };
+            body = body.child(callout_banner(
+                &t,
+                "alert-triangle",
+                &crate::t!(warn_key),
+                BadgeKind::Warn,
+            ));
             if *use_default_if_saved {
                 body = body.child(callout_banner(
                     &t,
@@ -753,12 +763,12 @@ pub fn overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyEl
             }
             body = body.child(pass.clone());
             if *busy {
-                body = body.child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(t.tx3)
-                        .child(SharedString::from(crate::t!("sec-enc-verifying"))),
-                );
+                body = body.child(loading_banner(
+                    &t,
+                    "sec-enc-verify",
+                    &crate::t!("sec-enc-verifying"),
+                    None,
+                ));
             }
             if let Some(msg) = error {
                 body = body.child(callout_banner(&t, "alert-triangle", msg, BadgeKind::Danger));
@@ -779,10 +789,13 @@ pub fn overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyEl
                     },
                 )
                 .into_any_element(),
-                button(
+                button_loading(
                     &t,
+                    "sec-enc-unlock-spin",
                     &crate::t!("sec-enc-unlock-btn"),
                     ButtonKind::Primary,
+                    ButtonSize::Medium,
+                    *busy,
                     None,
                     move |_, _, cx| {
                         me_ok.update(cx, confirm_unlock);
@@ -810,61 +823,35 @@ pub fn overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyEl
             error,
             ..
         } => {
-            let header = div()
+            let header_leading = div()
                 .flex()
-                .flex_none()
                 .items_center()
-                .justify_between()
-                .h(px(52.0))
-                .px(px(20.0))
-                .bg(t.panel)
-                .border_b_1()
-                .border_color(t.border_subtle)
-                .rounded_t(px(RADIUS_XL - 1.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .text_size(px(15.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.tx)
-                        .child(icon_badge_box(&t, "shield", BadgeKind::Ok, 26.0))
-                        .child(SharedString::from(crate::t!("sec-enc-view-title"))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(button(
-                            &t,
-                            &crate::t!("sec-enc-change-pass"),
-                            ButtonKind::Ghost,
-                            None,
+                .gap(px(8.0))
+                .text_size(px(15.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.tx)
+                .child(icon_badge_box(&t, "shield", BadgeKind::Ok, 26.0))
+                .child(SharedString::from(crate::t!("sec-enc-view-title")));
+            let change_pass_btn = button(
+                &t,
+                &crate::t!("sec-enc-change-pass"),
+                ButtonKind::Ghost,
+                None,
+                {
+                    let me = cx.entity();
+                    move |_, _, cx| {
+                        me.update(cx, |app, cx| {
+                            if let Some(EncModal::View { changing_pass, .. }) =
+                                app.ext.security.enc.modal.as_mut()
                             {
-                                let me = cx.entity();
-                                move |_, _, cx| {
-                                    me.update(cx, |app, cx| {
-                                        if let Some(EncModal::View { changing_pass, .. }) =
-                                            app.ext.security.enc.modal.as_mut()
-                                        {
-                                            *changing_pass = !*changing_pass;
-                                        }
-                                        cx.notify();
-                                    });
-                                }
-                            },
-                        ))
-                        .child(icon_button(
-                            &t,
-                            "x",
-                            cx.listener(|this, _, _, cx| {
-                                this.ext.security.enc.modal = None;
-                                cx.notify();
-                            }),
-                        )),
-                );
+                                *changing_pass = !*changing_pass;
+                            }
+                            cx.notify();
+                        });
+                    }
+                },
+            )
+            .into_any_element();
 
             let mut content = div()
                 .flex()
@@ -891,9 +878,21 @@ pub fn overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyEl
                 content = content.child(
                     div()
                         .flex()
+                        .flex_col()
                         .gap(px(8.0))
-                        .child(div().flex_1().child(new_pass1.clone()))
-                        .child(div().flex_1().child(new_pass2.clone())),
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(8.0))
+                                .child(div().flex_1().child(new_pass1.clone()))
+                                .child(div().flex_1().child(new_pass2.clone())),
+                        )
+                        .child(callout_banner(
+                            &t,
+                            "alert-triangle",
+                            &crate::t!("sec-enc-irrecoverable-warn"),
+                            BadgeKind::Warn,
+                        )),
                 );
             }
             if let Some(msg) = error {
@@ -951,45 +950,19 @@ pub fn overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyEl
                         )),
                 );
 
-            let card = div()
-                .flex()
-                .flex_col()
-                .w(px(640.0))
-                .h(px(480.0))
-                .rounded(px(RADIUS_XL))
-                .bg(t.elevated)
-                .border_1()
-                .border_color(t.border_default)
-                .shadow(t.shadow_modal())
-                .overflow_hidden()
-                .font_family(crate::ui::fonts::ui_name())
-                .text_size(px(13.0))
-                .text_color(t.tx)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(header)
-                .child(content)
-                .child(footer);
-
-            Some(
-                div()
-                    .id("enc-modal-scrim")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(t.scrim)
-                    .occlude()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.ext.security.enc.modal = None;
-                            cx.notify();
-                        }),
-                    )
-                    .child(card)
-                    .into_any_element(),
-            )
+            Some(modal_custom(
+                &t,
+                header_leading,
+                Some(change_pass_btn),
+                content,
+                footer.into_any_element(),
+                640.0,
+                Some(480.0),
+                cx.listener(|this, _, _, cx| {
+                    this.ext.security.enc.modal = None;
+                    cx.notify();
+                }),
+            ))
         }
     }
 }

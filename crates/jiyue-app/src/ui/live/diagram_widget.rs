@@ -14,7 +14,7 @@ use super::diagram::{self, DiagramKey};
 use super::embed;
 use super::{IMG_GAP, IMG_TOP, LineCtx, Widget, WidgetText, label_runs, plain_text, shape_one};
 use crate::theme::{ActiveTheme, ThemeMode};
-use crate::ui::{MONO_FONT, UI_FONT, UI_FONT_FALLBACK};
+use crate::ui::{UI_FONT_FALLBACK, fonts};
 
 /// The renderer's theme from the note's colours. The page is transparent: the diagram sits on the
 /// note sheet, and the node fill is the raised tone of the theme.
@@ -28,7 +28,7 @@ fn diagram_theme(t: &ActiveTheme) -> DiagramTheme {
         node_fill: hex(t.raised),
         node_stroke: hex(t.tx3),
         line: hex(t.tx2),
-        font_family: format!("{UI_FONT}, {UI_FONT_FALLBACK}, Arial"),
+        font_family: format!("{}, {UI_FONT_FALLBACK}, Arial", fonts::ui_name()),
         font_size: 14.0,
         dark: matches!(t.mode, ThemeMode::Dark),
     }
@@ -41,7 +41,7 @@ fn notice(window: &Window, ctx: &LineCtx, title: &str, lines: &[String]) -> (f32
     if let Some(wl) = shape_one(
         window,
         title,
-        &label_runs(title, t.tx2, UI_FONT),
+        &label_runs(title, t.tx2, fonts::ui_name().as_str()),
         13.5,
         None,
     ) {
@@ -52,7 +52,7 @@ fn notice(window: &Window, ctx: &LineCtx, title: &str, lines: &[String]) -> (f32
         if let Some(wl) = shape_one(
             window,
             line,
-            &label_runs(line, t.tx3, MONO_FONT),
+            &label_runs(line, t.tx3, fonts::code_name().as_str()),
             12.0,
             None,
         ) {
@@ -81,7 +81,7 @@ fn loading(window: &Window, ctx: &LineCtx, built_gen: u64) -> (f32, Widget) {
     if let Some(wl) = shape_one(
         window,
         label,
-        &label_runs(label, t.tx3, UI_FONT),
+        &label_runs(label, t.tx3, fonts::ui_name().as_str()),
         12.5,
         None,
     ) {

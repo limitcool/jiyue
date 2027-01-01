@@ -15,7 +15,10 @@ use crate::RustdianApp;
 use crate::jobs::spawn_blocking;
 use crate::theme::ActiveTheme;
 use crate::ui::ext::ToastKind;
-use crate::ui::widgets::{BadgeKind, ButtonKind, badge, button, modal};
+use crate::ui::widgets::{
+    BadgeKind, ButtonKind, badge, button, indeterminate_progress_bar, loading_banner, modal,
+    spinner_colored,
+};
 
 /// Most version rows shown.
 const ROW_LIMIT: usize = 200;
@@ -254,7 +257,9 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     let title = format!("远端历史版本 · {}", h.path);
 
     let body = match &h.status {
-        Status::Idle | Status::Loading => text(&t, t.tx3, "正在读取远端版本…").into_any_element(),
+        Status::Idle | Status::Loading => {
+            loading_banner(&t, "sync-hist-loading", "正在读取远端版本…", None).into_any_element()
+        }
         Status::Unsupported => text(
             &t,
             t.tx2,
@@ -393,9 +398,15 @@ fn ready_body(t: &ActiveTheme, h: &History, cx: &mut Context<RustdianApp>) -> An
         .gap(px(6.0))
         .child(
             div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
                 .text_size(px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.tx3)
+                .when(h.loading_version, |d| {
+                    d.child(spinner_colored("sync-hist-ver-spin", 12.0, t.ac))
+                })
                 .child(if h.loading_version {
                     "正在读取…"
                 } else if h.text.is_some() {
@@ -403,7 +414,10 @@ fn ready_body(t: &ActiveTheme, h: &History, cx: &mut Context<RustdianApp>) -> An
                 } else {
                     "选择左侧的版本查看差异"
                 }),
-        );
+        )
+        .when(h.loading_version, |d| {
+            d.child(indeterminate_progress_bar(t, "sync-hist-ver-bar"))
+        });
     if !h.note.is_empty() {
         pane = pane.child(text(t, t.danger, &h.note));
     }
@@ -419,7 +433,7 @@ fn ready_body(t: &ActiveTheme, h: &History, cx: &mut Context<RustdianApp>) -> An
             .border_1()
             .border_color(t.border_subtle)
             .bg(t.surface)
-            .font_family(crate::ui::MONO_FONT)
+            .font_family(crate::ui::fonts::code_name())
             .text_size(px(12.0));
         if h.diff.iter().all(|l| l.tag == DiffTag::Same) {
             lines = lines.child(div().text_color(t.tx3).child("此版本与当前笔记相同。"));

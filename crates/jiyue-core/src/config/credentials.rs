@@ -25,6 +25,8 @@ pub const SYNC_TABLE: &str = "sync";
 pub const MEMOS_TABLE: &str = "memos";
 /// Table of app-lock verifiers (Argon2id hashes only, never plaintext secrets), keyed by "default".
 pub const LOCK_TABLE: &str = "lock";
+/// Table of Miniflux API tokens, keyed by instance id or "default".
+pub const MINIFLUX_TABLE: &str = "miniflux";
 
 /// One AI provider's secret.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -103,6 +105,21 @@ impl fmt::Debug for LockCredential {
     }
 }
 
+/// Miniflux API token secret.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct MinifluxCredential {
+    pub api_key: String,
+}
+
+impl fmt::Debug for MinifluxCredential {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MinifluxCredential")
+            .field("api_key", &"***")
+            .finish()
+    }
+}
+
 /// The whole credentials file.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -111,6 +128,7 @@ pub struct CredentialsFile {
     pub sync: BTreeMap<String, SyncCredential>,
     pub memos: BTreeMap<String, MemosCredential>,
     pub lock: BTreeMap<String, LockCredential>,
+    pub miniflux: BTreeMap<String, MinifluxCredential>,
 }
 
 impl fmt::Debug for CredentialsFile {
@@ -120,6 +138,7 @@ impl fmt::Debug for CredentialsFile {
             .field("sync", &self.sync.keys().collect::<Vec<_>>())
             .field("memos", &self.memos.keys().collect::<Vec<_>>())
             .field("lock", &self.lock.keys().collect::<Vec<_>>())
+            .field("miniflux", &self.miniflux.keys().collect::<Vec<_>>())
             .finish()
     }
 }
@@ -317,6 +336,9 @@ mod tests {
             primary_hash: "jiyue-lock-secret".into(),
             ..LockCredential::default()
         };
+        let miniflux = MinifluxCredential {
+            api_key: "miniflux-super-secret".into(),
+        };
         let file = CredentialsFile {
             ai: [("openai".to_string(), cred.clone())].into_iter().collect(),
             sync: [("v1".to_string(), sync.clone())].into_iter().collect(),
@@ -326,18 +348,23 @@ mod tests {
             lock: [("default".to_string(), lock.clone())]
                 .into_iter()
                 .collect(),
+            miniflux: [("default".to_string(), miniflux.clone())]
+                .into_iter()
+                .collect(),
         };
         for text in [
             format!("{cred:?}"),
             format!("{sync:?}"),
             format!("{memo:?}"),
             format!("{lock:?}"),
+            format!("{miniflux:?}"),
             format!("{file:?}"),
         ] {
             assert!(!text.contains("sk-super"), "{text}");
             assert!(!text.contains("hunter2"), "{text}");
             assert!(!text.contains("memos-super"), "{text}");
             assert!(!text.contains("jiyue-lock-secret"), "{text}");
+            assert!(!text.contains("miniflux-super"), "{text}");
         }
     }
 

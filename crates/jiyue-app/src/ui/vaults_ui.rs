@@ -28,8 +28,8 @@ use crate::ui::settings::CAT_LIBRARY;
 use crate::ui::widgets::controls::PickIndex;
 use crate::ui::widgets::{
     BadgeKind, ButtonKind, ButtonSize, LineInput, LineInputEvent, MenuItem, badge, button,
-    button_sized, callout_banner, confirm_dialog, context_menu, icon_badge_box, is_escape, modal,
-    section_title_icon, setting_card, tooltip,
+    button_sized, callout_banner, callout_banner_action, confirm_dialog, context_menu,
+    icon_badge_box, is_escape, modal, section_title_icon, setting_card, tooltip,
 };
 use crate::vaults::{self, Action, Facts, Mode, RecentRow, RecentStore};
 use jiyue_core::platform;
@@ -1125,42 +1125,29 @@ pub fn missing_banner(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Optio
     }
     let t = app.theme;
     let me = cx.entity();
-    let mut border = t.danger;
-    border.a = 0.42;
+    let pick_btn = app_button(
+        &me,
+        &t,
+        "重新选择",
+        ButtonKind::Secondary,
+        "folder-open",
+        |_, cx| {
+            pick(cx, false, |app, path, cx| {
+                begin_candidate(app, path, Mode::Open, cx)
+            });
+        },
+    );
     Some(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .mb(px(8.0))
-            .px(px(10.0))
-            .py(px(8.0))
-            .rounded(px(8.0))
-            .border_1()
-            .border_color(border)
-            .bg(t.danger_soft)
-            .child(icon("alert-triangle", 15.0, t.danger))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(12.5))
-                    .text_color(t.tx)
-                    .child("笔记库文件夹不可用"),
-            )
-            .child(app_button(
-                &me,
-                &t,
-                "重新选择",
-                ButtonKind::Secondary,
-                "folder-open",
-                |_, cx| {
-                    pick(cx, false, |app, path, cx| {
-                        begin_candidate(app, path, Mode::Open, cx)
-                    });
-                },
-            ))
-            .into_any_element(),
+        callout_banner_action(
+            &t,
+            "alert-triangle",
+            "笔记库文件夹不可用",
+            BadgeKind::Danger,
+            pick_btn,
+            false,
+        )
+        .mb(px(8.0))
+        .into_any_element(),
     )
 }
 

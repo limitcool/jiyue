@@ -22,9 +22,9 @@ use crate::ui::ext::ToastKind;
 use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{PickIndex, option_rail, rail_option};
 use crate::ui::widgets::{
-    BadgeKind, ButtonKind, LineInput, badge, button, callout_banner, form_block, icon_badge_box,
-    icon_button, modal, removable_tag_chip, section_title_icon, segmented, setting_card,
-    status_banner, toggle,
+    BadgeKind, ButtonKind, ButtonSize, LineInput, badge, button, button_loading, callout_banner,
+    form_block, icon_badge_box, icon_button, loading_banner, modal, removable_tag_chip,
+    section_title_icon, segmented, setting_card, status_banner, toggle,
 };
 
 /// Outcome of the connection test shown next to its button.
@@ -118,6 +118,9 @@ fn persist(app: &mut RustdianApp) -> bool {
 pub fn toggle_enabled(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     if app.ext.ai.config.enabled {
         app.ext.ai.config.enabled = false;
+        app.ext.ai.panel_open = false;
+        app.ext.ai.menu = None;
+        app.ext.ai.card = None;
         persist(app);
         runner::stop_index(app);
         chat::cancel_preview(app);
@@ -950,14 +953,17 @@ fn provider_row(app: &RustdianApp, p: &ProviderEntry, cx: &mut Context<RustdianA
                         .flex()
                         .items_center()
                         .gap(px(6.0))
-                        .child(button(
+                        .child(button_loading(
                             &t,
+                            format!("ai-quick-test-{}", p.id),
                             if is_quick_testing {
                                 "测试中..."
                             } else {
                                 "测试"
                             },
                             ButtonKind::Secondary,
+                            ButtonSize::Medium,
+                            is_quick_testing,
                             Some("bulb"),
                             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                                 quick_test_provider(this, test_provider.clone(), cx);
@@ -1116,54 +1122,27 @@ pub fn render_edit_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Op
         .when_some(
             match &s.settings.test {
                 TestState::Idle => None,
-                TestState::Running => Some(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .p(px(8.0))
-                        .rounded(px(6.0))
-                        .bg(t.elevated)
-                        .border_1()
-                        .border_color(t.border_subtle)
-                        .text_size(px(12.0))
-                        .text_color(t.tx2)
-                        .child(icon("refresh", 12.0, t.ac))
-                        .child("正在连接端点并测试模型响应..."),
-                ),
-                TestState::Ok { latency_ms, model } => Some(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .p(px(8.0))
-                        .rounded(px(6.0))
-                        .bg(t.ok_soft)
-                        .border_1()
-                        .border_color(t.ok)
-                        .text_size(px(12.0))
-                        .text_color(t.ok)
-                        .child(icon("check", 13.0, t.ok))
-                        .child(format!(
-                            "握手成功 · 耗时 {}ms · 模型「{}」响应正常",
-                            latency_ms, model
-                        )),
-                ),
-                TestState::Failed(err) => Some(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .p(px(8.0))
-                        .rounded(px(6.0))
-                        .bg(t.danger_soft)
-                        .border_1()
-                        .border_color(t.danger)
-                        .text_size(px(12.0))
-                        .text_color(t.danger)
-                        .child(icon("alert-triangle", 13.0, t.danger))
-                        .child(format!("测试失败：{err}")),
-                ),
+                TestState::Running => Some(loading_banner(
+                    &t,
+                    "ai-modal-test",
+                    "正在连接端点并测试模型响应...",
+                    None,
+                )),
+                TestState::Ok { latency_ms, model } => Some(callout_banner(
+                    &t,
+                    "check",
+                    &format!(
+                        "握手成功 · 耗时 {}ms · 模型「{}」响应正常",
+                        latency_ms, model
+                    ),
+                    BadgeKind::Ok,
+                )),
+                TestState::Failed(err) => Some(callout_banner(
+                    &t,
+                    "alert-triangle",
+                    &format!("测试失败：{err}"),
+                    BadgeKind::Danger,
+                )),
             },
             |el, status_widget| el.child(status_widget),
         );
@@ -1237,10 +1216,13 @@ pub fn render_edit_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Op
         .items_center()
         .justify_between()
         .gap(px(8.0))
-        .child(button(
+        .child(button_loading(
             &t,
+            "ai-modal-test-btn-spin",
             &crate::t!("ai-test-btn"),
             ButtonKind::Secondary,
+            ButtonSize::Medium,
+            matches!(s.settings.test, TestState::Running),
             Some("bulb"),
             cx.listener(|this, _: &MouseDownEvent, _, cx| test_connection(this, cx)),
         ))

@@ -1433,3 +1433,48 @@ class JiyueEncryptedBlockCard extends StatelessWidget {
     );
   }
 }
+
+/// Shared loading spinner bound to theme accent color with an optional caption below.
+class JiyueSpinner extends StatelessWidget {
+  final JiyueThemeColors colors;
+  final double size;
+  final double strokeWidth;
+  final String? label;
+
+  const JiyueSpinner({
+    super.key,
+    required this.colors,
+    this.size = 24,
+    this.strokeWidth = 2.2,
+    this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ring = SizedBox(
+      width: size,
+      height: size,
+      child: CircularProgressIndicator(
+        strokeWidth: strokeWidth,
+        color: colors.accent,
+      ),
+    );
+    if (label == null || label!.isEmpty) {
+      return ring;
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ring,
+        const SizedBox(height: 10),
+        Text(
+          label!,
+          style: TextStyle(
+            fontSize: JiyueTokens.fontBase,
+            color: colors.textMuted,
+          ),
+        ),
+      ],
+    );
+  }
+}

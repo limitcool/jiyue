@@ -22,19 +22,20 @@ pub mod text_edit;
 #[allow(unused_imports)]
 pub use controls::{
     BadgeKind, ButtonKind, ButtonSize, IconBtnSize, ListAction, action_chip, badge, button,
-    button_sized, callout_banner, checkbox, checkbox_toggle, choice_chip, choice_chip_icon,
-    empty_state, form_block, form_row, form_row_with_extra, icon_badge_box, icon_button,
-    icon_button_sized, icon_toggle_button, kbd, option_rail, progress_bar, rail_option,
+    button_loading, button_sized, callout_banner, callout_banner_action, checkbox, checkbox_toggle,
+    choice_chip, choice_chip_icon, empty_state, form_block, form_row, form_row_with_extra,
+    icon_badge_box, icon_button, icon_button_loading, icon_button_sized, icon_toggle_button,
+    indeterminate_progress_bar, kbd, loading_banner, option_rail, progress_bar, rail_option,
     removable_tag_chip, search_bar, section_title, section_title_icon, segmented, segmented_full,
     select, select_action, select_placed, selectable_row, setting_card, slider, spinner,
-    status_banner, stepper, toggle, toggle_view,
+    spinner_colored, status_banner, stepper, toggle, toggle_view,
 };
 #[allow(unused_imports)]
 pub use line_input::{LineInput, LineInputBlur, LineInputEvent};
 #[allow(unused_imports)]
 pub use overlay::{
-    MenuItem, confirm_dialog, context_menu, is_escape, menu_action, modal, place_menu,
-    place_popover, settings_dialog_bottom_inset, should_open_upward, tooltip,
+    MenuItem, confirm_dialog, context_menu, is_escape, menu_action, modal, modal_custom,
+    place_menu, place_popover, settings_dialog_bottom_inset, should_open_upward, tooltip,
 };
 
 use gpui::App;

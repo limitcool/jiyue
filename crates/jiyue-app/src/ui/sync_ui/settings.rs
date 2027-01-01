@@ -21,9 +21,9 @@ use crate::theme::{ActiveTheme, RADIUS_M};
 use crate::ui::text_input::TextEditor;
 use crate::ui::widgets::line_input::LineInput;
 use crate::ui::widgets::{
-    BadgeKind, ButtonKind, badge, button, callout_banner, form_block, form_row, icon_badge_box,
-    option_rail, rail_option, section_title_icon, segmented, setting_card, spinner, status_banner,
-    toggle,
+    BadgeKind, ButtonKind, ButtonSize, badge, button, button_loading, callout_banner, form_block,
+    form_row, icon_badge_box, indeterminate_progress_bar, option_rail, rail_option,
+    section_title_icon, segmented, setting_card, spinner, status_banner, toggle,
 };
 
 /// Entities of the form, created once in `init`. Cheap to clone.
@@ -409,6 +409,8 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     } else {
         crate::t!("sync-status-e2ee-off")
     };
+    let is_testing = matches!(s.test, TestState::Running);
+    let is_syncing = s.service.running.is_some();
     let top_banner = if let Some(err) = &s.config_error {
         status_banner(
             &t,
@@ -416,10 +418,13 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
             &crate::t!("sync-status-error-title"),
             Some(err.as_str()),
             BadgeKind::Danger,
-            button(
+            button_loading(
                 &t,
+                "sync-test-btn-err",
                 &crate::t!("sync-test-connection"),
                 ButtonKind::Secondary,
+                ButtonSize::Medium,
+                is_testing,
                 Some("bolt"),
                 cx.listener(|this, _, _, cx| {
                     test_connection(this, cx);
@@ -434,10 +439,13 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
             &crate::t!("sync-status-on-title", backend = backend_label),
             Some(&sub),
             BadgeKind::Ok,
-            button(
+            button_loading(
                 &t,
+                "sync-now-btn-top",
                 &crate::t!("sync-sync-now"),
                 ButtonKind::Primary,
+                ButtonSize::Medium,
+                is_syncing,
                 Some("refresh"),
                 cx.listener(|this, _, _, cx| {
                     super::open_modal(this, super::Modal::Sync);
@@ -454,10 +462,13 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
             &crate::t!("sync-status-off-title"),
             Some(&sub),
             BadgeKind::Warn,
-            button(
+            button_loading(
                 &t,
+                "sync-test-btn-off",
                 &crate::t!("sync-test-connection"),
                 ButtonKind::Secondary,
+                ButtonSize::Medium,
+                is_testing,
                 Some("bolt"),
                 cx.listener(|this, _, _, cx| {
                     test_connection(this, cx);
@@ -855,19 +866,25 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
                         .flex_wrap()
                         .items_center()
                         .gap(px(8.0))
-                        .child(button(
+                        .child(button_loading(
                             &t,
+                            "sync-test-btn-footer",
                             &crate::t!("sync-test-connection"),
                             ButtonKind::Secondary,
+                            ButtonSize::Medium,
+                            is_testing,
                             Some("bolt"),
                             cx.listener(|this, _, _, cx| {
                                 test_connection(this, cx);
                             }),
                         ))
-                        .child(button(
+                        .child(button_loading(
                             &t,
+                            "sync-now-btn-spin",
                             &crate::t!("sync-sync-now"),
                             ButtonKind::Secondary,
+                            ButtonSize::Medium,
+                            is_syncing,
                             Some("refresh"),
                             cx.listener(|this, _, _, cx| {
                                 super::open_modal(this, super::Modal::Sync);
@@ -1009,6 +1026,7 @@ fn test_card(t: &ActiveTheme, test: &TestState) -> Option<AnyElement> {
                 setting_card(t)
                     .mt(px(8.0))
                     .py(px(11.0))
+                    .gap(px(8.0))
                     .child(
                         div()
                             .flex()
@@ -1032,6 +1050,7 @@ fn test_card(t: &ActiveTheme, test: &TestState) -> Option<AnyElement> {
                                     .child("正在测试连接…"),
                             ),
                     )
+                    .child(indeterminate_progress_bar(t, "sync-test-bar"))
                     .into_any_element(),
             );
         }
