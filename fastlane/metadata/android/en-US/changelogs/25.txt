@@ -1,0 +1,3 @@
+- Added content-block encryption/decryption (Argon2id + XChaCha20-Poly1305) with RAM-only decrypt, edit, re-encrypt, permanent decrypt, and auto-wipe on background.
+- Added LAN QR confirmation unlock for desktop Jiyue.
+- Fixed theme cycling to support all 5 themes and aligned SSOT controls and reader encrypted block cards.

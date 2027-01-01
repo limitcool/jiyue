@@ -3289,8 +3289,9 @@ dependencies = [
 
 [[package]]
 name = "jiyue"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
+ "block2 0.6.2",
  "fluent-bundle",
  "futures-channel",
  "futures-util",
@@ -3308,11 +3309,14 @@ dependencies = [
  "jiyue-memos",
  "jiyue-search",
  "jiyue-sync",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
  "pinyin",
  "pulldown-cmark",
  "qrcode",
  "raw-window-handle",
  "reqwest",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3324,11 +3328,13 @@ dependencies = [
  "windows 0.61.3",
  "windows-core 0.61.2",
  "winresource",
+ "zbus 5.19.0",
+ "zeroize",
 ]
 
 [[package]]
 name = "jiyue-ai"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "reqwest",
  "serde",
@@ -3339,8 +3345,11 @@ dependencies = [
 
 [[package]]
 name = "jiyue-core"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
+ "argon2",
+ "chacha20poly1305",
+ "getrandom 0.2.17",
  "notify",
  "serde",
  "serde_json",
@@ -3352,7 +3361,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-diagram"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "blake3",
  "fontdb 0.23.0",
@@ -3367,7 +3376,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-export"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "jiyue-core",
  "jiyue-md",
@@ -3378,7 +3387,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-ffi"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "jiyue-core",
  "jiyue-md",
@@ -3390,7 +3399,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-history"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "blake3",
  "lz4_flex",
@@ -3401,7 +3410,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-math"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "blake3",
  "image",
@@ -3412,7 +3421,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-mcp"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "blake3",
  "jiyue-core",
@@ -3424,7 +3433,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-md"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "blake3",
  "imagesize 0.15.0",
@@ -3435,7 +3444,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-memos"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "reqwest",
  "serde",
@@ -3446,7 +3455,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-search"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "serde",
  "tantivy",
@@ -3454,7 +3463,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-sync"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "argon2",
  "blake3",
@@ -8470,6 +8479,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_repr",
+ "tokio",
  "tracing",
  "uds_windows",
  "uuid",

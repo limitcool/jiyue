@@ -3,6 +3,40 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.6.4] - 2027-01-01
+
+### 中文
+
+**内容块加密、应用锁屏、全端 UI SSOT 升级与设置搜索（#11）**
+- **内容块加密（Argon2id + XChaCha20-Poly1305，#11）**：支持对笔记内任意内容块独立加密，密文以 `jiyue-enc` 代码块保存；锁屏或切后台自动清空内存明文与会话密钥；AI 上下文、全文检索、HTML 静态站导出、预览摘要与历史版本均严防密文与明文泄漏。
+- **桌面端应用锁屏与多样化解锁**：支持数字 PIN、口令、九宫格拖拽手势（含共线中点补全）、图片点击位置、方向键暗码、敲击节奏、系统生物识别（Windows Hello / Touch ID）以及局域网手机扫码一次性确认解锁，并修复多处锁屏绕过隐患。
+- **桌面端全仓 UI 单一真实来源（SSOT）升级与门禁**：
+  - 统一按钮、输入框、选择框、徽标、弹窗与状态横幅语义色与圆角，新增 CI 门禁 `scripts/check-ui-ssot.py`（并禁止业务页新增裸 `deferred()` 浮动下拉）。
+  - 将字体选择器、模板选择器、快捷键录制、安全凭据录入向导、AI 服务商编辑表单统一升格为居中 SSOT 弹窗（`overlay::modal`）；日记日期格式改为所见即所得预设条；修复快捷键捕获阶段被搜索框抢键问题。
+  - 修复全仓滚动列表行缺 `.flex_none()` 压扁腰斩及 5 处 `overflow_hidden` 截断滚不动的问题；滑块改为仅按住 `Shift + 滚轮` 微调，避免滚动设置页误调数值。
+  - 「外观 → 字号与排版」预览升级为多行 Rust 语法高亮代码块（带语言顶栏与当前代码字体/字号标示），修复阅读模式代码块字号未跟随外观设置的问题。
+  - **设置页全分类实时搜索**：左侧导航顶部新增搜索框（`Ctrl+F` 聚焦，`↑↓` 选择、`Enter` 直达、`Esc` 清空），支持中文、英文、拼音首字母/全拼、多词组合与全部可配置快捷键检索。
+- **HTML / 静态站导出与局域网扫码解锁页升级**：对齐 Paper / Ink 配色与响应式排版、浅深色原生 UI 自适应及安全区适配；修复静态站 `search-index.json` 泄漏 `jiyue-enc` 密文的隐患，并升级加密块占位卡片样式。
+- **Flutter 移动端升级（`mobile/` + `jiyue-ffi`）**：暴露 C-ABI 内容块加解密接口并剥离预览/搜索密文；新增阅读器加密安全卡（仅内存解密查看/编辑/改密重加密/永久解密，切后台自动清除）、编辑器加密选区入口、桌面端局域网扫码确认解锁、5 套主题轮换修复与 SSOT 控件对齐。
+- **其他修复与改进**：修复侧栏内联重命名失焦自动提交与 Linux 窗口句柄回退隐患；GitHub Bug 反馈模板切换为必填 Issue Form（要求平台与版本号）。
+
+---
+
+### English
+
+**Content-Block Encryption, App Lock, Full-Stack UI SSOT Overhaul & Settings Search (#11)**
+- **Content-block encryption (Argon2id + XChaCha20-Poly1305, #11)**: Encrypt individual note blocks stored as `jiyue-enc` fenced blocks. Plaintext and cached session keys live only in zeroized memory and clear on lock/background. AI context, search snippets, HTML static site export, previews, and version history prevent ciphertext and plaintext leaks.
+- **Desktop app lock with multiple unlock methods**: Supports PIN, passphrase, swipeable 3×3 pattern pad (with collinear midpoint auto-fill), picture-click points, arrow-key code, tap rhythm, OS biometrics (Windows Hello / Touch ID), and one-time LAN phone QR unlock confirmation, along with lock-bypass fixes.
+- **Desktop UI Single Source of Truth (SSOT) overhaul & CI gate**:
+  - Consolidated controls, badges, modals, and semantic theme tokens; added `scripts/check-ui-ssot.py` (including a ban on raw `deferred()` floating popovers outside `widgets/`).
+  - Promoted font pickers, template pickers, shortcut capture, security enrollment wizards, and AI provider editing into centered `overlay::modal` dialogs; switched daily date format presets to an inline option rail; moved shortcut capture into the capture phase so search inputs cannot swallow keys.
+  - Fixed row squashing (`flex_none()`) and `overflow_hidden` clipping across scrollable lists/menus; restricted slider wheel adjustments to `Shift + Wheel` so scrolling settings never changes values accidentally.
+  - Upgraded the Appearance typography preview to a multi-line syntax-highlighted Rust code block reflecting active theme, font family, and size, and fixed reading-mode code blocks to follow configured font metrics.
+  - **Live cross-category Settings search**: Added a sidebar search box (`Ctrl+F` to focus, `↑↓` select, `Enter` jump, `Esc` clear) matching Chinese, English, pinyin initials/full pinyin, multi-word AND queries, and live keyboard shortcuts.
+- **HTML / static site export & LAN QR unlock page upgrade**: Aligned with Paper / Ink palettes, responsive typography, native `color-scheme` support, and safe-area insets; fixed `search-index.json` leaking `jiyue-enc` ciphertext and upgraded encrypted block placeholder cards.
+- **Flutter mobile upgrade (`mobile/` + `jiyue-ffi`)**: Exposed C-ABI encrypt/decrypt helpers and stripped ciphertext from previews/search; added inline reader security cards (RAM-only decrypt/edit/re-encrypt/permanent decrypt with auto-wipe on background), editor encrypt-block actions, LAN desktop QR unlock confirmation, 5-theme cycling fix, and SSOT control alignment.
+- **Other fixes**: Committed sidebar inline rename on blur with window-handle fallback (helping Linux Wayland/X11 focus edge cases); switched the GitHub bug report template to a required issue form.
+
 ## [0.5.7] - 2026-12-29
 
 ### 中文
