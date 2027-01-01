@@ -952,8 +952,11 @@ impl RustdianApp {
         }
         // The other pane's notes are kept in step first, so the open-note list below is current.
         ui::split::sync(self);
-        // Theme, sidebars and live preview are saved as soon as they change (see config_store).
-        config_store::sync_ui(self);
+        // Theme, sidebars and live preview are saved as soon as they change (deferred while the
+        // theme quick-switch popover is open so live theme previewing never blocks on disk I/O).
+        if !ui::sidebar::is_theme_menu_open(self) {
+            config_store::sync_ui(self);
+        }
         // The window title shows the vault's name (see `config_store::sync_window_title`).
         config_store::sync_window_title(self, window);
 

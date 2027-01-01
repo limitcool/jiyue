@@ -981,7 +981,11 @@ class VaultService extends ChangeNotifier {
     }
   }
 
-  Future<SyncResultReport> executeSync({String deviceName = 'Android'}) async {
+  Future<SyncResultReport> executeSync({String? deviceName}) async {
+    final resolvedDevice = deviceName ??
+        (Platform.isIOS
+            ? 'iOS'
+            : (Platform.isAndroid ? 'Android' : 'Mobile'));
     if (_vaultDir == null || activeVault == null) {
       return SyncResultReport(
         success: false,
@@ -1009,7 +1013,7 @@ class VaultService extends ChangeNotifier {
     final rootPath = _vaultDir!.path;
     final configJson = jsonEncode(storeMap);
     final report = await Isolate.run(
-      () => _runSyncPathInIsolate(rootPath, configJson, deviceName),
+      () => _runSyncPathInIsolate(rootPath, configJson, resolvedDevice),
     );
 
     if (report.success) {

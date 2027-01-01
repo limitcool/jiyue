@@ -2179,4 +2179,40 @@ mod tests {
         assert!(bridge.search("jiyue-enc").is_empty());
         assert!(bridge.search("salt:").is_empty());
     }
+
+    #[test]
+    fn ios_keep_alive_matches_all_exported_c_symbols() {
+        use std::collections::BTreeSet;
+
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let lib_src = std::fs::read_to_string(manifest_dir.join("src/lib.rs"))
+            .expect("read jiyue-ffi lib.rs");
+        let keep_alive_src = std::fs::read_to_string(
+            manifest_dir.join("../../mobile/ios/JiyueFfi/Classes/JiyueFfiKeepAlive.c"),
+        )
+        .expect("read JiyueFfiKeepAlive.c");
+
+        let exported: BTreeSet<String> = lib_src
+            .lines()
+            .filter_map(|line| {
+                let rest = line.trim().strip_prefix("pub extern \"C\" fn ")?;
+                let name = rest.split('(').next()?.trim();
+                name.starts_with("jiyue_").then(|| name.to_string())
+            })
+            .collect();
+
+        let kept: BTreeSet<String> = keep_alive_src
+            .lines()
+            .filter_map(|line| {
+                let rest = line.trim().strip_prefix("extern void ")?;
+                let name = rest.split('(').next()?.trim();
+                name.starts_with("jiyue_").then(|| name.to_string())
+            })
+            .collect();
+
+        assert_eq!(
+            exported, kept,
+            "JiyueFfiKeepAlive.c symbols diverged from pub extern \"C\" exports in lib.rs"
+        );
+    }
 }

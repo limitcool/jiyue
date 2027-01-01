@@ -1,0 +1,127 @@
+name: iOS Build (unsigned IPA)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "5"
+  RUST_VERSION: "1.101.0"
+
+jobs:
+  ios:
+    name: iOS IPA (unsigned)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: version
+        name: Read version from workspace Cargo.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(awk -F'"' '/^\[workspace\.package\]/{f=1; next} /^\[/{f=0} f && /^version = /{print $2; exit}' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "no version found in [workspace.package] of Cargo.toml" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Version ${version}"
+
+      - name: Set up Rust (iOS arm64 target)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ios-ffi
+
+      - name: Ensure cmake
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v cmake >/dev/null || brew install cmake
+          cmake --version
+
+      - name: Build Rust FFI iOS XCFramework
+        run: python3 scripts/build-ios-ffi.py --locked --targets device
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter Dependencies & CocoaPods
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd mobile
+          flutter pub get --enforce-lockfile
+          cd ios
+          pod install --repo-update
+
+      - name: Build iOS Runner.app (unsigned)
+        working-directory: mobile
+        env:
+          CI: 'true'
+        run: flutter build ios --release --no-codesign
+
+      - name: Verify exported Rust FFI symbols in Runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="mobile/build/ios/iphoneos/Runner.app/Runner"
+          test -f "$bin"
+          syms=$(nm -gU "$bin")
+          missing=0
+          checked=0
+          for name in $(grep -oE 'jiyue_[a-z0-9_]+' mobile/ios/JiyueFfi/Classes/JiyueFfiKeepAlive.c | grep -v '^jiyue_ffi_keep_alive$' | sort -u); do
+            checked=$((checked + 1))
+            if ! printf '%s\n' "$syms" | grep -qE " _${name}\$"; then
+              echo "MISSING exported FFI symbol in Runner: _${name}" >&2
+              missing=$((missing + 1))
+            fi
+          done
+          if [ "$checked" -lt 25 ]; then
+            echo "ERROR: Expected at least 25 FFI symbols to check, got $checked" >&2
+            exit 1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "ERROR: $missing FFI symbols missing from Runner binary!" >&2
+            exit 1
+          fi
+          echo "Verified all $checked exported jiyue_* FFI symbols in $bin"
+
+      - name: Package unsigned IPA
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf build-ipa dist/Jiyue-*-ios-unsigned.ipa
+          mkdir -p build-ipa/Payload dist
+          cp -R mobile/build/ios/iphoneos/Runner.app build-ipa/Payload/Runner.app
+          (cd build-ipa && zip -qr "../dist/Jiyue-${VERSION}-ios-unsigned.ipa" Payload)
+          rm -rf build-ipa
+          ls -lh "dist/Jiyue-${VERSION}-ios-unsigned.ipa"
+          unzip -l "dist/Jiyue-${VERSION}-ios-unsigned.ipa" | head -n 20
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-unsigned-ipa
+          path: dist/*.ipa
+          retention-days: 14
+          if-no-files-found: error

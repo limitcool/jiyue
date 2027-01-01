@@ -226,6 +226,7 @@ void main() {
       img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
 
       final yPlane = Uint8List(imgSize * imgSize)..fillRange(0, imgSize * imgSize, 255);
+      final bgraPlane = Uint8List(imgSize * imgSize * 4)..fillRange(0, imgSize * imgSize * 4, 255);
       for (var my = 0; my < matrix.height; my++) {
         for (var mx = 0; mx < matrix.width; mx++) {
           if (matrix.get(mx, my) == 1) {
@@ -234,7 +235,13 @@ void main() {
             for (var dy = 0; dy < scale; dy++) {
               for (var dx = 0; dx < scale; dx++) {
                 canvas.setPixelRgb(startX + dx, startY + dy, 0, 0, 0);
-                yPlane[(startY + dy) * imgSize + (startX + dx)] = 0;
+                final offset = (startY + dy) * imgSize + (startX + dx);
+                yPlane[offset] = 0;
+                final px = offset * 4;
+                bgraPlane[px] = 0;
+                bgraPlane[px + 1] = 0;
+                bgraPlane[px + 2] = 0;
+                bgraPlane[px + 3] = 255;
               }
             }
           }
@@ -252,6 +259,14 @@ void main() {
         bytesPerRow: imgSize,
       );
       expect(decodedFromYuv, equals(payload));
+
+      final decodedFromBgra = QrDecoder.decodeFromBgra8888(
+        bytes: bgraPlane,
+        width: imgSize,
+        height: imgSize,
+        bytesPerRow: imgSize * 4,
+      );
+      expect(decodedFromBgra, equals(payload));
     });
   });
 

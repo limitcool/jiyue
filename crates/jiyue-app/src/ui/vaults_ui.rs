@@ -910,7 +910,7 @@ pub fn open_menu(app: &mut RustdianApp, pos: (f32, f32), window: &Window) {
             row.name.clone()
         });
         if row.current {
-            item = item.icon("check");
+            item = item.icon("check").selected(true);
         }
         let act = if row.current || row.missing {
             if row.missing {

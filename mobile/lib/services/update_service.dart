@@ -171,7 +171,12 @@ class UpdateService {
   }
 
   /// Selects the best APK asset for standard (GitHub) self-updating Android devices.
-  static ReleaseAsset? pickMobileAsset(List<ReleaseAsset> assets) {
+  /// Returns `null` on iOS so the update dialog shows release notes and links to Releases.
+  static ReleaseAsset? pickMobileAsset(
+    List<ReleaseAsset> assets, {
+    bool? isIos,
+  }) {
+    if (isIos ?? Platform.isIOS) return null;
     final apks = assets.where((a) {
       final lower = a.name.toLowerCase();
       return lower.endsWith('.apk') && !lower.contains('-foss');
@@ -194,6 +199,16 @@ class UpdateService {
 
     // 默认返回首个 APK
     return apks.first;
+  }
+
+  /// Selects the iOS `.ipa` release asset (unsigned sideload build), if published.
+  static ReleaseAsset? pickIosAsset(List<ReleaseAsset> assets) {
+    final ipas = assets
+        .where((a) => a.name.toLowerCase().endsWith('.ipa'))
+        .toList();
+    if (ipas.isEmpty) return null;
+    return ipas.where((a) => a.name.toLowerCase().contains('ios')).firstOrNull ??
+        ipas.first;
   }
 
   /// Parses raw HTML from GitHub `expanded_assets` endpoint into [ReleaseAsset] items.

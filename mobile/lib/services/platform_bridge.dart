@@ -5,10 +5,12 @@ import '../models/note.dart';
 const MethodChannel _platformChannel =
     MethodChannel('cool.jiyue.jiyue_mobile/platform');
 
-/// Thin cross-platform wrapper around lightweight Android platform intents.
+/// Thin cross-platform wrapper around lightweight Android/iOS platform intents.
 class PlatformBridge {
+  static bool get _isMobileHost => Platform.isAndroid || Platform.isIOS;
+
   static Future<SharedPayload?> consumePendingShare() async {
-    if (!Platform.isAndroid) return null;
+    if (!_isMobileHost) return null;
     try {
       final raw = await _platformChannel.invokeMethod<dynamic>('consumePendingShare');
       if (raw is Map) {
@@ -24,7 +26,7 @@ class PlatformBridge {
   }
 
   static void setShareListener(void Function(SharedPayload payload)? onShare) {
-    if (!Platform.isAndroid) return;
+    if (!_isMobileHost) return;
     if (onShare == null) {
       _platformChannel.setMethodCallHandler(null);
       return;
@@ -60,7 +62,7 @@ class PlatformBridge {
   }
 
   static Future<String?> pickDirectory() async {
-    if (!Platform.isAndroid) return null;
+    if (!_isMobileHost) return null;
     try {
       final res = await _platformChannel.invokeMethod<String>('pickDirectory');
       if (res == null || res.trim().isEmpty) return null;
@@ -71,7 +73,7 @@ class PlatformBridge {
   }
 
   static Future<Uint8List?> pickImageBytes() async {
-    if (!Platform.isAndroid) return null;
+    if (!_isMobileHost) return null;
     try {
       return await _platformChannel.invokeMethod<Uint8List>('pickImageBytes');
     } on MissingPluginException {
@@ -80,7 +82,7 @@ class PlatformBridge {
   }
 
   static Future<bool> shareFile(String filePath, {String title = '导出笔记'}) async {
-    if (!Platform.isAndroid) return false;
+    if (!_isMobileHost) return false;
     try {
       return await _platformChannel.invokeMethod<bool>('shareFile', <String, dynamic>{
             'filePath': filePath,

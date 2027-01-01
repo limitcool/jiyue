@@ -12,190 +12,283 @@ use gpui::{
 
 use super::files_ui::{self, Target};
 use super::icons::icon;
-use super::widgets::controls::{IconBtnSize, ListAction, PickIndex, icon_button_sized};
+use super::widgets::controls::{self, IconBtnSize, PickIndex, icon_button_sized};
 use super::widgets::line_input::LineInput;
-use super::widgets::overlay::{self, MenuItem};
+use super::widgets::overlay;
 use crate::theme::{
-    ACTIVITY_BAR_WIDTH, AppearanceMode, HEADER_HEIGHT, ICON_GAP, ICON_SIZE, RADIUS_M, RADIUS_S,
-    ROW_HEIGHT, SIDEBAR_WIDTH, ThemeKind,
+    ACTIVITY_BAR_WIDTH, ActiveTheme, AppearanceMode, HEADER_HEIGHT, ICON_GAP, ICON_SIZE, RADIUS_L,
+    RADIUS_M, RADIUS_S, ROW_HEIGHT, SIDEBAR_WIDTH, ThemeKind,
 };
 use crate::{AppCommand, RustdianApp, ViewportMode};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ThemeMenuAction {
-    FollowSystem,
-    PickTheme(ThemeKind),
-}
+const THEME_POPOVER_W: f32 = 244.0;
+const THEME_POPOVER_H: f32 = 276.0;
 
-struct ThemeMenu {
-    pos: (f32, f32),
+#[derive(Clone, Copy, Debug)]
+struct ThemePopover {
+    anchor: (f32, f32),
     win: (f32, f32),
-    items: Vec<MenuItem>,
-    acts: Vec<Option<ThemeMenuAction>>,
-    highlight: Option<usize>,
+    from_rail: bool,
 }
 
-/// Open state for the sidebar theme quick-switch menu.
+/// Open state for the sidebar theme quick-switch popover.
 #[derive(Default)]
 pub struct ThemeMenuState {
-    menu: Option<ThemeMenu>,
+    popover: Option<ThemePopover>,
 }
 
-fn build_theme_menu_rows(
+/// Whether the sidebar theme quick-switch popover is currently open.
+pub fn is_theme_menu_open(app: &RustdianApp) -> bool {
+    app.ext.theme_menu.popover.is_some()
+}
+
+fn theme_popover_rect(from_rail: bool, anchor: (f32, f32), win: (f32, f32)) -> (f32, f32) {
+    if from_rail {
+        let x = (ACTIVITY_BAR_WIDTH + 8.0).min((win.0 - THEME_POPOVER_W - 8.0).max(8.0));
+        let y = (win.1 - THEME_POPOVER_H - 12.0).max(8.0);
+        (x, y)
+    } else {
+        overlay::place_popover(
+            (anchor.0, anchor.1, 1.0, 22.0),
+            (THEME_POPOVER_W, THEME_POPOVER_H),
+            win,
+            overlay::EDGE_MARGIN,
+        )
+    }
+}
+
+/// Returns `(is_active_now, is_standby_pref)` for one theme option row.
+fn theme_row_state(
     mode: AppearanceMode,
     active: ThemeKind,
     light_pref: ThemeKind,
     dark_pref: ThemeKind,
-    system_is_dark: bool,
-) -> (Vec<MenuItem>, Vec<Option<ThemeMenuAction>>) {
-    let mut items = Vec::with_capacity(8);
-    let mut acts = Vec::with_capacity(8);
-
-    let sys_target = if system_is_dark {
-        dark_pref
-    } else {
-        light_pref
-    };
-    let mut sys_item = MenuItem::new(crate::t!("settings-appearance-system"))
-        .shortcut(sys_target.localized_name());
-    if mode == AppearanceMode::System {
-        sys_item = sys_item.icon("check");
-    }
-    items.push(sys_item);
-    acts.push(Some(ThemeMenuAction::FollowSystem));
-
-    items.push(MenuItem::separator());
-    acts.push(None);
-
-    for kind in ThemeKind::light_themes() {
-        let mut item =
-            MenuItem::new(kind.localized_name()).shortcut(crate::t!("settings-appearance-light"));
-        if mode != AppearanceMode::System && active == kind {
-            item = item.icon("check");
-        }
-        items.push(item);
-        acts.push(Some(ThemeMenuAction::PickTheme(kind)));
-    }
-
-    items.push(MenuItem::separator());
-    acts.push(None);
-
-    for kind in ThemeKind::dark_themes() {
-        let mut item =
-            MenuItem::new(kind.localized_name()).shortcut(crate::t!("settings-appearance-dark"));
-        if mode != AppearanceMode::System && active == kind {
-            item = item.icon("check");
-        }
-        items.push(item);
-        acts.push(Some(ThemeMenuAction::PickTheme(kind)));
-    }
-
-    (items, acts)
+    kind: ThemeKind,
+) -> (bool, bool) {
+    let is_active_now = active == kind;
+    let is_standby_pref = mode == AppearanceMode::System
+        && !is_active_now
+        && (kind == light_pref || kind == dark_pref);
+    (is_active_now, is_standby_pref)
 }
 
-fn open_theme_menu(app: &mut RustdianApp, pos: (f32, f32), window: &gpui::Window) {
-    if app.ext.theme_menu.menu.is_some() {
-        app.ext.theme_menu.menu = None;
+fn toggle_theme_menu(
+    app: &mut RustdianApp,
+    from_rail: bool,
+    anchor: (f32, f32),
+    window: &gpui::Window,
+) {
+    if app.ext.theme_menu.popover.is_some() {
+        app.ext.theme_menu.popover = None;
+        crate::config_store::sync_ui(app);
         return;
     }
     let size = window.viewport_size();
     let win = (f32::from(size.width), f32::from(size.height));
-    let (items, acts) = build_theme_menu_rows(
-        app.theme_mode,
-        app.theme.kind,
-        app.light_theme,
-        app.dark_theme,
-        app.system_is_dark,
-    );
-    app.ext.theme_menu.menu = Some(ThemeMenu {
-        pos,
+    app.ext.theme_menu.popover = Some(ThemePopover {
+        anchor,
         win,
-        items,
-        acts,
-        highlight: None,
+        from_rail,
     });
 }
 
-fn pick_theme_menu(app: &mut RustdianApp, idx: usize, cx: &mut Context<RustdianApp>) {
-    let act = app
-        .ext
-        .theme_menu
-        .menu
-        .as_ref()
-        .and_then(|m| m.acts.get(idx).copied().flatten());
-    app.ext.theme_menu.menu = None;
-    if let Some(act) = act {
-        match act {
-            ThemeMenuAction::FollowSystem => {
-                app.run_command(AppCommand::SetAppearanceMode(AppearanceMode::System));
-            }
-            ThemeMenuAction::PickTheme(kind) => {
-                app.run_command(AppCommand::SetTheme(kind));
-            }
-        }
-        crate::config_store::sync_ui(app);
-    }
+fn close_theme_menu(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
+    app.ext.theme_menu.popover = None;
+    crate::config_store::sync_ui(app);
     cx.notify();
 }
 
-/// Overlay layer for the sidebar palette quick-switch menu.
+/// Overlay layer for the sidebar palette quick-switch popover.
+/// Stays open while trying modes/themes and flushes config once on close for zero-jank switching.
 pub fn theme_menu_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyElement> {
-    let menu = app.ext.theme_menu.menu.as_ref()?;
+    let pop = app.ext.theme_menu.popover?;
     let t = app.theme;
-    let me = cx.entity();
-    let pick_me = me.clone();
-    let close_me = me.clone();
-    let on_select: PickIndex = Rc::new(
-        move |idx: &usize, _window: &mut gpui::Window, cx: &mut gpui::App| {
-            let idx = *idx;
-            pick_me.update(cx, |app, cx| pick_theme_menu(app, idx, cx));
-        },
-    );
-    let on_close = move |_: &MouseDownEvent, _: &mut gpui::Window, cx: &mut gpui::App| {
-        close_me.update(cx, |app, cx| {
-            app.ext.theme_menu.menu = None;
+    let (x, y) = theme_popover_rect(pop.from_rail, pop.anchor, pop.win);
+
+    let mode = app.theme_mode;
+    let active = app.theme.kind;
+    let light_pref = app.light_theme;
+    let dark_pref = app.dark_theme;
+    let system_is_dark = app.system_is_dark;
+
+    let mode_idx = match mode {
+        AppearanceMode::System => 0,
+        AppearanceMode::Light => 1,
+        AppearanceMode::Dark => 2,
+    };
+    let sys_lbl = crate::t!("settings-appearance-system");
+    let light_lbl = crate::t!("settings-appearance-light");
+    let dark_lbl = crate::t!("settings-appearance-dark");
+    let mode_opts = [sys_lbl.as_str(), light_lbl.as_str(), dark_lbl.as_str()];
+    let mode_entity = cx.entity();
+    let on_mode: PickIndex = Rc::new(move |idx: &usize, _, cx| {
+        let next = match *idx {
+            0 => AppearanceMode::System,
+            1 => AppearanceMode::Light,
+            _ => AppearanceMode::Dark,
+        };
+        mode_entity.update(cx, |this, cx| {
+            this.run_command(AppCommand::SetAppearanceMode(next));
             cx.notify();
         });
+    });
+
+    let build_group = |title: String, kinds: &[ThemeKind], cx: &mut Context<RustdianApp>| {
+        let mut group = div().flex().flex_col().gap(px(2.0)).child(
+            div()
+                .px(px(6.0))
+                .pb(px(2.0))
+                .text_size(px(11.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.tx3)
+                .child(SharedString::from(title)),
+        );
+        for &kind in kinds {
+            let preview = ActiveTheme::from_kind(kind);
+            let (is_active_now, is_standby_pref) =
+                theme_row_state(mode, active, light_pref, dark_pref, kind);
+            let swatch = div()
+                .flex_none()
+                .size(px(18.0))
+                .rounded_full()
+                .bg(preview.surface)
+                .border_1()
+                .border_color(if is_active_now {
+                    t.ac
+                } else {
+                    preview.border_strong
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().size(px(7.0)).rounded_full().bg(preview.ac));
+            let row = div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .h(px(32.0))
+                .px(px(8.0))
+                .rounded(px(RADIUS_M))
+                .cursor_pointer()
+                .when(is_active_now, |d| d.bg(t.ac_soft))
+                .when(!is_active_now, |d| d.hover(|s| s.bg(t.hover)))
+                .child(swatch)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(13.0))
+                        .font_weight(if is_active_now {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(if is_active_now { t.ac } else { t.tx })
+                        .child(SharedString::from(kind.localized_name())),
+                )
+                .when(is_active_now, |d| d.child(icon("check", 14.0, t.ac)))
+                .when(is_standby_pref, |d| d.child(icon("check", 12.5, t.tx3)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        let keep_system = this.theme_mode == AppearanceMode::System
+                            && kind.is_dark() == system_is_dark;
+                        if keep_system {
+                            if kind.is_dark() {
+                                this.run_command(AppCommand::SetDarkTheme(kind));
+                            } else {
+                                this.run_command(AppCommand::SetLightTheme(kind));
+                            }
+                        } else {
+                            this.run_command(AppCommand::SetTheme(kind));
+                        }
+                        cx.notify();
+                    }),
+                );
+            group = group.child(row);
+        }
+        group
     };
-    Some(overlay::context_menu(
-        &t,
-        &menu.items,
-        menu.highlight,
-        menu.pos,
-        menu.win,
-        on_select,
-        on_close,
-    ))
+
+    let light_group = build_group(
+        crate::t!("settings-light-theme"),
+        &ThemeKind::light_themes(),
+        cx,
+    );
+    let dark_group = build_group(
+        crate::t!("settings-dark-theme"),
+        &ThemeKind::dark_themes(),
+        cx,
+    );
+
+    let card = div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(THEME_POPOVER_W))
+        .p(px(10.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .rounded(px(RADIUS_L))
+        .border_1()
+        .border_color(t.border_default)
+        .bg(t.elevated)
+        .shadow(t.shadow_popover())
+        .font_family(crate::ui::fonts::ui_name())
+        .text_color(t.tx)
+        .child(controls::segmented_full(&t, &mode_opts, mode_idx, on_mode))
+        .child(light_group)
+        .child(div().w_full().h(px(1.0)).bg(t.border_subtle))
+        .child(dark_group)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+
+    let close = cx.listener(|this, _, _, cx| close_theme_menu(this, cx));
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, close)
+            .child(card)
+            .into_any_element(),
+    )
 }
 
-/// Handles keyboard navigation while the theme quick-switch menu is open.
+/// Handles keyboard navigation while the theme quick-switch popover is open.
 pub fn handle_theme_menu_key(
     app: &mut RustdianApp,
     ev: &KeyDownEvent,
     cx: &mut Context<RustdianApp>,
 ) -> bool {
-    let key = ev.keystroke.key.as_str();
-    let Some(menu) = app.ext.theme_menu.menu.as_ref() else {
+    if !is_theme_menu_open(app) {
         return false;
-    };
-    match overlay::menu_action(key, &menu.items, menu.highlight) {
-        ListAction::Close => {
-            app.ext.theme_menu.menu = None;
+    }
+    let key = ev.keystroke.key.as_str();
+    match key {
+        "escape" | "enter" => {
+            close_theme_menu(app, cx);
+            true
+        }
+        "down" | "up" => {
+            let order = [
+                ThemeKind::Paper,
+                ThemeKind::Fog,
+                ThemeKind::Ink,
+                ThemeKind::Moss,
+                ThemeKind::Graphite,
+            ];
+            let cur = order.iter().position(|&k| k == app.theme.kind).unwrap_or(0);
+            let next_idx = if key == "down" {
+                (cur + 1) % order.len()
+            } else {
+                (cur + order.len() - 1) % order.len()
+            };
+            app.run_command(AppCommand::SetTheme(order[next_idx]));
             cx.notify();
             true
         }
-        ListAction::Highlight(i) => {
-            if let Some(menu) = app.ext.theme_menu.menu.as_mut() {
-                menu.highlight = Some(i);
-            }
-            cx.notify();
-            true
-        }
-        ListAction::Pick(i) => {
-            pick_theme_menu(app, i, cx);
-            true
-        }
-        ListAction::Ignore => false,
+        _ => false,
     }
 }
 
@@ -423,29 +516,43 @@ pub fn render_activity_bar(
                 files_ui::open_trash_view(this, cx);
             }),
         ))
-        .child(
-            rail_action_btn("rail_theme", "palette")
-                .tooltip(overlay::tooltip(
-                    t,
-                    format!(
-                        "{} · {}",
-                        crate::t!("palette-cycle-theme"),
-                        t.kind.localized_name()
-                    ),
-                ))
+        .child({
+            let theme_open = is_theme_menu_open(app);
+            div()
+                .id("rail_theme")
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_none()
+                .size(px(30.0))
+                .rounded(px(RADIUS_M))
+                .cursor_pointer()
+                .when(theme_open, |d| d.bg(t.ac_soft))
+                .when(!theme_open, |d| {
+                    d.hover(|s| s.bg(t.hover)).tooltip(overlay::tooltip(
+                        t,
+                        format!(
+                            "{} · {}",
+                            crate::t!("palette-cycle-theme"),
+                            t.kind.localized_name()
+                        ),
+                    ))
+                })
+                .child(icon("palette", 16.0, if theme_open { t.ac } else { t.tx3 }))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        open_theme_menu(
+                        toggle_theme_menu(
                             this,
-                            (f32::from(ev.position.x) + 8.0, f32::from(ev.position.y)),
+                            true,
+                            (f32::from(ev.position.x), f32::from(ev.position.y)),
                             window,
                         );
                         cx.notify();
                     }),
-                ),
-        )
+                )
+        })
         .child({
             let has_update = matches!(
                 app.settings.update,
@@ -643,29 +750,33 @@ fn minimal_nav_strip(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl I
                 files_ui::open_trash_view(this, cx);
             }),
         ))
-        .child(
-            act_btn("min_nav_theme", "palette", false)
-                .tooltip(overlay::tooltip(
-                    t,
-                    format!(
-                        "{} · {}",
-                        crate::t!("palette-cycle-theme"),
-                        t.kind.localized_name()
-                    ),
-                ))
+        .child({
+            let theme_open = is_theme_menu_open(app);
+            act_btn("min_nav_theme", "palette", theme_open)
+                .when(!theme_open, |d| {
+                    d.tooltip(overlay::tooltip(
+                        t,
+                        format!(
+                            "{} · {}",
+                            crate::t!("palette-cycle-theme"),
+                            t.kind.localized_name()
+                        ),
+                    ))
+                })
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        open_theme_menu(
+                        toggle_theme_menu(
                             this,
-                            (f32::from(ev.position.x) + 8.0, f32::from(ev.position.y)),
+                            false,
+                            (f32::from(ev.position.x), f32::from(ev.position.y)),
                             window,
                         );
                         cx.notify();
                     }),
-                ),
-        )
+                )
+        })
         .child(
             act_btn("min_nav_settings", "settings", false).on_mouse_down(
                 MouseButton::Left,
@@ -1850,60 +1961,59 @@ mod tests {
     }
 
     #[test]
-    fn theme_menu_lists_system_and_all_five_themes() {
-        use super::{AppearanceMode, ThemeKind, ThemeMenuAction, build_theme_menu_rows};
+    fn theme_popover_anchors_cleanly_and_tracks_active_and_standby_prefs() {
+        use super::{
+            ACTIVITY_BAR_WIDTH, AppearanceMode, THEME_POPOVER_H, ThemeKind, theme_popover_rect,
+            theme_row_state,
+        };
 
-        let (sys_items, sys_acts) = build_theme_menu_rows(
-            AppearanceMode::System,
-            ThemeKind::Moss,
-            ThemeKind::Paper,
-            ThemeKind::Moss,
-            true,
-        );
-        assert_eq!(sys_items.len(), 8);
-        assert_eq!(sys_items[0].icon, Some("check"));
-        assert!(sys_items[1].separator);
-        assert!(sys_items[4].separator);
-        assert!(sys_items[1..].iter().all(|item| item.icon.is_none()));
-        assert_eq!(sys_acts[0], Some(ThemeMenuAction::FollowSystem));
-        assert_eq!(
-            sys_acts[2],
-            Some(ThemeMenuAction::PickTheme(ThemeKind::Paper))
-        );
-        assert_eq!(
-            sys_acts[3],
-            Some(ThemeMenuAction::PickTheme(ThemeKind::Fog))
-        );
-        assert_eq!(
-            sys_acts[5],
-            Some(ThemeMenuAction::PickTheme(ThemeKind::Ink))
-        );
-        assert_eq!(
-            sys_acts[6],
-            Some(ThemeMenuAction::PickTheme(ThemeKind::Moss))
-        );
-        assert_eq!(
-            sys_acts[7],
-            Some(ThemeMenuAction::PickTheme(ThemeKind::Graphite))
-        );
+        let (rx, ry) = theme_popover_rect(true, (20.0, 740.0), (1280.0, 800.0));
+        assert_eq!(rx, ACTIVITY_BAR_WIDTH + 8.0);
+        assert_eq!(ry, 800.0 - THEME_POPOVER_H - 12.0);
 
-        let (dark_items, _) = build_theme_menu_rows(
-            AppearanceMode::Dark,
-            ThemeKind::Moss,
-            ThemeKind::Paper,
-            ThemeKind::Moss,
-            true,
-        );
-        assert_eq!(dark_items[0].icon, None);
-        assert_eq!(dark_items[6].icon, Some("check"));
+        let (mx, my) = theme_popover_rect(false, (120.0, 40.0), (1280.0, 800.0));
+        assert_eq!(mx, 120.0);
+        assert_eq!(my, 62.0);
 
-        let (light_items, _) = build_theme_menu_rows(
-            AppearanceMode::Light,
-            ThemeKind::Fog,
-            ThemeKind::Fog,
-            ThemeKind::Ink,
-            false,
+        assert_eq!(
+            theme_row_state(
+                AppearanceMode::System,
+                ThemeKind::Moss,
+                ThemeKind::Paper,
+                ThemeKind::Moss,
+                ThemeKind::Moss
+            ),
+            (true, false)
         );
-        assert_eq!(light_items[3].icon, Some("check"));
+        assert_eq!(
+            theme_row_state(
+                AppearanceMode::System,
+                ThemeKind::Moss,
+                ThemeKind::Paper,
+                ThemeKind::Moss,
+                ThemeKind::Paper
+            ),
+            (false, true)
+        );
+        assert_eq!(
+            theme_row_state(
+                AppearanceMode::System,
+                ThemeKind::Moss,
+                ThemeKind::Paper,
+                ThemeKind::Moss,
+                ThemeKind::Fog
+            ),
+            (false, false)
+        );
+        assert_eq!(
+            theme_row_state(
+                AppearanceMode::Dark,
+                ThemeKind::Ink,
+                ThemeKind::Paper,
+                ThemeKind::Ink,
+                ThemeKind::Paper
+            ),
+            (false, false)
+        );
     }
 }

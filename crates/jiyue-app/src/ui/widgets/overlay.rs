@@ -116,6 +116,7 @@ pub struct MenuItem {
     pub shortcut: Option<String>,
     pub danger: bool,
     pub enabled: bool,
+    pub selected: bool,
     pub separator: bool,
 }
 
@@ -128,6 +129,7 @@ impl MenuItem {
             shortcut: None,
             danger: false,
             enabled: true,
+            selected: false,
             separator: false,
         }
     }
@@ -161,6 +163,11 @@ impl MenuItem {
         self
     }
 
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
     fn row_height(&self) -> f32 {
         if self.separator {
             MENU_SEP_H
@@ -170,10 +177,14 @@ impl MenuItem {
     }
 }
 
+fn raw_menu_height(items: &[MenuItem]) -> f32 {
+    let rows: f32 = items.iter().map(MenuItem::row_height).sum();
+    rows + 2.0 * MENU_PAD
+}
+
 /// Height of a menu with these rows, capped at `MENU_MAX_H` (the rest scrolls).
 pub fn menu_height(items: &[MenuItem]) -> f32 {
-    let rows: f32 = items.iter().map(MenuItem::row_height).sum();
-    (rows + 2.0 * MENU_PAD).min(MENU_MAX_H)
+    raw_menu_height(items).min(MENU_MAX_H)
 }
 
 /// Key handling for a context menu. `highlight` is the highlighted row, if any. Up and Down move
@@ -420,13 +431,15 @@ pub fn context_menu(
     let size = (MENU_WIDTH, menu_height(items));
     let (x, y) = place_menu(pos, size, window, EDGE_MARGIN);
 
+    let needs_scroll = raw_menu_height(items) > MENU_MAX_H;
     let mut list = div()
         .id("widgets-context-menu")
         .flex()
         .flex_col()
         .py(px(MENU_PAD))
-        .max_h(px(MENU_MAX_H))
-        .overflow_y_scroll();
+        .when(needs_scroll, |d| {
+            d.max_h(px(MENU_MAX_H)).overflow_y_scroll()
+        });
     for (i, item) in items.iter().enumerate() {
         if item.separator {
             list = list.child(
@@ -440,10 +453,13 @@ pub fn context_menu(
             );
             continue;
         }
+        let is_selected = item.selected && item.enabled;
         let fg = if !item.enabled {
             t.tx3
         } else if item.danger {
             t.danger
+        } else if is_selected {
+            t.ac
         } else {
             t.tx
         };
@@ -457,6 +473,7 @@ pub fn context_menu(
             .px(px(10.0))
             .rounded(px(RADIUS_S))
             .text_color(fg)
+            .when(is_selected, |d| d.font_weight(FontWeight::MEDIUM))
             .child(match item.icon {
                 Some(name) => icon(name, ICON_SIZE, fg).into_any_element(),
                 None => div().w(px(ICON_SIZE)).into_any_element(),
@@ -472,7 +489,7 @@ pub fn context_menu(
             row = row.child(
                 div()
                     .text_size(px(11.5))
-                    .text_color(t.tx3)
+                    .text_color(if is_selected { t.ac } else { t.tx3 })
                     .child(SharedString::from(text.clone())),
             );
         }
@@ -480,7 +497,7 @@ pub fn context_menu(
             row = row.opacity(0.6);
         } else {
             row = row.cursor_pointer();
-            if highlight == Some(i) {
+            if is_selected || highlight == Some(i) {
                 row = row.bg(t.ac_soft);
             } else {
                 row = row.hover(|s| s.bg(t.hover));

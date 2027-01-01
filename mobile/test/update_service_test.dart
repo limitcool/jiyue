@@ -179,6 +179,15 @@ void main() {
       ];
       expect(UpdateService.pickMobileAsset(onlyFoss), isNull);
       expect(kIsFossBuild, isFalse);
+
+      final withIos = [
+        ...assets,
+        ReleaseAsset(name: 'Jiyue-0.7.1-ios-unsigned.ipa', downloadUrl: 'https://.../ios.ipa', size: 400),
+      ];
+      expect(UpdateService.pickMobileAsset(withIos, isIos: true), isNull);
+      final iosAsset = UpdateService.pickIosAsset(withIos);
+      expect(iosAsset, isNotNull);
+      expect(iosAsset!.name, equals('Jiyue-0.7.1-ios-unsigned.ipa'));
     });
 
     test('formatFileSize formats bytes to MB/KB correctly', () {

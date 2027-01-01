@@ -64,6 +64,33 @@ class QrDecoder {
     return _decodeLuminanceSource(source, tryInverted: false);
   }
 
+  /// Decodes a QR code directly from an iOS BGRA8888 camera frame buffer.
+  static String? decodeFromBgra8888({
+    required Uint8List bytes,
+    required int width,
+    required int height,
+    required int bytesPerRow,
+  }) {
+    if (width <= 0 || height <= 0 || bytes.isEmpty) return null;
+    final luminances = Int8List(width * height);
+
+    for (var y = 0; y < height; y++) {
+      final rowStart = y * bytesPerRow;
+      if (rowStart + width * 4 > bytes.length) break;
+      final dstStart = y * width;
+      for (var x = 0; x < width; x++) {
+        final px = rowStart + x * 4;
+        final b = bytes[px];
+        final g = bytes[px + 1];
+        final r = bytes[px + 2];
+        luminances[dstStart + x] = ((r + (g << 1) + b) >> 2);
+      }
+    }
+
+    final source = RGBLuminanceSource.crop(luminances, width, height, 0, 0, width, height);
+    return _decodeLuminanceSource(source, tryInverted: false);
+  }
+
   static String? _decodeLuminanceSource(
     LuminanceSource source, {
     required bool tryInverted,

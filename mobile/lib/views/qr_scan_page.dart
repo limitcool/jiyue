@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -96,7 +97,9 @@ class _QrScanPageState extends State<QrScanPage> {
       description,
       ResolutionPreset.medium,
       enableAudio: false,
-      imageFormatGroup: ImageFormatGroup.yuv420,
+      imageFormatGroup: Platform.isIOS
+          ? ImageFormatGroup.bgra8888
+          : ImageFormatGroup.yuv420,
     );
     try {
       await controller.initialize();
@@ -130,18 +133,26 @@ class _QrScanPageState extends State<QrScanPage> {
     _decodingFrame = true;
 
     final plane = image.planes.first;
-    final yBytes = Uint8List.fromList(plane.bytes);
+    final rawBytes = Uint8List.fromList(plane.bytes);
+    final isBgra = image.format.group == ImageFormatGroup.bgra8888;
     final width = image.width;
     final height = image.height;
     final bytesPerRow = plane.bytesPerRow;
 
     Isolate.run(
-      () => QrDecoder.decodeFromYuvPlane(
-        yBytes: yBytes,
-        width: width,
-        height: height,
-        bytesPerRow: bytesPerRow,
-      ),
+      () => isBgra
+          ? QrDecoder.decodeFromBgra8888(
+              bytes: rawBytes,
+              width: width,
+              height: height,
+              bytesPerRow: bytesPerRow,
+            )
+          : QrDecoder.decodeFromYuvPlane(
+              yBytes: rawBytes,
+              width: width,
+              height: height,
+              bytesPerRow: bytesPerRow,
+            ),
     ).then((decoded) {
       _decodingFrame = false;
       if (decoded != null && decoded.isNotEmpty && mounted && !_isScanned) {
