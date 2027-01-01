@@ -46,6 +46,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ios-ffi
+          cache-on-failure: true
 
       - name: Ensure cmake
         shell: bash

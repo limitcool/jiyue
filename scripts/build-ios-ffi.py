@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEPLOYMENT_TARGET = "14.0"
+DEPLOYMENT_TARGET = "15.0"
 
 
 def ensure_rust_targets(repo_root: Path, targets: list[str]) -> None:

@@ -7,7 +7,7 @@ Pod::Spec.new do |s|
   s.author           = { 'limitcool' => 'initcoool@gmail.com' }
   s.source           = { :path => '.' }
 
-  s.platform         = :ios, '14.0'
+  s.platform         = :ios, '15.0'
   s.static_framework = true
   s.source_files     = 'Classes/**/*.{h,c}'
   s.public_header_files = 'Classes/**/*.h'
