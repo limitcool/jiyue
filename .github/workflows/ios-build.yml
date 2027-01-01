@@ -87,17 +87,20 @@ jobs:
           bin="mobile/build/ios/iphoneos/Runner.app/Runner"
           test -f "$bin"
           ls -lh "$bin"
-          syms=$(nm -gU "$bin")
-          exports=$(xcrun dyld_info -exports "$bin")
+          syms_file=$(mktemp)
+          exports_file=$(mktemp)
+          trap 'rm -f "$syms_file" "$exports_file"' EXIT
+          nm -gU "$bin" > "$syms_file"
+          xcrun dyld_info -exports "$bin" > "$exports_file"
           missing=0
           checked=0
           for name in $(grep -oE 'jiyue_[a-z0-9_]+' mobile/ios/JiyueFfi/Classes/JiyueFfiKeepAlive.c | grep -v '^jiyue_ffi_keep_alive$' | sort -u); do
             checked=$((checked + 1))
-            if ! printf '%s\n' "$syms" | grep -qE " _${name}\$"; then
+            if ! grep -qE " _${name}\$" "$syms_file"; then
               echo "MISSING in nm -gU: _${name}" >&2
               missing=$((missing + 1))
             fi
-            if ! printf '%s\n' "$exports" | grep -qE " _${name}\$"; then
+            if ! grep -qE " _${name}\$" "$exports_file"; then
               echo "MISSING in dyld_info -exports: _${name}" >&2
               missing=$((missing + 1))
             fi
@@ -109,8 +112,8 @@ jobs:
           if [ "$missing" -ne 0 ]; then
             echo "--- Diagnostics ---" >&2
             ls -la mobile/build/ios/iphoneos/Runner.app/Frameworks || true
-            nm "$bin" | grep -i jiyue | head -n 40 || true
-            xcrun dyld_info -exports "$bin" | grep -i jiyue | head -n 40 || true
+            grep -i jiyue "$syms_file" | head -n 40 || true
+            grep -i jiyue "$exports_file" | head -n 40 || true
             echo "ERROR: $missing FFI symbol checks failed!" >&2
             exit 1
           fi
