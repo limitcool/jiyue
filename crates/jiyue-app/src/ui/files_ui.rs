@@ -56,7 +56,7 @@ use gpui::{
 };
 
 use crate::ui::ext::{ExtCommand, ExtEvent, PaletteCommand, ToastKind};
-use crate::ui::widgets::line_input::{LineInput, LineInputEvent};
+use crate::ui::widgets::line_input::{LineInput, LineInputBlur, LineInputEvent};
 use crate::{AppCommand, RustdianApp};
 
 pub use pure::Target;
@@ -160,6 +160,7 @@ pub struct Inline {
     pub input: Entity<LineInput>,
     pub error: Option<String>,
     _sub: Subscription,
+    _blur_sub: Subscription,
 }
 
 /// The undo toast: a message and an action that reverts the operation.
@@ -336,20 +337,35 @@ pub fn overlay_open(app: &RustdianApp) -> bool {
 // Shared helpers used by the sub-modules and the sidebar, tab strip and crumb.
 // ---------------------------------------------------------------------------
 
+fn app_window_handle(cx: &gpui::App) -> Option<gpui::AnyWindowHandle> {
+    cx.active_window()
+        .filter(|h| h.downcast::<RustdianApp>().is_some())
+        .or_else(|| {
+            cx.windows()
+                .into_iter()
+                .find(|h| h.downcast::<RustdianApp>().is_some())
+        })
+}
+
 /// Runs `f` with the window once the current event is over. Entities that are updated from a
-/// subscription or a timer have no `Window`; this gets one from the active window handle.
+/// subscription or a timer have no `Window`; this prefers the active window and falls back to the
+/// app's own window handle (on Linux `active_window()` reflects `keyboard_focused_window`, which
+/// can be `None` on blur or across compositor focus transitions).
 fn with_window(
     cx: &mut Context<RustdianApp>,
     f: impl FnOnce(&mut RustdianApp, &mut Window, &mut Context<RustdianApp>) + 'static,
 ) {
-    let Some(handle) = cx.active_window() else {
+    let Some(handle) = app_window_handle(cx) else {
+        eprintln!("files_ui: no app window handle available for deferred action");
         return;
     };
     let weak = cx.weak_entity();
     cx.spawn(async move |_, cx| {
-        let _ = cx.update_window(handle, |_, window, cx| {
+        if let Err(err) = cx.update_window(handle, |_, window, cx| {
             let _ = weak.update(cx, |app, cx| f(app, window, cx));
-        });
+        }) {
+            eprintln!("files_ui: failed to update window for deferred action: {err}");
+        }
     })
     .detach();
 }
@@ -591,10 +607,24 @@ pub fn start_inline(app: &mut RustdianApp, kind: InlineKind, cx: &mut Context<Ru
                 }
                 cx.notify();
             }
-            LineInputEvent::Submit(text) => commit_inline(app, text.clone(), cx),
+            LineInputEvent::Submit(text) => commit_inline(app, text.clone(), false, cx),
             LineInputEvent::Cancel => {
                 app.ext.files.inline = None;
                 cx.notify();
+            }
+        },
+    );
+    let blur_sub = cx.subscribe(
+        &input,
+        |app: &mut RustdianApp, _, ev: &LineInputBlur, cx| {
+            let is_rename = app
+                .ext
+                .files
+                .inline
+                .as_ref()
+                .is_some_and(|i| matches!(i.kind, InlineKind::Rename { .. }));
+            if is_rename {
+                commit_inline(app, ev.0.clone(), true, cx);
             }
         },
     );
@@ -604,6 +634,7 @@ pub fn start_inline(app: &mut RustdianApp, kind: InlineKind, cx: &mut Context<Ru
         input,
         error: None,
         _sub: sub,
+        _blur_sub: blur_sub,
     });
     // The focus moves on the next frame: this frame's render would otherwise hand the keyboard
     // back to the editor (the open menu's overlay has just closed).
@@ -631,8 +662,14 @@ fn inline_error(app: &RustdianApp, text: &str) -> Option<String> {
     pure::validate_item_name(&name).err()
 }
 
-/// Enter in an inline row: creates or renames. An invalid name keeps the row open with the hint.
-fn commit_inline(app: &mut RustdianApp, text: String, cx: &mut Context<RustdianApp>) {
+/// Commits an inline row (on Enter, or on blur for renames). On Enter an invalid name keeps the
+/// row open with the hint; on blur it closes the row and reports the error via a toast.
+fn commit_inline(
+    app: &mut RustdianApp,
+    text: String,
+    from_blur: bool,
+    cx: &mut Context<RustdianApp>,
+) {
     let Some(kind) = app.ext.files.inline.as_ref().map(|i| i.kind.clone()) else {
         return;
     };
@@ -652,7 +689,10 @@ fn commit_inline(app: &mut RustdianApp, text: String, cx: &mut Context<RustdianA
     };
     if !name.is_empty() {
         if let Err(message) = pure::validate_item_name(&name) {
-            if let Some(inline) = app.ext.files.inline.as_mut() {
+            if from_blur {
+                app.ext.files.inline = None;
+                app.toast(ToastKind::Error, message);
+            } else if let Some(inline) = app.ext.files.inline.as_mut() {
                 inline.error = Some(message);
             }
             cx.notify();

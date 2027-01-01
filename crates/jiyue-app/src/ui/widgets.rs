@@ -28,7 +28,7 @@ pub use controls::{
     select, select_action, setting_card, slider, spinner, stepper, toggle,
 };
 #[allow(unused_imports)]
-pub use line_input::{LineInput, LineInputEvent};
+pub use line_input::{LineInput, LineInputBlur, LineInputEvent};
 #[allow(unused_imports)]
 pub use overlay::{
     MenuItem, confirm_dialog, context_menu, is_escape, menu_action, modal, place_menu,

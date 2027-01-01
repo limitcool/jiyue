@@ -17,7 +17,8 @@ use gpui::{
     Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, Render, ShapedLine, SharedString,
-    Style, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, font, point,
+    Style, Subscription, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill,
+    font, point,
     prelude::*, px, relative, size,
 };
 
@@ -194,9 +195,15 @@ pub struct LineInput {
     selecting: bool,
     caret_on: bool,
     layout: Option<PaintLayout>,
+    focus_out: Option<Subscription>,
 }
 
+/// Emitted when the input loses keyboard focus, carrying its current text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineInputBlur(pub String);
+
 impl EventEmitter<LineInputEvent> for LineInput {}
+impl EventEmitter<LineInputBlur> for LineInput {}
 
 impl Focusable for LineInput {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -237,6 +244,7 @@ impl LineInput {
             selecting: false,
             caret_on: true,
             layout: None,
+            focus_out: None,
         }
     }
 
@@ -944,6 +952,15 @@ pub fn scroll_for_caret(caret_x: f32, total_w: f32, scroll: f32, view_w: f32) ->
 
 impl Render for LineInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.focus_out.is_none() {
+            let sub = cx.on_focus_out(&self.focus_handle, window, |this, _, _, cx| {
+                if !this.disabled {
+                    this.commit_marked();
+                    cx.emit(LineInputBlur(this.state.text().to_string()));
+                }
+            });
+            self.focus_out = Some(sub);
+        }
         let latest = crate::theme::current_theme();
         if self.theme.kind != latest.kind {
             self.theme = latest;
