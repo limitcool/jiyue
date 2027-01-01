@@ -163,7 +163,13 @@ pub struct RustdianApp {
     pub settings_watch_live: bool,
     /// Re-checks the configuration files when the window is activated again (focus).
     pub activation_sub: Option<gpui::Subscription>,
+    /// Tracks OS light/dark appearance changes for `AppearanceMode::System`.
+    pub appearance_sub: Option<gpui::Subscription>,
     pub theme: ActiveTheme,
+    pub theme_mode: theme::AppearanceMode,
+    pub light_theme: ThemeKind,
+    pub dark_theme: ThemeKind,
+    pub system_is_dark: bool,
     pub ui_style: theme::UiStyle,
     pub ui_style_onboarding_open: bool,
     pub zen_mode: bool,
@@ -332,7 +338,20 @@ impl RustdianApp {
             configs: Default::default(),
             settings_watch_live: false,
             activation_sub: None,
+            appearance_sub: None,
             theme: ActiveTheme::from_kind(kind),
+            theme_mode: if kind.is_dark() {
+                theme::AppearanceMode::Dark
+            } else {
+                theme::AppearanceMode::Light
+            },
+            light_theme: if kind.is_dark() {
+                ThemeKind::Paper
+            } else {
+                kind
+            },
+            dark_theme: if kind.is_dark() { kind } else { ThemeKind::Ink },
+            system_is_dark: kind.is_dark(),
             ui_style: theme::UiStyle::PaperFloat,
             ui_style_onboarding_open: false,
             zen_mode: false,
@@ -391,6 +410,10 @@ impl RustdianApp {
         // The interface preferences of the last run (the theme comes from `--theme` or the saved
         // value, see `parse_args`). Written back by `config_store::sync_ui` when they change.
         let ui = app.configs.ui_prefs_on_disk();
+        app.theme_mode = theme::AppearanceMode::from_name(ui.resolved_theme_mode());
+        app.light_theme =
+            ThemeKind::from_name(ui.resolved_light_theme()).unwrap_or(ThemeKind::Paper);
+        app.dark_theme = ThemeKind::from_name(ui.resolved_dark_theme()).unwrap_or(ThemeKind::Ink);
         app.ui_style = theme::UiStyle::from_name(ui.ui_style_name()).unwrap_or_default();
         theme::set_current_ui_style(app.ui_style);
         app.ui_style_onboarding_open = !ui.has_chosen_ui_style() && open.is_none();
@@ -1237,10 +1260,30 @@ impl RustdianApp {
         }
     }
 
-    /// Cycles through the five themes (Ctrl+T).
+    /// Resolves and applies the active theme based on `theme_mode`, `light_theme`, `dark_theme`,
+    /// and `system_is_dark`.
+    pub fn apply_resolved_theme(&mut self) {
+        let target = match self.theme_mode {
+            theme::AppearanceMode::System => {
+                if self.system_is_dark {
+                    self.dark_theme
+                } else {
+                    self.light_theme
+                }
+            }
+            theme::AppearanceMode::Light => self.light_theme,
+            theme::AppearanceMode::Dark => self.dark_theme,
+        };
+        if self.theme.kind != target {
+            self.theme = ActiveTheme::from_kind(target);
+            theme::set_current_theme(target);
+        }
+    }
+
+    /// Cycles through all 5 built-in themes (Ctrl+T), updating the matching light/dark preference.
     pub fn cycle_theme(&mut self) {
-        self.theme = ActiveTheme::from_kind(self.theme.kind.next());
-        theme::set_current_theme(self.theme.kind);
+        let next = self.theme.kind.next();
+        self.run_command(AppCommand::SetTheme(next));
     }
 
     /// Toggle heading collapse
@@ -1313,6 +1356,9 @@ pub enum AppCommand {
     SaveNote,
     CycleTheme,
     SetTheme(ThemeKind),
+    SetAppearanceMode(theme::AppearanceMode),
+    SetLightTheme(ThemeKind),
+    SetDarkTheme(ThemeKind),
     OpenGraph,
     /// Splits when there is no split, closes the split otherwise.
     ToggleSplit,
@@ -1364,8 +1410,30 @@ impl RustdianApp {
             AppCommand::SaveNote => self.save_requested = true,
             AppCommand::CycleTheme => self.cycle_theme(),
             AppCommand::SetTheme(kind) => {
-                self.theme = ActiveTheme::from_kind(kind);
-                theme::set_current_theme(kind);
+                if kind.is_dark() {
+                    self.dark_theme = kind;
+                    self.theme_mode = theme::AppearanceMode::Dark;
+                } else {
+                    self.light_theme = kind;
+                    self.theme_mode = theme::AppearanceMode::Light;
+                }
+                self.apply_resolved_theme();
+            }
+            AppCommand::SetAppearanceMode(mode) => {
+                self.theme_mode = mode;
+                self.apply_resolved_theme();
+            }
+            AppCommand::SetLightTheme(kind) => {
+                if !kind.is_dark() {
+                    self.light_theme = kind;
+                    self.apply_resolved_theme();
+                }
+            }
+            AppCommand::SetDarkTheme(kind) => {
+                if kind.is_dark() {
+                    self.dark_theme = kind;
+                    self.apply_resolved_theme();
+                }
             }
             AppCommand::OpenGraph => self.viewport_mode = ViewportMode::GraphView,
             AppCommand::ToggleSplit => ui::split::toggle(self),
@@ -2038,6 +2106,7 @@ impl RustdianApp {
 /// Command line options.
 struct Cli {
     theme: ThemeKind,
+    explicit_theme: bool,
     /// The vault to open. `None` shows the first-run chooser (see `launch::choose_startup`).
     vault: Option<PathBuf>,
     /// `--wait-parent PID`: a relaunched copy waits for that process to exit first (see `vaults.rs`).
@@ -2065,6 +2134,10 @@ fn parse_args() -> Cli {
     {
         eprintln!("unknown theme '{name}', using the saved theme");
     }
+    let explicit_theme = plan
+        .theme
+        .as_deref()
+        .is_some_and(jiyue_core::config::prefs::is_known_theme);
     let saved = config_store::saved_theme();
     let theme_name = jiyue_core::config::prefs::startup_theme(plan.theme.as_deref(), &saved);
     let theme = ThemeKind::from_name(&theme_name).unwrap_or(ThemeKind::Ink);
@@ -2078,6 +2151,7 @@ fn parse_args() -> Cli {
     };
     Cli {
         theme,
+        explicit_theme,
         vault,
         wait_parent: vaults::parse_wait_parent(&args),
         open: plan.open,
@@ -2132,6 +2206,7 @@ fn main() {
     unsafe { std::env::set_var("XDG_CACHE_HOME", cache_root) };
     let cli = parse_args();
     let kind = cli.theme;
+    let explicit_theme = cli.explicit_theme;
     let vault_dir = cli.vault;
     let open = cli.open;
     let notes = cli.notes;
@@ -2231,7 +2306,32 @@ fn main() {
                         ui::security_ui::on_window_activation(app, window.is_window_active(), cx);
                     })
                 });
-                view.update(cx, |app, _| app.activation_sub = Some(activation));
+                let sys_dark = matches!(
+                    window.appearance(),
+                    gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+                );
+                view.update(cx, |app, _| {
+                    app.system_is_dark = sys_dark;
+                    if !explicit_theme {
+                        app.apply_resolved_theme();
+                    }
+                    app.activation_sub = Some(activation);
+                });
+                let appearance_view = view.clone();
+                let appearance_sub = window.observe_window_appearance(move |window, cx| {
+                    let is_dark = matches!(
+                        window.appearance(),
+                        gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+                    );
+                    appearance_view.update(cx, |app, cx| {
+                        app.system_is_dark = is_dark;
+                        if app.theme_mode == theme::AppearanceMode::System {
+                            app.apply_resolved_theme();
+                            cx.notify();
+                        }
+                    });
+                });
+                view.update(cx, |app, _| app.appearance_sub = Some(appearance_sub));
                 let focus = view.read(cx).initial_focus(cx);
                 window.focus(&focus, cx);
 

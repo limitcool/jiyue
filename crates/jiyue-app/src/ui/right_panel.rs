@@ -1628,10 +1628,6 @@ impl Default for LocalGraphState {
     }
 }
 
-fn with_alpha(c: Rgba, a: f32) -> Rgba {
-    Rgba { a, ..c }
-}
-
 fn truncate_label(title: &str, max_chars: usize) -> String {
     let mut chars = title.chars();
     let head: String = chars.by_ref().take(max_chars).collect();
@@ -1905,8 +1901,8 @@ fn paint_local_scene(
         }
     }
     for (edges, width, color) in [
-        (&plain_edges, 1.0, with_alpha(t.tx3, 0.25)),
-        (&hot_edges, 1.25, with_alpha(t.ac, 0.65)),
+        (&plain_edges, 1.0, ActiveTheme::with_alpha(t.tx3, 0.25)),
+        (&hot_edges, 1.25, ActiveTheme::with_alpha(t.ac, 0.65)),
     ] {
         if edges.is_empty() {
             continue;
@@ -1940,15 +1936,15 @@ fn paint_local_scene(
                 )
                 .corner_radii(Corners::all(px(outer)))
                 .border_widths(Edges::all(px(4.0)))
-                .border_color(Hsla::from(with_alpha(t.ac, 0.30))),
+                .border_color(Hsla::from(ActiveTheme::with_alpha(t.ac, 0.30))),
             );
         }
         let color = if hop == 0 || is_hot {
             t.ac
         } else if hop == 1 {
-            with_alpha(t.ac, 0.78)
+            ActiveTheme::with_alpha(t.ac, 0.78)
         } else {
-            with_alpha(t.tx3, 0.55)
+            ActiveTheme::with_alpha(t.tx3, 0.55)
         };
         window.paint_quad(
             fill(
@@ -2027,7 +2023,7 @@ fn paint_local_scene(
         window.paint_quad(
             fill(
                 Bounds::new(point(px(rect.0), px(rect.1)), size(px(rect.2), px(rect.3))),
-                Hsla::from(with_alpha(scene.bg, 0.88)),
+                Hsla::from(ActiveTheme::with_alpha(scene.bg, 0.88)),
             )
             .corner_radii(Corners::all(px(4.0))),
         );

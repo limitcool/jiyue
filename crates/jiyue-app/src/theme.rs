@@ -35,6 +35,41 @@ pub const fn argb(hex_rrggbbaa: u32) -> Rgba {
     }
 }
 
+/// Whether the app follows the OS appearance or locks to Light / Dark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AppearanceMode {
+    System,
+    Light,
+    #[default]
+    Dark,
+}
+
+impl AppearanceMode {
+    pub fn all() -> [AppearanceMode; 3] {
+        [
+            AppearanceMode::System,
+            AppearanceMode::Light,
+            AppearanceMode::Dark,
+        ]
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AppearanceMode::System => "system",
+            AppearanceMode::Light => "light",
+            AppearanceMode::Dark => "dark",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "system" => AppearanceMode::System,
+            "light" => AppearanceMode::Light,
+            _ => AppearanceMode::Dark,
+        }
+    }
+}
+
 /// The five approved themes, in the order shown in the design.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeKind {
@@ -54,6 +89,24 @@ impl ThemeKind {
             ThemeKind::Graphite,
             ThemeKind::Fog,
         ]
+    }
+
+    pub fn light_themes() -> [ThemeKind; 2] {
+        [ThemeKind::Paper, ThemeKind::Fog]
+    }
+
+    pub fn dark_themes() -> [ThemeKind; 3] {
+        [ThemeKind::Ink, ThemeKind::Moss, ThemeKind::Graphite]
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThemeKind::Paper => "paper",
+            ThemeKind::Ink => "ink",
+            ThemeKind::Moss => "moss",
+            ThemeKind::Graphite => "graphite",
+            ThemeKind::Fog => "fog",
+        }
     }
 
     pub fn name_zh(self) -> &'static str {
@@ -744,6 +797,27 @@ impl ActiveTheme {
         }
     }
 
+    /// Returns `c` with its alpha channel set to `a` (clamped to `0.0..=1.0`).
+    #[inline]
+    pub fn with_alpha(c: Rgba, a: f32) -> Rgba {
+        Rgba {
+            a: a.clamp(0.0, 1.0),
+            ..c
+        }
+    }
+
+    /// Table header background across all 5 themes (~5.5% adaptive tint).
+    #[inline]
+    pub fn table_header_bg(&self) -> Rgba {
+        self.hover
+    }
+
+    /// Alternating table row tint (~2.5% adaptive tint, 45% of `table_header_bg`).
+    #[inline]
+    pub fn table_zebra_bg(&self) -> Rgba {
+        Self::with_alpha(self.hover, self.hover.a * 0.45)
+    }
+
     /// Crisp 3px focus halo paired with a hairline contact shadow for focused inputs and selects.
     pub fn focus_ring(&self, error: bool) -> Vec<BoxShadow> {
         let ring = if error {
@@ -914,6 +988,7 @@ mod tests {
             assert!(!t.shadow_modal().is_empty());
             assert!(!t.focus_ring(false).is_empty());
             assert!(!t.focus_ring(true).is_empty());
+            assert!(t.table_zebra_bg().a > 0.0 && t.table_zebra_bg().a < t.table_header_bg().a);
         }
     }
 }

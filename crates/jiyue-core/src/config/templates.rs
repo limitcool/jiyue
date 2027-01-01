@@ -17,6 +17,11 @@ pub const USER_CONFIG: &str = r#"version = 1
 [ui]
 # 主题：ink（墨）、fog（雾）、paper（纸）、moss（苔）、graphite（石墨）。
 theme = "ink"
+# 外观模式：system（跟随系统）、light（浅色）、dark（深色）；留空则沿用 theme。
+# 浅色外观使用的主题：paper（纸）、fog（雾）。
+light_theme = "paper"
+# 深色外观使用的主题：ink（墨）、moss（苔）、graphite（石墨）。
+dark_theme = "ink"
 # 默认以渲染后的预览显示笔记（实时预览）。
 live_preview = true
 # 左侧栏（文件、搜索、标签）是否显示。

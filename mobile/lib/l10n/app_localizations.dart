@@ -3181,6 +3181,150 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'解锁请求失败：{error}'**
   String lanUnlockFailed(String error);
+
+  /// No description provided for @graphTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'知识图谱'**
+  String get graphTitle;
+
+  /// No description provided for @graphLocalTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'局部图谱'**
+  String get graphLocalTitle;
+
+  /// No description provided for @graphModeGlobal.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局'**
+  String get graphModeGlobal;
+
+  /// No description provided for @graphModeLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'局部'**
+  String get graphModeLocal;
+
+  /// No description provided for @graphDepth1.
+  ///
+  /// In zh, this message translates to:
+  /// **'1 跳'**
+  String get graphDepth1;
+
+  /// No description provided for @graphDepth2.
+  ///
+  /// In zh, this message translates to:
+  /// **'2 跳'**
+  String get graphDepth2;
+
+  /// No description provided for @graphFilterTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'筛选与选项'**
+  String get graphFilterTooltip;
+
+  /// No description provided for @graphSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'筛选节点标题或标签…'**
+  String get graphSearchHint;
+
+  /// No description provided for @graphTagAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部标签'**
+  String get graphTagAll;
+
+  /// No description provided for @graphShowIsolated.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示孤立笔记'**
+  String get graphShowIsolated;
+
+  /// No description provided for @graphShowIsolatedSub.
+  ///
+  /// In zh, this message translates to:
+  /// **'展示暂无双链连接的笔记'**
+  String get graphShowIsolatedSub;
+
+  /// No description provided for @graphStats.
+  ///
+  /// In zh, this message translates to:
+  /// **'{nodes} 节点 · {edges} 连线'**
+  String graphStats(int nodes, int edges);
+
+  /// No description provided for @graphEmptyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无可展示的图谱节点'**
+  String get graphEmptyTitle;
+
+  /// No description provided for @graphEmptySubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'在笔记中使用 [[双链]] 连接思路，或调整上方筛选条件'**
+  String get graphEmptySubtitle;
+
+  /// No description provided for @graphZoomInTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'放大'**
+  String get graphZoomInTooltip;
+
+  /// No description provided for @graphZoomOutTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'缩小'**
+  String get graphZoomOutTooltip;
+
+  /// No description provided for @graphFitTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'适应屏幕'**
+  String get graphFitTooltip;
+
+  /// No description provided for @graphNodeLinksCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 条连接'**
+  String graphNodeLinksCount(int count);
+
+  /// No description provided for @graphOpenNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开笔记'**
+  String get graphOpenNote;
+
+  /// No description provided for @graphFocusLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'看局部图谱'**
+  String get graphFocusLocal;
+
+  /// No description provided for @graphResetGlobal.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看全局图谱'**
+  String get graphResetGlobal;
+
+  /// No description provided for @vaultGraphTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'知识图谱'**
+  String get vaultGraphTooltip;
+
+  /// No description provided for @drawerGraph.
+  ///
+  /// In zh, this message translates to:
+  /// **'知识图谱'**
+  String get drawerGraph;
+
+  /// No description provided for @readerOpenLocalGraph.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看局部图谱'**
+  String get readerOpenLocalGraph;
 }
 
 class _AppLocalizationsDelegate

@@ -932,5 +932,41 @@
     "placeholders": {
       "error": {"type": "String"}
     }
-  }
+  },
+
+  "graphTitle": "知识图谱",
+  "graphLocalTitle": "局部图谱",
+  "graphModeGlobal": "全局",
+  "graphModeLocal": "局部",
+  "graphDepth1": "1 跳",
+  "graphDepth2": "2 跳",
+  "graphFilterTooltip": "筛选与选项",
+  "graphSearchHint": "筛选节点标题或标签…",
+  "graphTagAll": "全部标签",
+  "graphShowIsolated": "显示孤立笔记",
+  "graphShowIsolatedSub": "展示暂无双链连接的笔记",
+  "graphStats": "{nodes} 节点 · {edges} 连线",
+  "@graphStats": {
+    "placeholders": {
+      "nodes": {"type": "int"},
+      "edges": {"type": "int"}
+    }
+  },
+  "graphEmptyTitle": "暂无可展示的图谱节点",
+  "graphEmptySubtitle": "在笔记中使用 [[双链]] 连接思路，或调整上方筛选条件",
+  "graphZoomInTooltip": "放大",
+  "graphZoomOutTooltip": "缩小",
+  "graphFitTooltip": "适应屏幕",
+  "graphNodeLinksCount": "{count} 条连接",
+  "@graphNodeLinksCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "graphOpenNote": "打开笔记",
+  "graphFocusLocal": "看局部图谱",
+  "graphResetGlobal": "查看全局图谱",
+  "vaultGraphTooltip": "知识图谱",
+  "drawerGraph": "知识图谱",
+  "readerOpenLocalGraph": "查看局部图谱"
 }

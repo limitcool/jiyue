@@ -47,6 +47,8 @@ SOFT_BANNER_BG_RE = re.compile(
 )
 RAW_ANIMATION_RE = re.compile(r"\.with_animation\(")
 RAW_SCRIM_RE = re.compile(r"\b(?:(?:t|theme)\.scrim|scrim_colour\()")
+LOCAL_WITH_ALPHA_RE = re.compile(r"\bfn\s+with_alpha\s*\(")
+RAW_ZEBRA_HOVER_RE = re.compile(r"a:\s*(?:t|theme)\.hover\.a\s*\*")
 TEST_MOD_RE = re.compile(r"^\s*#\[cfg\(test\)\]")
 
 
@@ -146,6 +148,20 @@ def check_file(path: pathlib.Path) -> list[str]:
                 f"{rel}:{lineno}: raw modal scrim forbidden outside widgets/ "
                 "(use `widgets::modal` / `modal_custom` / `confirm_dialog`, "
                 "or annotate `// ui-ssot-allow: <reason>`)"
+            )
+
+        # 8. Duplicate `fn with_alpha` helpers forbidden outside widgets/
+        if not is_ssot_owner and LOCAL_WITH_ALPHA_RE.search(code):
+            violations.append(
+                f"{rel}:{lineno}: duplicate `fn with_alpha` helper forbidden outside widgets/ "
+                "(use `ActiveTheme::with_alpha` instead)"
+            )
+
+        # 9. Hand-rolled table zebra alpha formula forbidden outside widgets/
+        if not is_ssot_owner and RAW_ZEBRA_HOVER_RE.search(code):
+            violations.append(
+                f"{rel}:{lineno}: duplicate zebra row formula forbidden outside widgets/ "
+                "(use `t.table_zebra_bg()` instead)"
             )
 
     return violations

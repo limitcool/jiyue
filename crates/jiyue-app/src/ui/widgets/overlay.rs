@@ -10,7 +10,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, AnyView, App, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton,
+    AnyElement, AnyView, App, Context, Div, FontWeight, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, Rgba, SharedString, Window, div, prelude::*, px,
 };
 
@@ -515,6 +515,44 @@ pub fn context_menu(
         .on_mouse_down(MouseButton::Left, move |e, w, cx| on_close(e, w, cx))
         .child(card)
         .into_any_element()
+}
+
+/// Shared floating notification / action banner surface (toasts, undo bar, sync retry bar).
+pub fn floating_banner(t: &ActiveTheme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .rounded(px(RADIUS_L))
+        .bg(t.elevated)
+        .border_1()
+        .border_color(t.border_default)
+        .shadow(t.shadow_popover())
+        .font_family(crate::ui::fonts::ui_name())
+        .text_size(px(13.0))
+        .text_color(t.tx)
+}
+
+/// Full-window dimmed backdrop for dedicated overlay screens (palette, settings, lightbox, onboarding).
+/// Child dialogs should call `cx.stop_propagation()` on `MouseButton::Left` mouse-down so clicks
+/// inside the card do not dismiss the backdrop.
+pub fn scrim_shell(
+    t: &ActiveTheme,
+    centered: bool,
+    on_close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    let mut el = div()
+        .absolute()
+        .inset_0()
+        .bg(scrim_colour(t))
+        .occlude()
+        .font_family(crate::ui::fonts::ui_name())
+        .text_size(px(13.0))
+        .text_color(t.tx)
+        .on_mouse_down(MouseButton::Left, on_close);
+    if centered {
+        el = el.flex().items_center().justify_center();
+    }
+    el
 }
 
 /// Text bubble for `div().tooltip(...)`: `.tooltip(widgets::overlay::tooltip(t, "text"))`.

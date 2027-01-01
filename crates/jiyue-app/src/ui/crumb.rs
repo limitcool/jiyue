@@ -372,67 +372,34 @@ pub fn render_crumb(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl In
     };
 
     let m = app.ui_style.metrics();
-    let is_light = t.mode == crate::theme::ThemeMode::Light;
     let mode_control: AnyElement = if m.header_mode_segment {
-        let cur = app.view_mode;
-        let seg_btn = |ic: &'static str, label: String, mode: crate::session::ViewMode| {
-            let on = cur == mode;
-            let fg = if on { t.ac } else { t.tx3 };
-            div()
-                .flex()
-                .items_center()
-                .gap(px(4.0))
-                .h_full()
-                .px(px(8.0))
-                .rounded(px(RADIUS_S))
-                .text_size(px(11.5))
-                .font_weight(if on {
-                    FontWeight::MEDIUM
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(fg)
-                .cursor_pointer()
-                .when(on, |d| {
-                    d.bg(if is_light { t.elevated } else { t.control_bg })
-                        .shadow(t.shadow_control())
-                })
-                .when(!on, |d| d.hover(|s| s.bg(t.hover).text_color(t.tx2)))
-                .child(icon(ic, 12.5, fg))
-                .child(SharedString::from(label))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        this.set_view_mode(mode);
-                        cx.notify();
-                    }),
-                )
-        };
-        div()
-            .flex()
-            .items_center()
-            .h(px(26.0))
-            .p(px(2.0))
-            .gap(px(2.0))
-            .rounded(px(RADIUS_M))
-            .bg(t.input_bg)
-            .border_1()
-            .border_color(t.border_subtle)
-            .child(seg_btn(
-                "code",
-                crate::t!("mode-short-source"),
-                crate::session::ViewMode::Source,
-            ))
-            .child(seg_btn(
-                "eye",
-                crate::t!("mode-short-live"),
-                crate::session::ViewMode::Live,
-            ))
-            .child(seg_btn(
-                "book-2",
-                crate::t!("mode-short-read"),
-                crate::session::ViewMode::Read,
-            ))
+        let modes = [
+            crate::session::ViewMode::Source,
+            crate::session::ViewMode::Live,
+            crate::session::ViewMode::Read,
+        ];
+        let selected = modes
+            .iter()
+            .position(|&mode| mode == app.view_mode)
+            .unwrap_or(1);
+        let src_label = crate::t!("mode-short-source");
+        let live_label = crate::t!("mode-short-live");
+        let read_label = crate::t!("mode-short-read");
+        let options = [
+            ("code", src_label.as_str()),
+            ("eye", live_label.as_str()),
+            ("book-2", read_label.as_str()),
+        ];
+        let entity = cx.entity();
+        let on_pick: PickIndex = Rc::new(move |idx: &usize, _, cx| {
+            if let Some(&mode) = modes.get(*idx) {
+                entity.update(cx, |this, cx| {
+                    this.set_view_mode(mode);
+                    cx.notify();
+                });
+            }
+        });
+        crate::ui::widgets::controls::segmented_icons(&t, &options, selected, true, on_pick)
             .into_any_element()
     } else {
         let is_reading = app.view_mode == crate::session::ViewMode::Read;

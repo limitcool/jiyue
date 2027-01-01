@@ -15,6 +15,7 @@ import '../widgets/enc_block_sheets.dart';
 import '../widgets/jiyue_controls.dart';
 import '../widgets/jiyue_icon.dart';
 import 'editor_page.dart';
+import 'graph_page.dart';
 
 class _OutlineHeading {
   final int level;
@@ -303,15 +304,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     final added = await widget.vaultService.toggleBookmark(_note!.path);
     if (!mounted) return;
     setState(() => _isBookmarked = added);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          added
+    showJiyueSnackBar(context, added
               ? AppLocalizations.of(context).readerBookmarkAdded
-              : AppLocalizations.of(context).readerBookmarkRemoved,
-        ),
-      ),
-    );
+              : AppLocalizations.of(context).readerBookmarkRemoved);
   }
 
   Future<void> _openLinkedTarget(String rawTarget) async {
@@ -326,9 +321,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           mode: LaunchMode.externalApplication,
         );
         if (!launched && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(AppLocalizations.of(context).readerOpenUrlFailed)),
-          );
+          showJiyueSnackBar(context, AppLocalizations.of(context).readerOpenUrlFailed);
         }
       }
       return;
@@ -505,6 +498,26 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     );
   }
 
+  void _openLocalGraph() {
+    final current = _note;
+    if (current == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (graphCtx) => GraphPage(
+          vaultService: widget.vaultService,
+          themeProvider: widget.themeProvider,
+          initialFocusPath: current.path,
+          onOpenNote: (path) {
+            Navigator.of(graphCtx).pop();
+            if (path.toLowerCase() != current.path.toLowerCase()) {
+              _openLinkedTarget(path);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   void _openLinksSheet() {
     if (_note == null) return;
     final l10n = AppLocalizations.of(context);
@@ -525,6 +538,19 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              JiyueButton(
+                colors: colors,
+                label: l10n.readerOpenLocalGraph,
+                icon: 'affiliate',
+                kind: JiyueButtonKind.secondary,
+                size: JiyueControlSize.md,
+                expand: true,
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  _openLocalGraph();
+                },
+              ),
+              const SizedBox(height: 12),
               JiyueSectionHeader(
                 colors: colors,
                 title: l10n.readerBacklinksHeader,
@@ -708,6 +734,19 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 title: l10n.readerDocActionsHeader,
                 padding: const EdgeInsets.only(bottom: 8),
               ),
+              JiyueButton(
+                colors: colors,
+                label: l10n.readerOpenLocalGraph,
+                icon: 'affiliate',
+                kind: JiyueButtonKind.secondary,
+                size: JiyueControlSize.md,
+                expand: true,
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  _openLocalGraph();
+                },
+              ),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -721,9 +760,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: content));
                         Navigator.of(ctx).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(l10n.readerCopyAllDone)),
-                        );
+                        showJiyueSnackBar(context, l10n.readerCopyAllDone);
                       },
                     ),
                   ),
@@ -747,9 +784,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         );
                         if (!shared && mounted) {
                           Clipboard.setData(ClipboardData(text: fullPath));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(l10n.readerShareFallback)),
-                          );
+                          showJiyueSnackBar(context, l10n.readerShareFallback);
                         }
                       },
                     ),
@@ -881,14 +916,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       _currentPath = renamedPath;
       await _loadNote();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.readerRenameDone(newTitle))),
-        );
+        showJiyueSnackBar(context, l10n.readerRenameDone(newTitle));
       }
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.readerRenameFailed)),
-      );
+      showJiyueSnackBar(context, l10n.readerRenameFailed);
     }
   }
 
@@ -939,9 +970,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         if (ok) {
           Navigator.of(context).pop(true);
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.readerDeleteFailed)),
-          );
+          showJiyueSnackBar(context, l10n.readerDeleteFailed);
         }
       }
     }
@@ -950,9 +979,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   void _openAiPolish() {
     final l10n = AppLocalizations.of(context);
     if (_note == null || _note!.content.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.readerAiEmpty)),
-      );
+      showJiyueSnackBar(context, l10n.readerAiEmpty);
       return;
     }
     showModalBottomSheet<void>(
@@ -970,17 +997,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           if (mounted) {
             if (ok) {
               _loadNote();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    isReplace ? l10n.readerAiReplaced : l10n.readerAiInserted,
-                  ),
-                ),
-              );
+              showJiyueSnackBar(context, isReplace ? l10n.readerAiReplaced : l10n.readerAiInserted);
             } else {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(l10n.readerAiSaveFailed)),
-              );
+              showJiyueSnackBar(context, l10n.readerAiSaveFailed);
             }
           }
         },

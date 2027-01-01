@@ -90,15 +90,9 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
           final l10n = AppLocalizations.of(context);
           Navigator.of(context).pop();
           widget.onImported();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                successCount > 0
+          showJiyueSnackBar(context, successCount > 0
                     ? l10n.shareSavedFiles(successCount)
-                    : (lastError ?? l10n.shareImportFilesFailed),
-              ),
-            ),
-          );
+                    : (lastError ?? l10n.shareImportFilesFailed));
         }
         return;
       }
@@ -129,9 +123,7 @@ class _ShareImportSheetState extends State<ShareImportSheet> {
           _ShareTarget.todo => l10n.shareTargetTodo,
           _ShareTarget.daily => l10n.inboxTodayDaily,
         };
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.shareSavedTo(label))),
-        );
+        showJiyueSnackBar(context, l10n.shareSavedTo(label));
       }
     } finally {
       if (mounted) setState(() => _saving = false);

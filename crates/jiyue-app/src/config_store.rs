@@ -295,6 +295,15 @@ impl ConfigStore {
         if base.theme != now.theme {
             disk.theme = now.theme.clone();
         }
+        if base.theme_mode != now.theme_mode {
+            disk.theme_mode = now.theme_mode.clone();
+        }
+        if base.light_theme != now.light_theme {
+            disk.light_theme = now.light_theme.clone();
+        }
+        if base.dark_theme != now.dark_theme {
+            disk.dark_theme = now.dark_theme.clone();
+        }
         if base.ui_style != now.ui_style {
             disk.ui_style = now.ui_style.clone();
         }
@@ -400,6 +409,9 @@ pub fn sync_ui(app: &mut crate::RustdianApp) {
     };
     let now = UiPrefs {
         theme: crate::vaults::theme_arg(app.theme.kind).to_string(),
+        theme_mode: app.theme_mode.as_str().to_string(),
+        light_theme: app.light_theme.as_str().to_string(),
+        dark_theme: app.dark_theme.as_str().to_string(),
         ui_style,
         locale: crate::i18n::configured_locale(),
         live_preview: app.live_preview,
@@ -790,6 +802,28 @@ mod tests {
         let text = std::fs::read_to_string(user.join(config::USER_CONFIG_FILE)).expect("read");
         assert!(text.contains("live_preview = false"), "{text}");
         assert!(read_ui_prefs_at(&user).theme == "ink");
+        let _ = std::fs::remove_dir_all(&user);
+    }
+
+    #[test]
+    fn theme_mode_and_light_dark_preferences_persist() {
+        let user = user_folder("theme_mode");
+        let mut store = open_store(&user);
+        let base = UiPrefs::default();
+        store.sync_ui_prefs(&base).expect("baseline");
+        let next = UiPrefs {
+            theme: "moss".into(),
+            theme_mode: "system".into(),
+            light_theme: "fog".into(),
+            dark_theme: "moss".into(),
+            ..base
+        };
+        store.sync_ui_prefs(&next).expect("save");
+        let back = open_store(&user).ui_prefs_on_disk();
+        assert_eq!(back.theme_mode, "system");
+        assert_eq!(back.light_theme, "fog");
+        assert_eq!(back.dark_theme, "moss");
+        assert_eq!(back.theme, "moss");
         let _ = std::fs::remove_dir_all(&user);
     }
 

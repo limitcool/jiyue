@@ -65,6 +65,7 @@ pub struct ExtState {
     pub memos: super::memos_ui::State,
     pub miniflux: super::miniflux_ui::State,
     pub security: security_ui::State,
+    pub theme_menu: super::sidebar::ThemeMenuState,
     pub toasts: Toasts,
 }
 
@@ -331,21 +332,13 @@ fn toast_layer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                 .into_any_element()
         });
         stack = stack.child(
-            div()
-                .flex()
-                .items_center()
+            super::widgets::overlay::floating_banner(&t)
                 .gap(px(10.0))
                 .min_w(px(260.0))
                 .max_w(px(380.0))
                 .px(px(12.0))
                 .py(px(9.0))
-                .rounded(px(crate::theme::RADIUS_L))
                 .overflow_hidden()
-                .bg(t.elevated)
-                .border_1()
-                .border_color(t.border_default)
-                .shadow(t.shadow_popover())
-                .font_family(crate::ui::fonts::ui_name())
                 .cursor_pointer()
                 .child(
                     div()
@@ -425,6 +418,7 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
     out.extend(export_ui::overlays(app, cx));
     out.extend(template_ui::overlays(app, cx));
     out.extend(crumb::overlay(app, cx));
+    out.extend(super::sidebar::theme_menu_overlay(app, cx));
     out.extend(slash_ui::overlays(app, cx));
     out.extend(bookmarks::overlays(app, cx));
     out.extend(vaults_ui::overlays(app, cx));
@@ -452,6 +446,7 @@ pub fn handle_key(
         || template_ui::handle_key(app, ev, cx)
         || bookmarks::handle_key(app, ev, cx)
         || crumb::handle_key(app, ev, cx)
+        || super::sidebar::handle_theme_menu_key(app, ev, cx)
         || history_ui::handle_key(app, ev, cx)
         || export_ui::handle_key(app, ev, cx)
         || search_ui::handle_key(app, ev, cx)

@@ -157,52 +157,108 @@ fn is_allowed_host(host: &str, lan_ip: &str, port: u16) -> bool {
         || host.eq_ignore_ascii_case(&expected_lh)
 }
 
-const REMOTE_PAGE_CSS: &str = "\
-:root{\
---bg-l:#FBF8F1;--card-l:#FFFFFF;--border-l:rgba(28,25,23,.12);--tx-l:#1C1917;--tx2-l:#57534E;\
---ac-l:#0F766E;--ac-soft-l:rgba(15,118,110,.11);--ac-line-l:rgba(15,118,110,.30);--ac-on-l:#FFFFFF;\
---ok-l:#15803D;--ok-soft-l:rgba(21,128,61,.12);--err-l:#DC2626;--err-soft-l:rgba(220,38,38,.12);\
---bg-d:#070A10;--card-d:#0F141E;--border-d:rgba(160,190,255,.15);--tx-d:#E2E8F1;--tx2-d:#9BA8BB;\
---ac-d:#5AA9FF;--ac-soft-d:rgba(90,169,255,.16);--ac-line-d:rgba(90,169,255,.34);--ac-on-d:#041326;\
---ok-d:#5FCF8F;--ok-soft-d:rgba(95,207,143,.16);--err-d:#F06A6A;--err-soft-d:rgba(240,106,106,.16);\
+fn css_hex(c: u32) -> String {
+    format!("#{:06x}", c >> 8)
+}
+
+fn css_rgba(c: u32) -> String {
+    let r = (c >> 24) & 0xff;
+    let g = (c >> 16) & 0xff;
+    let b = (c >> 8) & 0xff;
+    let a = (c & 0xff) as f32 / 255.0;
+    format!("rgba({r},{g},{b},{a:.2})")
+}
+
+fn css_rgba_alpha(c: u32, a: f32) -> String {
+    let r = (c >> 24) & 0xff;
+    let g = (c >> 16) & 0xff;
+    let b = (c >> 8) & 0xff;
+    format!("rgba({r},{g},{b},{a:.2})")
+}
+
+fn remote_page_css() -> &'static str {
+    static CSS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CSS.get_or_init(|| {
+        use crate::theme::theme_tokens::{INK, PAPER};
+        let ac_line_a = 0x47 as f32 / 255.0;
+        let vars = format!(
+            ":root{{\
+--bg-l:{};--card-l:{};--border-l:{};--tx-l:{};--tx2-l:{};\
+--ac-l:{};--ac-soft-l:{};--ac-line-l:{};--ac-on-l:{};\
+--ok-l:{};--ok-soft-l:{};--err-l:{};--err-soft-l:{};\
+--bg-d:{};--card-d:{};--border-d:{};--tx-d:{};--tx2-d:{};\
+--ac-d:{};--ac-soft-d:{};--ac-line-d:{};--ac-on-d:{};\
+--ok-d:{};--ok-soft-d:{};--err-d:{};--err-soft-d:{};\
 --bg:var(--bg-l);--card:var(--card-l);--border:var(--border-l);--tx:var(--tx-l);--tx2:var(--tx2-l);\
 --ac:var(--ac-l);--ac-soft:var(--ac-soft-l);--ac-line:var(--ac-line-l);--ac-on:var(--ac-on-l);\
 --ok:var(--ok-l);--ok-soft:var(--ok-soft-l);--err:var(--err-l);--err-soft:var(--err-soft-l);\
-color-scheme:light dark;accent-color:var(--ac)}\
-@media(prefers-color-scheme:dark){:root{\
+color-scheme:light dark;accent-color:var(--ac)}}",
+            css_hex(PAPER.surface),
+            css_hex(PAPER.elevated),
+            css_rgba(PAPER.border_default),
+            css_hex(PAPER.fg_primary),
+            css_hex(PAPER.fg_secondary),
+            css_hex(PAPER.accent_default),
+            css_rgba(PAPER.accent_soft),
+            css_rgba_alpha(PAPER.accent_default, ac_line_a),
+            css_hex(PAPER.accent_on_accent),
+            css_hex(PAPER.status_ok),
+            css_rgba(PAPER.status_ok_soft),
+            css_hex(PAPER.status_danger),
+            css_rgba(PAPER.status_danger_soft),
+            css_hex(INK.surface),
+            css_hex(INK.elevated),
+            css_rgba(INK.border_default),
+            css_hex(INK.fg_primary),
+            css_hex(INK.fg_secondary),
+            css_hex(INK.accent_default),
+            css_rgba(INK.accent_soft),
+            css_rgba_alpha(INK.accent_default, ac_line_a),
+            css_hex(INK.accent_on_accent),
+            css_hex(INK.status_ok),
+            css_rgba(INK.status_ok_soft),
+            css_hex(INK.status_danger),
+            css_rgba(INK.status_danger_soft),
+        );
+        format!(
+            "{vars}\
+@media(prefers-color-scheme:dark){{:root{{\
 --bg:var(--bg-d);--card:var(--card-d);--border:var(--border-d);--tx:var(--tx-d);--tx2:var(--tx2-d);\
 --ac:var(--ac-d);--ac-soft:var(--ac-soft-d);--ac-line:var(--ac-line-d);--ac-on:var(--ac-on-d);\
---ok:var(--ok-d);--ok-soft:var(--ok-soft-d);--err:var(--err-d);--err-soft:var(--err-soft-d)}}\
-@supports(color:light-dark(white,black)){:root{\
+--ok:var(--ok-d);--ok-soft:var(--ok-soft-d);--err:var(--err-d);--err-soft:var(--err-soft-d)}}}}\
+@supports(color:light-dark(white,black)){{:root{{\
 --bg:light-dark(var(--bg-l),var(--bg-d));--card:light-dark(var(--card-l),var(--card-d));\
 --border:light-dark(var(--border-l),var(--border-d));--tx:light-dark(var(--tx-l),var(--tx-d));\
 --tx2:light-dark(var(--tx2-l),var(--tx2-d));--ac:light-dark(var(--ac-l),var(--ac-d));\
 --ac-soft:light-dark(var(--ac-soft-l),var(--ac-soft-d));--ac-line:light-dark(var(--ac-line-l),var(--ac-line-d));\
 --ac-on:light-dark(var(--ac-on-l),var(--ac-on-d));--ok:light-dark(var(--ok-l),var(--ok-d));\
 --ok-soft:light-dark(var(--ok-soft-l),var(--ok-soft-d));--err:light-dark(var(--err-l),var(--err-d));\
---err-soft:light-dark(var(--err-soft-l),var(--err-soft-d))}}\
-*{box-sizing:border-box}\
-body{margin:0;min-block-size:100svh;display:grid;place-items:center;\
+--err-soft:light-dark(var(--err-soft-l),var(--err-soft-d))}}}}\
+*{{box-sizing:border-box}}\
+body{{margin:0;min-block-size:100svh;display:grid;place-items:center;\
 padding:max(1.25rem,env(safe-area-inset-top)) max(1.25rem,env(safe-area-inset-right)) \
 max(1.25rem,env(safe-area-inset-bottom)) max(1.25rem,env(safe-area-inset-left));\
 background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,'PingFang SC','Segoe UI',sans-serif;\
-font-size:1rem;line-height:1.55;overflow-wrap:break-word}\
-.card{inline-size:min(100%,23rem);padding:1.75rem 1.5rem;border-radius:1.125rem;\
+font-size:1rem;line-height:1.55;overflow-wrap:break-word}}\
+.card{{inline-size:min(100%,23rem);padding:1.75rem 1.5rem;border-radius:1.125rem;\
 background:var(--card);border:1px solid var(--border);\
-box-shadow:0 12px 32px rgba(0,0,0,.09);text-align:center}\
-.badge{display:inline-flex;align-items:center;justify-content:center;inline-size:3.25rem;block-size:3.25rem;\
-border-radius:0.875rem;margin-block-end:1rem;border:1px solid var(--ac-line);background:var(--ac-soft);color:var(--ac)}\
-.badge.ok{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}\
-.badge.err{background:var(--err-soft);border-color:var(--err);color:var(--err)}\
-.pill{display:inline-flex;align-items:center;gap:0.375rem;padding:0.25rem 0.65rem;border-radius:999px;\
-font-size:0.75rem;font-weight:600;background:var(--ac-soft);color:var(--ac);margin-block-end:0.75rem}\
-h1{margin:0 0 0.5rem;font-size:1.35rem;font-weight:650;line-height:1.3;text-wrap:balance}\
-p{margin:0 0 1.5rem;font-size:0.9rem;color:var(--tx2);text-wrap:pretty}\
-button{inline-size:100%;min-block-size:3rem;padding:0.75rem 1rem;border:0;border-radius:0.75rem;\
+box-shadow:0 12px 32px rgba(0,0,0,.09);text-align:center}}\
+.badge{{display:inline-flex;align-items:center;justify-content:center;inline-size:3.25rem;block-size:3.25rem;\
+border-radius:0.875rem;margin-block-end:1rem;border:1px solid var(--ac-line);background:var(--ac-soft);color:var(--ac)}}\
+.badge.ok{{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}}\
+.badge.err{{background:var(--err-soft);border-color:var(--err);color:var(--err)}}\
+.pill{{display:inline-flex;align-items:center;gap:0.375rem;padding:0.25rem 0.65rem;border-radius:999px;\
+font-size:0.75rem;font-weight:600;background:var(--ac-soft);color:var(--ac);margin-block-end:0.75rem}}\
+h1{{margin:0 0 0.5rem;font-size:1.35rem;font-weight:650;line-height:1.3;text-wrap:balance}}\
+p{{margin:0 0 1.5rem;font-size:0.9rem;color:var(--tx2);text-wrap:pretty}}\
+button{{inline-size:100%;min-block-size:3rem;padding:0.75rem 1rem;border:0;border-radius:0.75rem;\
 background:var(--ac);color:var(--ac-on);font:600 1rem/1.2 inherit;cursor:pointer;\
-transition:transform .12s ease,opacity .15s ease}\
-button:active{transform:scale(.985)}button:disabled{opacity:.65;cursor:wait}\
-.foot{margin-block-start:1rem;margin-block-end:0;font-size:0.78rem;color:var(--tx2)}";
+transition:transform .12s ease,opacity .15s ease}}\
+button:active{{transform:scale(.985)}}button:disabled{{opacity:.65;cursor:wait}}\
+.foot{{margin-block-start:1rem;margin-block-end:0;font-size:0.78rem;color:var(--tx2)}}"
+        )
+    })
+}
 
 const SHIELD_SVG: &str = "<svg width='26' height='26' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3'/></svg>";
 const CHECK_SVG: &str = "<svg width='26' height='26' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M5 12l5 5l10 -10'/></svg>";
@@ -214,8 +270,9 @@ fn render_remote_page(title: &str, inner_html: &str) -> String {
 <meta charset='utf-8'>\
 <meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>\
 <meta name='color-scheme' content='light dark'>\
-<title>{title}</title><style>{REMOTE_PAGE_CSS}</style></head>\
-<body><main class='card'>{inner_html}</main></body></html>"
+<title>{title}</title><style>{css}</style></head>\
+<body><main class='card'>{inner_html}</main></body></html>",
+        css = remote_page_css()
     )
 }
 
@@ -387,5 +444,17 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         assert!(ok, "session should be marked unlocked after valid POST");
+    }
+
+    #[test]
+    fn remote_css_tracks_ssot_theme_tokens() {
+        let css = remote_page_css();
+        assert!(css.contains("#faf8f3"), "missing PAPER.surface: {css}");
+        assert!(
+            css.contains("#1b7566"),
+            "missing PAPER.accent_default: {css}"
+        );
+        assert!(css.contains("#0f141e"), "missing INK.surface: {css}");
+        assert!(css.contains("#5aa9ff"), "missing INK.accent_default: {css}");
     }
 }

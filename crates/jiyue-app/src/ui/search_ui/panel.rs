@@ -541,8 +541,6 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     let query_now = input.read(cx).text();
     let has_query = !query_now.trim().is_empty();
 
-    let scrim = t.scrim; // ui-ssot-allow: dedicated full-screen overlay shell
-
     let view = cx.entity().downgrade();
     let on_scope: controls::PickIndex = Rc::new(move |ix: &usize, _: &mut Window, cx: &mut App| {
         let ix = *ix;
@@ -723,30 +721,29 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         .font_family(crate::ui::fonts::ui_name())
         .text_size(px(13.0))
         .text_color(t.tx)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(header)
         .child(scope_row)
         .child(list)
         .child(footer);
 
-    // The scrim and the card are siblings, so a click on the card does not reach the scrim.
-    div()
-        .absolute()
-        .inset_0()
-        .child(div().absolute().inset_0().bg(scrim).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| close(this, cx)),
-        ))
-        .child(
-            div()
-                .absolute()
-                .top(px(96.0))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(card),
-        )
-        .into_any_element()
+    // Clicks inside `card` stop propagation so only the backdrop dismisses the search panel.
+    crate::ui::widgets::overlay::scrim_shell(
+        &t,
+        false,
+        cx.listener(|this, _, _, cx| close(this, cx)),
+    )
+    .child(
+        div()
+            .absolute()
+            .top(px(96.0))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(card),
+    )
+    .into_any_element()
 }
 
 /// Compact search result row tailored for the 236px sidebar module.

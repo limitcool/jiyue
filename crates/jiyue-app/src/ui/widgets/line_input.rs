@@ -387,7 +387,7 @@ impl LineInput {
         }
     }
 
-    fn commit_marked(&mut self) {
+    pub fn commit_marked(&mut self) {
         self.marked = None;
     }
 
@@ -556,6 +556,7 @@ impl LineInput {
         if self.disabled {
             return;
         }
+        cx.stop_propagation();
         window.focus(&self.focus_handle, cx);
         self.commit_marked();
         let idx = self.index_at_x(f32::from(ev.position.x));

@@ -742,20 +742,46 @@ fn ordered_item(line: &str) -> Option<(usize, &str, &str)> {
     Some((indent, &trimmed[..digits], rest))
 }
 
-fn table_cells(row: &str) -> Vec<&str> {
-    row.trim()
-        .trim_matches('|')
-        .split('|')
-        .map(str::trim)
-        .collect()
+struct ParsedTableBlock {
+    next_line: usize,
+    aligns: Vec<crate::ui::text_input::table::Align>,
+    headers: Vec<String>,
+    rows: Vec<Vec<String>>,
 }
 
-fn is_separator_row(row: &str) -> bool {
-    let cells = table_cells(row);
-    !cells.is_empty()
-        && cells
-            .iter()
-            .all(|c| !c.is_empty() && c.bytes().all(|b| matches!(b, b'-' | b':' | b' ')))
+fn extract_table_block(lines: &[&str], start: usize) -> Option<ParsedTableBlock> {
+    let first = lines.get(start)?.trim();
+    let second = lines.get(start + 1)?.trim();
+    if !first.contains('|') {
+        return None;
+    }
+    let probe = format!("{first}\n{second}");
+    crate::ui::text_input::table::parse(&probe, 0..probe.len())?;
+
+    let mut tbl_lines = vec![first, second];
+    let mut j = start + 2;
+    while j < lines.len() {
+        let row = lines[j].trim();
+        if row.is_empty() || !row.contains('|') {
+            break;
+        }
+        tbl_lines.push(row);
+        j += 1;
+    }
+    let joined = tbl_lines.join("\n");
+    let parsed = crate::ui::text_input::table::parse(&joined, 0..joined.len())?;
+    let cell_text = |r: &Range<usize>| joined.get(r.clone()).unwrap_or("").replace("\\|", "|");
+    let headers: Vec<String> = parsed.rows[0].iter().map(cell_text).collect();
+    let rows: Vec<Vec<String>> = parsed.rows[1..]
+        .iter()
+        .map(|row| row.iter().map(cell_text).collect())
+        .collect();
+    Some(ParsedTableBlock {
+        next_line: j,
+        aligns: parsed.aligns,
+        headers,
+        rows,
+    })
 }
 
 /// Renders cleaned RSS Markdown into calm, clickable, image-capable GPUI elements.
@@ -919,27 +945,43 @@ pub fn render_article_blocks(
             continue;
         }
 
-        // GFM Table
-        if trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.len() > 2 {
-            let mut rows: Vec<&str> = Vec::new();
-            while i < lines.len() {
-                let l = lines[i].trim();
-                if l.starts_with('|') && l.ends_with('|') && l.len() > 2 {
-                    rows.push(l);
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
-            let header = table_cells(rows[0]);
-            let data_rows: Vec<Vec<&str>> = rows[1..]
-                .iter()
-                .filter(|r| !is_separator_row(r))
-                .map(|r| table_cells(r))
-                .collect();
+        // GFM Table (SSOT: reuse `text_input::table` parser, width allocation, and alignment).
+        if let Some(table) = extract_table_block(&lines, i) {
+            let ParsedTableBlock {
+                next_line,
+                aligns,
+                headers: header,
+                rows: data_rows,
+            } = table;
+            i = next_line;
             let col_count = header
                 .len()
-                .max(data_rows.iter().map(Vec::len).max().unwrap_or(0));
+                .max(data_rows.iter().map(Vec::len).max().unwrap_or(0))
+                .max(1);
+            let mut natural = vec![64.0f32; col_count];
+            for (c, cell) in header.iter().enumerate().take(col_count) {
+                natural[c] =
+                    natural[c].max(crate::ui::text_input::table::text_units(cell) * 8.5 + 24.0);
+            }
+            for row in &data_rows {
+                for (c, cell) in row.iter().enumerate().take(col_count) {
+                    natural[c] =
+                        natural[c].max(crate::ui::text_input::table::text_units(cell) * 8.5 + 24.0);
+                }
+            }
+            let widths = crate::ui::text_input::table::allocate_widths(&natural, 640.0, 64.0);
+            let total_w: f32 = widths.iter().sum::<f32>().max(1.0);
+            let align_cell = |d: gpui::Div, c: usize| match aligns
+                .get(c)
+                .copied()
+                .unwrap_or(crate::ui::text_input::table::Align::Left)
+            {
+                crate::ui::text_input::table::Align::Left => d.text_left(),
+                crate::ui::text_input::table::Align::Center => d.text_center(),
+                crate::ui::text_input::table::Align::Right => d.text_right(),
+            };
+            let zebra = t.table_zebra_bg();
+
             let mut tbl = div()
                 .flex()
                 .flex_col()
@@ -948,49 +990,57 @@ pub fn render_article_blocks(
                 .rounded(px(RADIUS_M))
                 .border_1()
                 .border_color(t.border_subtle)
+                .bg(t.surface)
                 .overflow_hidden();
             let mut hdr_row = div()
                 .flex()
+                .items_stretch()
                 .w_full()
-                .bg(t.input_bg)
+                .bg(t.table_header_bg())
                 .border_b_1()
-                .border_color(t.border_subtle);
-            for c in 0..col_count {
-                let cell = header.get(c).copied().unwrap_or("");
+                .border_color(t.border_default);
+            for (c, &col_w) in widths.iter().enumerate().take(col_count) {
+                let cell = header.get(c).map(String::as_str).unwrap_or("");
+                let frac = col_w / total_w;
                 key_seq += 1;
-                hdr_row = hdr_row.child(
+                hdr_row = hdr_row.child(align_cell(
                     div()
-                        .flex_1()
+                        .w(relative(frac))
                         .min_w_0()
                         .px(px(10.0))
                         .py(px(7.0))
                         .text_size(px((body_sz - 1.5).max(12.0)))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(t.tx)
+                        .when(c > 0, |d| d.border_l_1().border_color(t.border_subtle))
                         .child(render_inline(cell, &t, t.tx, &body_family, key_seq)),
-                );
+                    c,
+                ));
             }
             tbl = tbl.child(hdr_row);
             for (r_idx, row_cells) in data_rows.iter().enumerate() {
                 let mut r_el = div()
                     .flex()
+                    .items_stretch()
                     .w_full()
-                    .when(r_idx + 1 < data_rows.len(), |d| {
-                        d.border_b_1().border_color(t.border_subtle)
-                    });
-                for c in 0..col_count {
-                    let cell = row_cells.get(c).copied().unwrap_or("");
+                    .when(r_idx > 0, |d| d.border_t_1().border_color(t.border_subtle))
+                    .when(r_idx % 2 == 1, |d| d.bg(zebra));
+                for (c, &col_w) in widths.iter().enumerate().take(col_count) {
+                    let cell = row_cells.get(c).map(String::as_str).unwrap_or("");
+                    let frac = col_w / total_w;
                     key_seq += 1;
-                    r_el = r_el.child(
+                    r_el = r_el.child(align_cell(
                         div()
-                            .flex_1()
+                            .w(relative(frac))
                             .min_w_0()
                             .px(px(10.0))
                             .py(px(7.0))
                             .text_size(px((body_sz - 1.5).max(12.0)))
                             .text_color(t.tx2)
+                            .when(c > 0, |d| d.border_l_1().border_color(t.border_subtle))
                             .child(render_inline(cell, &t, t.tx2, &body_family, key_seq)),
-                    );
+                        c,
+                    ));
                 }
                 tbl = tbl.child(r_el);
             }
@@ -1326,5 +1376,30 @@ mod tests {
         let (w, h) = fit_image_size(1320, 660, 660.0, 480.0);
         assert!((w - 660.0).abs() < 0.1);
         assert!((h - 330.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn extract_table_block_supports_outer_pipeless_align_and_escaped_pipe() {
+        let lines = vec![
+            "功能 | 数量 | 说明",
+            "--- | :---: | ---: ",
+            "导出 | 2 | 支持 a\\|b",
+            "同步 | 3 | WebDAV",
+            "",
+            "后文",
+        ];
+        let table = extract_table_block(&lines, 0).expect("should parse outer-pipe-less table");
+        assert_eq!(table.next_line, 4);
+        assert_eq!(
+            table.aligns,
+            vec![
+                crate::ui::text_input::table::Align::Left,
+                crate::ui::text_input::table::Align::Center,
+                crate::ui::text_input::table::Align::Right,
+            ]
+        );
+        assert_eq!(table.headers, vec!["功能", "数量", "说明"]);
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.rows[0][2], "支持 a|b");
     }
 }

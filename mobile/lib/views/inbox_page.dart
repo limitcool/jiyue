@@ -94,9 +94,7 @@ class _InboxPageState extends State<InboxPage> {
           _CaptureMode.todo => l10n.inboxSavedTodo,
           _CaptureMode.daily => l10n.inboxSavedDaily,
         };
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg)),
-        );
+        showJiyueSnackBar(context, msg);
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -124,15 +122,9 @@ class _InboxPageState extends State<InboxPage> {
         widget.onVaultMutated();
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              res.success
+        showJiyueSnackBar(context, res.success
                   ? AppLocalizations.of(context).inboxImageImported
-                  : res.message,
-            ),
-          ),
-        );
+                  : res.message);
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -166,9 +158,7 @@ class _InboxPageState extends State<InboxPage> {
       await _load();
       widget.onVaultMutated();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context).inboxEntryRemoved)),
-        );
+        showJiyueSnackBar(context, AppLocalizations.of(context).inboxEntryRemoved);
       }
     }
   }
@@ -388,9 +378,7 @@ class _InboxPageState extends State<InboxPage> {
                   tooltip: l10n.inboxCopyTooltip,
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: item.content));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(l10n.inboxCopied)),
-                    );
+                    showJiyueSnackBar(context, l10n.inboxCopied);
                   },
                 ),
                 JiyueIconButton(

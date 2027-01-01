@@ -611,7 +611,10 @@ class JiyueTextField extends StatelessWidget {
   final String? prefixIcon;
   final Widget? suffix;
   final bool obscureText;
-  final int maxLines;
+  final int? minLines;
+  final int? maxLines;
+  final bool readOnly;
+  final TextInputType? keyboardType;
   final bool autofocus;
   final FocusNode? focusNode;
   final ValueChanged<String>? onChanged;
@@ -626,7 +629,10 @@ class JiyueTextField extends StatelessWidget {
     this.prefixIcon,
     this.suffix,
     this.obscureText = false,
+    this.minLines,
     this.maxLines = 1,
+    this.readOnly = false,
+    this.keyboardType,
     this.autofocus = false,
     this.focusNode,
     this.onChanged,
@@ -650,7 +656,10 @@ class JiyueTextField extends StatelessWidget {
       focusNode: focusNode,
       autofocus: autofocus,
       obscureText: obscureText,
+      readOnly: readOnly,
+      minLines: obscureText ? 1 : minLines,
       maxLines: obscureText ? 1 : maxLines,
+      keyboardType: keyboardType,
       onChanged: onChanged,
       onSubmitted: onSubmitted,
       cursorColor: colors.accent,
@@ -1477,4 +1486,50 @@ class JiyueSpinner extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Shared determinate/indeterminate horizontal progress bar bound to theme accent color.
+class JiyueProgressBar extends StatelessWidget {
+  final JiyueThemeColors colors;
+  final double? value;
+  final double height;
+
+  const JiyueProgressBar({
+    super.key,
+    required this.colors,
+    this.value,
+    this.height = 6,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(JiyueTokens.radiusPill),
+      child: LinearProgressIndicator(
+        value: value,
+        minHeight: height,
+        backgroundColor: colors.elevated,
+        color: colors.accent,
+      ),
+    );
+  }
+}
+
+/// Unified floating notification toast replacing raw `ScaffoldMessenger.showSnackBar(SnackBar(...))`.
+void showJiyueSnackBar(
+  BuildContext context,
+  String message, {
+  Duration duration = const Duration(seconds: 2),
+  SnackBarAction? action,
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      duration: duration,
+      action: action,
+    ),
+  );
 }

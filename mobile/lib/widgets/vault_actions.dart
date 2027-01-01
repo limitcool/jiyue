@@ -76,9 +76,7 @@ class VaultActions {
     if (name == null || name.isEmpty) return false;
     await vaultService.createLocalVault(name);
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.vaultActionCreated(name))),
-      );
+      showJiyueSnackBar(context, l10n.vaultActionCreated(name));
     }
     return true;
   }
@@ -130,9 +128,7 @@ class VaultActions {
       if (grant != true) return false;
       final granted = await PlatformBridge.requestStoragePermission();
       if (!granted && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.vaultActionPermDenied)),
-        );
+        showJiyueSnackBar(context, l10n.vaultActionPermDenied);
         return false;
       }
     }
@@ -159,11 +155,7 @@ class VaultActions {
     final profile = await vaultService.openExternalVault(pickedPath.trim());
     final notes = await vaultService.listNotes();
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(l10n.vaultActionOpened(profile.name, notes.length)),
-        ),
-      );
+      showJiyueSnackBar(context, l10n.vaultActionOpened(profile.name, notes.length));
     }
     return true;
   }
@@ -246,9 +238,7 @@ class VaultActions {
       final clip = await Clipboard.getData(Clipboard.kTextPlain);
       rawPayload = clip?.text?.trim();
       if ((rawPayload == null || rawPayload.isEmpty) && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.commonClipboardEmpty)),
-        );
+        showJiyueSnackBar(context, l10n.commonClipboardEmpty);
         return false;
       }
     }
@@ -272,18 +262,14 @@ class VaultActions {
       final json = jsonDecode(rawPayload.trim()) as Map<String, dynamic>;
       if (json['jiyue'] != 'config_export') {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.vaultActionInvalidConfig)),
-          );
+          showJiyueSnackBar(context, l10n.vaultActionInvalidConfig);
         }
         return false;
       }
       config = ExportedConfig.fromJson(json);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.vaultActionParseFailed(e.toString()))),
-        );
+        showJiyueSnackBar(context, l10n.vaultActionParseFailed(e.toString()));
       }
       return false;
     }
@@ -385,9 +371,7 @@ class VaultActions {
                             if (resp.statusCode == 200) {
                               if (ctx.mounted) Navigator.of(ctx).pop();
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(l10n.lanUnlockSuccess)),
-                                );
+                                showJiyueSnackBar(context, l10n.lanUnlockSuccess);
                               }
                             } else {
                               setDialogState(() {
@@ -701,12 +685,7 @@ class VaultActions {
                                       Navigator.of(ctx).pop(true);
                                     }
                                     if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                            SnackBar(
-                                              content: Text(syncFeedback),
-                                            ),
-                                          );
+                                      showJiyueSnackBar(context, syncFeedback);
                                     }
                                   },
                         ),

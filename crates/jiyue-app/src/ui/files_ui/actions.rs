@@ -9,8 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AnyElement, ClipboardItem, Context, EntityInputHandler, SharedString, Window, div, prelude::*,
-    px,
+    AnyElement, ClipboardItem, Context, EntityInputHandler, SharedString, Window, prelude::*, px,
 };
 use jiyue_core::fsops::{self, TrashEntry};
 use jiyue_core::links::{self, NoteRef};
@@ -621,24 +620,14 @@ pub fn undo_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<
         }
         + 20.0;
     Some(
-        div()
+        crate::ui::widgets::overlay::floating_banner(&t)
             .absolute()
             .left(px(left))
             // Just above the status bar, aligned with the bottom-right toast stack.
             .bottom(px(42.0))
-            .flex()
-            .items_center()
             .gap(px(12.0))
             .px(px(14.0))
             .py(px(8.0))
-            .rounded(px(crate::theme::RADIUS_L))
-            .bg(t.elevated)
-            .border_1()
-            .border_color(t.border_default)
-            .shadow(t.shadow_popover())
-            .font_family(crate::ui::fonts::ui_name())
-            .text_size(px(13.0))
-            .text_color(t.tx)
             .child(SharedString::from(toast.text.clone()))
             .child(button(
                 &t,

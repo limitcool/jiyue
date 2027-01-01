@@ -633,6 +633,101 @@ pub fn segmented_full(
     control
 }
 
+/// Icon-and-label segmented control for view-mode switchers (`compact = true` for header bars,
+/// `compact = false` for the floating classic bottom pill).
+pub fn segmented_icons(
+    t: &ActiveTheme,
+    options: &[(&'static str, &str)],
+    selected: usize,
+    compact: bool,
+    on_select: PickIndex,
+) -> Div {
+    let mut control = if compact {
+        div()
+            .flex()
+            .items_center()
+            .h(px(26.0))
+            .p(px(2.0))
+            .gap(px(2.0))
+            .rounded(px(RADIUS_M))
+            .bg(t.input_bg)
+            .border_1()
+            .border_color(t.border_subtle)
+    } else {
+        div()
+            .flex()
+            .p(px(3.0))
+            .gap(px(2.0))
+            .rounded(px(RADIUS_PILL))
+            .bg(ActiveTheme::with_alpha(t.elevated, 0.92))
+            .border_1()
+            .border_color(t.border_default)
+            .shadow(t.shadow_popover())
+    }
+    .font_family(crate::ui::fonts::ui_name());
+
+    for (i, (ic, label)) in options.iter().enumerate() {
+        let on = i == selected;
+        let fg = if compact {
+            if on { t.ac } else { t.tx3 }
+        } else if on {
+            t.ac_on
+        } else {
+            t.tx2
+        };
+        let mut seg = if compact {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .h_full()
+                .px(px(8.0))
+                .rounded(px(RADIUS_S))
+                .text_size(px(11.5))
+                .child(icon(ic, 12.5, fg))
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .h(px(26.0))
+                .px(px(12.0))
+                .rounded(px(RADIUS_PILL))
+                .text_size(px(12.0))
+                .child(icon(ic, 14.0, fg))
+        }
+        .text_color(fg)
+        .font_weight(if on || !compact {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .child(SharedString::from((*label).to_string()));
+
+        if on {
+            seg = if compact {
+                seg.bg(t.control_bg).shadow(t.shadow_control())
+            } else {
+                seg.bg(t.ac)
+            };
+        } else {
+            let hover = t.hover;
+            let tx2 = t.tx2;
+            seg = if compact {
+                seg.hover(move |s| s.bg(hover).text_color(tx2))
+            } else {
+                seg.hover(move |s| s.bg(hover))
+            };
+        }
+        let pick = on_select.clone();
+        seg = seg.on_mouse_down(MouseButton::Left, move |_, window, cx| pick(&i, window, cx));
+        control = control.child(seg);
+    }
+    control
+}
+
 /// Dropdown. The trigger shows `options[selected]`. While closed the trigger opens the list
 /// (`on_open`); while open the list closes (`on_close`) on any mouse down outside it, and an option
 /// click calls `on_pick` with its index. The trigger has no listener while the list is open, so one

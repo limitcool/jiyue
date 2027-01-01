@@ -143,11 +143,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
   void _copyReleaseUrl() {
     Clipboard.setData(ClipboardData(text: widget.result.releaseUrl));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(AppLocalizations.of(context).updateReleaseLinkCopied),
-      ),
-    );
+    showJiyueSnackBar(context, AppLocalizations.of(context).updateReleaseLinkCopied);
   }
 
   @override
@@ -294,15 +290,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius:
-                              BorderRadius.circular(JiyueTokens.radiusPill),
-                          child: LinearProgressIndicator(
-                            value: progressValue,
-                            minHeight: 6,
-                            backgroundColor: colors.elevated,
-                            color: colors.accent,
-                          ),
+                        JiyueProgressBar(
+                          colors: colors,
+                          value: progressValue,
                         ),
                       ],
                     ),

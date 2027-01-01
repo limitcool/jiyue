@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, Bounds, Context, Corners, Edges, ElementId, Entity, FontWeight, Hsla, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, Rgba,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point,
     ScrollDelta, ScrollEvent, SharedString, Subscription, TextAlign, TextRun, Window, canvas, div,
     fill, font, point, prelude::*, px, size, transparent_black,
 };
@@ -207,10 +207,6 @@ pub fn force_layout(n: usize, edges: &[(usize, usize)]) -> Vec<(f32, f32)> {
 /// Difference `a - b` of two pixel values as f32.
 fn dx_from(a: Pixels, b: Pixels) -> f32 {
     f32::from(a) - f32::from(b)
-}
-
-fn with_alpha(c: Rgba, a: f32) -> Rgba {
-    Rgba { a, ..c }
 }
 
 /// Axis-aligned rectangle in canvas-local px.
@@ -476,7 +472,7 @@ fn paint_scene(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window, cx: &
     // Edges: plain first, then the ones touching the selected or hovered node.
     for (edges, color) in [
         (&scene.plain_edges, t.line), // ui-ssot-allow: graph canvas edge stroke
-        (&scene.hot_edges, with_alpha(t.tx3, 0.5)),
+        (&scene.hot_edges, ActiveTheme::with_alpha(t.tx3, 0.5)),
     ] {
         if edges.is_empty() {
             continue;
@@ -556,7 +552,7 @@ fn paint_scene(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window, cx: &
         window.paint_quad(
             fill(
                 Bounds::new(point(px(rect.0), px(rect.1)), size(px(rect.2), px(rect.3))),
-                Hsla::from(with_alpha(t.sheet, 0.85)),
+                Hsla::from(ActiveTheme::with_alpha(t.sheet, 0.85)),
             )
             .corner_radii(Corners::all(px(4.0))),
         );
@@ -595,13 +591,13 @@ fn draw_node(
             )
             .corner_radii(Corners::all(px(outer)))
             .border_widths(Edges::all(px(6.0)))
-            .border_color(Hsla::from(with_alpha(t.ac, 0.35))),
+            .border_color(Hsla::from(ActiveTheme::with_alpha(t.ac, 0.35))),
         );
     }
     let color = match nd.kind {
-        NodeKind::Plain => with_alpha(t.tx3, 0.4),
-        NodeKind::Dim => with_alpha(t.tx3, 0.12),
-        NodeKind::Linked => with_alpha(t.ac, 0.7),
+        NodeKind::Plain => ActiveTheme::with_alpha(t.tx3, 0.4),
+        NodeKind::Dim => ActiveTheme::with_alpha(t.tx3, 0.12),
+        NodeKind::Linked => ActiveTheme::with_alpha(t.ac, 0.7),
         NodeKind::Hot | NodeKind::Selected => t.ac,
     };
     window.paint_quad(
@@ -1097,39 +1093,29 @@ impl RustdianApp {
             None => div().into_any_element(),
         };
 
-        // Tag chips.
+        // Tag chips (SSOT choice_chip).
         let mut chips = div().flex().flex_wrap().gap(px(6.0));
         for (i, tag) in tags.iter().enumerate() {
             let on = active_tag.as_deref() == Some(tag.as_str());
             let tag_value = tag.clone();
             chips = chips.child(
-                div()
-                    .id(ElementId::Name(SharedString::from(format!(
-                        "graph_tag_{i}"
-                    ))))
-                    .h(px(22.0))
-                    .px(px(8.0))
-                    .flex()
-                    .items_center()
-                    .rounded_full()
-                    .text_size(px(12.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .bg(if on { t.ac_soft } else { t.hover })
-                    .text_color(if on { t.ac } else { t.tx2 })
-                    .child(SharedString::from(format!("#{tag}")))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                            this.graph_ui.tag =
-                                if this.graph_ui.tag.as_deref() == Some(tag_value.as_str()) {
-                                    None
-                                } else {
-                                    Some(tag_value.clone())
-                                };
-                            cx.notify();
-                        }),
-                    ),
+                crate::ui::widgets::choice_chip(
+                    &t,
+                    &format!("#{tag}"),
+                    on,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.graph_ui.tag =
+                            if this.graph_ui.tag.as_deref() == Some(tag_value.as_str()) {
+                                None
+                            } else {
+                                Some(tag_value.clone())
+                            };
+                        cx.notify();
+                    }),
+                )
+                .id(ElementId::Name(SharedString::from(format!(
+                    "graph_tag_{i}"
+                )))),
             );
         }
 
@@ -1144,68 +1130,28 @@ impl RustdianApp {
         )
         .id("graph_isolated");
 
-        // Size slider: click or drag on the track.
-        let track_set = move |this: &mut RustdianApp, x: f32| {
-            if let Some(b) = this.graph_ui.track_bounds.get() {
-                let frac = ((x - f32::from(b.origin.x)) / f32::from(b.size.width).max(1.0))
-                    .clamp(0.0, 1.0);
-                let v = SIZE_MIN + frac * (SIZE_MAX - SIZE_MIN);
+        // Size slider (SSOT slider with drag, click-to-seek, default tick, and Shift+wheel).
+        let default_frac = ((1.0 - SIZE_MIN) / (SIZE_MAX - SIZE_MIN)).clamp(0.0, 1.0);
+        let track = crate::ui::widgets::slider(
+            "graph_slider",
+            &t,
+            214.0,
+            slider_frac,
+            Some(default_frac),
+            track_cell,
+            cx.listener(|this, frac: &f32, _, cx| {
+                let v = SIZE_MIN + (*frac).clamp(0.0, 1.0) * (SIZE_MAX - SIZE_MIN);
                 this.graph_ui.size_factor = (v * 10.0).round() / 10.0;
-            }
-        };
-        let track_set_down = track_set;
-        let track = div()
-            .id("graph_slider")
-            .relative()
-            .h(px(4.0))
-            .my(px(8.0))
-            .rounded(px(2.0))
-            .bg(t.active) // ui-ssot-allow: slider empty track
-            .cursor_pointer()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                    track_set_down(this, f32::from(ev.position.x));
-                    cx.notify();
-                }),
-            )
-            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                if ev.pressed_button == Some(MouseButton::Left) {
-                    track_set(this, f32::from(ev.position.x));
-                    cx.notify();
-                }
-            }))
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, _, _| track_cell.set(Some(bounds)),
-                )
-                .absolute()
-                .size_full(),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
-                    .w(gpui::relative(slider_frac))
-                    .rounded(px(2.0))
-                    .bg(t.ac),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(-5.0))
-                    .left(gpui::relative(slider_frac))
-                    .ml(px(-7.0))
-                    .size(px(14.0))
-                    .rounded_full()
-                    .bg(gpui::rgb(0xFFFFFF)) // ui-ssot-allow: white slider thumb matches controls::slider
-                    .border_2()
-                    .border_color(t.ac)
-                    .shadow(t.shadow_control()),
-            );
+                cx.notify();
+            }),
+            cx.listener(|this, dir: &i32, _, cx| {
+                let step = if *dir > 0 { 0.1 } else { -0.1 };
+                this.graph_ui.size_factor =
+                    ((this.graph_ui.size_factor + step).clamp(SIZE_MIN, SIZE_MAX) * 10.0).round()
+                        / 10.0;
+                cx.notify();
+            }),
+        );
 
         let card = div()
             .absolute()
@@ -1286,7 +1232,7 @@ impl RustdianApp {
             .p(px(3.0))
             .gap(px(2.0))
             .rounded_full()
-            .bg(with_alpha(t.elevated, 0.94))
+            .bg(ActiveTheme::with_alpha(t.elevated, 0.94))
             .border_1()
             .border_color(t.border_default)
             .shadow(t.shadow_popover())
@@ -1324,7 +1270,7 @@ impl RustdianApp {
             .flex()
             .items_center()
             .rounded_full()
-            .bg(with_alpha(t.elevated, 0.94))
+            .bg(ActiveTheme::with_alpha(t.elevated, 0.94))
             .border_1()
             .border_color(t.border_default)
             .shadow(t.shadow_popover())

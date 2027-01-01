@@ -22,6 +22,7 @@ class FolderDrawer extends StatefulWidget {
   final ValueChanged<String> onOpenNote;
   final VoidCallback onSwitchVault;
   final VoidCallback onCreateNote;
+  final VoidCallback? onOpenGraph;
 
   const FolderDrawer({
     super.key,
@@ -38,6 +39,7 @@ class FolderDrawer extends StatefulWidget {
     required this.onOpenNote,
     required this.onSwitchVault,
     required this.onCreateNote,
+    this.onOpenGraph,
   });
 
   @override
@@ -177,6 +179,16 @@ class _FolderDrawerState extends State<FolderDrawer> {
                           widget.onSelectBookmarks();
                         },
                       ),
+                    if (widget.onOpenGraph != null)
+                      _quickItem(
+                        icon: 'affiliate',
+                        label: l10n.drawerGraph,
+                        selected: false,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          widget.onOpenGraph!();
+                        },
+                      ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
                       child: Text(
@@ -254,7 +266,7 @@ class _FolderDrawerState extends State<FolderDrawer> {
   Widget _quickItem({
     required String icon,
     required String label,
-    required int count,
+    int? count,
     required bool selected,
     required VoidCallback onTap,
   }) {
@@ -291,13 +303,14 @@ class _FolderDrawerState extends State<FolderDrawer> {
                   ),
                 ),
               ),
-              Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: JiyueTokens.fontXs,
-                  color: selected ? colors.accent : colors.textMuted,
+              if (count != null)
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: JiyueTokens.fontXs,
+                    color: selected ? colors.accent : colors.textMuted,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

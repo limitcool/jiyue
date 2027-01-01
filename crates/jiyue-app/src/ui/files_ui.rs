@@ -636,14 +636,91 @@ pub fn start_inline(app: &mut RustdianApp, kind: InlineKind, cx: &mut Context<Ru
         _sub: sub,
         _blur_sub: blur_sub,
     });
-    // The focus moves on the next frame: this frame's render would otherwise hand the keyboard
-    // back to the editor (the open menu's overlay has just closed).
-    with_window(cx, move |_, window, _| {
+    // The focus moves immediately via `want_focus`, and the next-frame callback acts as a
+    // fallback after a context menu overlay closes. Guard on identity so a cancelled or already
+    // committed row never steals focus back.
+    app.want_focus = true;
+    with_window(cx, move |_, window, cx| {
         let input = focus_input.clone();
-        window.on_next_frame(move |window, cx| input.update(cx, |i, cx| i.focus(window, cx)));
+        let app_weak = cx.weak_entity();
+        window.on_next_frame(move |window, cx| {
+            let still_active = app_weak
+                .read_with(cx, |app, _| {
+                    app.ext
+                        .files
+                        .inline
+                        .as_ref()
+                        .is_some_and(|i| i.input == input)
+                })
+                .unwrap_or(false);
+            if still_active {
+                input.update(cx, |i, cx| {
+                    if !i.is_focused(window) {
+                        i.focus(window, cx);
+                    }
+                });
+            }
+        });
         window.refresh();
     });
     cx.notify();
+}
+
+/// Commits an open inline rename when the user clicks outside the inline row. Running this in
+/// the capture phase clears `app.ext.files.inline` before any subsequent click handler opens
+/// another note or shifts focus, preventing `focus_target` from bouncing focus back to the input.
+pub fn commit_inline_on_outside_click(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
+    let Some(input) = app
+        .ext
+        .files
+        .inline
+        .as_ref()
+        .filter(|i| matches!(i.kind, InlineKind::Rename { .. }))
+        .map(|i| i.input.clone())
+    else {
+        return;
+    };
+    let text = input.update(cx, |i, _| {
+        i.commit_marked();
+        i.text()
+    });
+    commit_inline(app, text, true, cx);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum InlineCommitDecision {
+    CancelEmpty,
+    KeepOpenError(String),
+    CloseAndToastError(String),
+    Commit(String),
+}
+
+fn decide_inline_commit(kind: &InlineKind, text: &str, from_blur: bool) -> InlineCommitDecision {
+    let note_like = matches!(
+        kind,
+        InlineKind::NewNote { .. } | InlineKind::Rename { is_dir: false, .. }
+    );
+    let name = if note_like {
+        pure::note_title_from_input(text)
+    } else {
+        text.trim().to_string()
+    };
+    let name = if matches!(kind, InlineKind::NewNote { .. }) && name.is_empty() {
+        "未命名".to_string()
+    } else {
+        name
+    };
+    if name.is_empty() {
+        return InlineCommitDecision::CancelEmpty;
+    }
+    if let Err(message) = pure::validate_item_name(&name) {
+        return if from_blur {
+            InlineCommitDecision::CloseAndToastError(message)
+        } else {
+            InlineCommitDecision::KeepOpenError(message)
+        };
+    }
+    InlineCommitDecision::Commit(name)
 }
 
 /// The hint for an inline name, or `None` when it is fine (an empty name is fine: it means the
@@ -673,37 +750,28 @@ fn commit_inline(
     let Some(kind) = app.ext.files.inline.as_ref().map(|i| i.kind.clone()) else {
         return;
     };
-    let note_like = matches!(
-        kind,
-        InlineKind::NewNote { .. } | InlineKind::Rename { is_dir: false, .. }
-    );
-    let name = if note_like {
-        pure::note_title_from_input(&text)
-    } else {
-        text.trim().to_string()
-    };
-    let name = if matches!(kind, InlineKind::NewNote { .. }) && name.is_empty() {
-        "未命名".to_string()
-    } else {
-        name
-    };
-    if !name.is_empty() {
-        if let Err(message) = pure::validate_item_name(&name) {
-            if from_blur {
-                app.ext.files.inline = None;
-                app.toast(ToastKind::Error, message);
-            } else if let Some(inline) = app.ext.files.inline.as_mut() {
+    let name = match decide_inline_commit(&kind, &text, from_blur) {
+        InlineCommitDecision::CancelEmpty => {
+            // Empty rename or folder name: nothing to do.
+            app.ext.files.inline = None;
+            cx.notify();
+            return;
+        }
+        InlineCommitDecision::KeepOpenError(message) => {
+            if let Some(inline) = app.ext.files.inline.as_mut() {
                 inline.error = Some(message);
             }
             cx.notify();
             return;
         }
-    } else {
-        // Empty rename or folder name: nothing to do.
-        app.ext.files.inline = None;
-        cx.notify();
-        return;
-    }
+        InlineCommitDecision::CloseAndToastError(message) => {
+            app.ext.files.inline = None;
+            app.toast(ToastKind::Error, message);
+            cx.notify();
+            return;
+        }
+        InlineCommitDecision::Commit(name) => name,
+    };
     app.ext.files.inline = None;
     cx.notify();
     with_window(cx, move |app, window, cx| {
@@ -804,4 +872,68 @@ pub(crate) fn cached_note_refs(app: &RustdianApp) -> Rc<Vec<jiyue_core::links::N
     let refs = Rc::new(built);
     *cache = Some((rev, app.vault.root_dir.clone(), Rc::clone(&refs)));
     refs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rename_note_kind() -> InlineKind {
+        InlineKind::Rename {
+            path: "未命名 43.md".to_string(),
+            is_dir: false,
+        }
+    }
+
+    #[test]
+    fn decide_rename_commit_on_blur_strips_md_suffix() {
+        let kind = rename_note_kind();
+        assert_eq!(
+            decide_inline_commit(&kind, "  新标题.md  ", true),
+            InlineCommitDecision::Commit("新标题".to_string())
+        );
+    }
+
+    #[test]
+    fn decide_rename_empty_on_blur_cancels() {
+        let kind = rename_note_kind();
+        assert_eq!(
+            decide_inline_commit(&kind, "", true),
+            InlineCommitDecision::CancelEmpty
+        );
+        assert_eq!(
+            decide_inline_commit(&kind, "   ", true),
+            InlineCommitDecision::CancelEmpty
+        );
+        // Bare ".md" is preserved by `note_title_from_input` and rejected as a leading-dot name.
+        assert!(matches!(
+            decide_inline_commit(&kind, ".md", true),
+            InlineCommitDecision::CloseAndToastError(_)
+        ));
+    }
+
+    #[test]
+    fn decide_rename_invalid_differs_between_blur_and_enter() {
+        let kind = rename_note_kind();
+        match decide_inline_commit(&kind, "a/b", true) {
+            InlineCommitDecision::CloseAndToastError(msg) => assert!(!msg.is_empty()),
+            other => panic!("expected CloseAndToastError, got {other:?}"),
+        }
+        match decide_inline_commit(&kind, "foo*bar", false) {
+            InlineCommitDecision::KeepOpenError(msg) => assert!(!msg.is_empty()),
+            other => panic!("expected KeepOpenError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn decide_new_note_and_folder_empty_behavior() {
+        assert_eq!(
+            decide_inline_commit(&InlineKind::NewNote { dir: String::new() }, "  ", false),
+            InlineCommitDecision::Commit("未命名".to_string())
+        );
+        assert_eq!(
+            decide_inline_commit(&InlineKind::NewFolder { dir: String::new() }, "  ", false),
+            InlineCommitDecision::CancelEmpty
+        );
+    }
 }

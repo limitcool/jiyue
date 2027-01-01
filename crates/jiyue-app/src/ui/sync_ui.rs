@@ -639,24 +639,14 @@ fn render_banner(app: &RustdianApp, banner: &Banner, cx: &mut Context<RustdianAp
     } else {
         42.0
     };
-    div()
+    super::widgets::overlay::floating_banner(&t)
         .absolute()
         .left(px(left))
         .bottom(px(bottom))
         .max_w(px(420.0))
-        .flex()
-        .items_center()
         .gap(px(10.0))
         .px(px(14.0))
         .py(px(10.0))
-        .rounded(px(crate::theme::RADIUS_L))
-        .bg(t.elevated)
-        .border_1()
-        .border_color(t.border_default)
-        .shadow(t.shadow_popover())
-        .font_family(crate::ui::fonts::ui_name())
-        .text_size(px(13.0))
-        .text_color(t.tx)
         .child(icon("x", 16.0, t.danger))
         .child(
             div()

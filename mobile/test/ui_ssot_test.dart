@@ -259,6 +259,11 @@ void main() {
                           icon: 'file-text',
                           title: '暂无笔记',
                         ),
+                        const SizedBox(height: 8),
+                        JiyueProgressBar(
+                          colors: colors,
+                          value: 0.6,
+                        ),
                       ],
                     ),
                   );
@@ -345,7 +350,7 @@ void main() {
       'Zero raw Material dialogs, buttons, switches, or spinners outside jiyue_controls.dart',
       () {
         final rawPattern = RegExp(
-          r'\b(AlertDialog|ElevatedButton|TextButton|OutlinedButton|FilledButton|IconButton|Switch|CircularProgressIndicator)\s*\(',
+          r'\b(AlertDialog|ElevatedButton|TextButton|OutlinedButton|FilledButton|IconButton|Switch|CircularProgressIndicator|LinearProgressIndicator|SnackBar)\s*\(',
         );
         final violations = <String>[];
         for (final file

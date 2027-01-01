@@ -416,9 +416,7 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
                           Clipboard.setData(
                             ClipboardData(text: widget.vaultService.vaultPath),
                           );
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(l10n.settingsPathCopied)),
-                          );
+                          showJiyueSnackBar(context, l10n.settingsPathCopied);
                         },
                       ),
                     ],

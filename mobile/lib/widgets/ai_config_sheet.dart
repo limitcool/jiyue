@@ -66,9 +66,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
     );
     await widget.vaultService.saveAiConfig(updated);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context).aiSaved)),
-      );
+      showJiyueSnackBar(context, AppLocalizations.of(context).aiSaved);
       Navigator.of(context).pop();
     }
   }
@@ -328,11 +326,7 @@ class _AiConfigSheetState extends State<AiConfigSheet> {
                             if (name.isEmpty ||
                                 url.isEmpty ||
                                 model.isEmpty) {
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                SnackBar(
-                                  content: Text(l10n.aiSaveProviderMissing),
-                                ),
-                              );
+                              showJiyueSnackBar(ctx, l10n.aiSaveProviderMissing);
                               return;
                             }
 

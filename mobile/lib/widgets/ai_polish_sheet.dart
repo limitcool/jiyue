@@ -99,12 +99,7 @@ class _AiPolishSheetState extends State<AiPolishSheet> {
   void _copyResult() {
     if (_resultText == null) return;
     Clipboard.setData(ClipboardData(text: _resultText!));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(AppLocalizations.of(context).polishCopied),
-        duration: const Duration(seconds: 1),
-      ),
-    );
+    showJiyueSnackBar(context, AppLocalizations.of(context).polishCopied, duration: const Duration(seconds: 1));
   }
 
   @override

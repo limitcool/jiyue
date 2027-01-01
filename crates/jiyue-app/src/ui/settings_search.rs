@@ -87,6 +87,33 @@ pub const ENTRIES: &[SettingEntry] = &[
     },
     SettingEntry {
         category: 1,
+        icon: "palette",
+        title_key: "settings-appearance-mode",
+        desc_key: "settings-appearance-mode-desc",
+        keywords: "system dark light auto 跟随系统 浅色 深色 自动切换", // i18n-allow-cjk: search keywords
+        scroll_y: 120.0,
+        open_qr: false,
+    },
+    SettingEntry {
+        category: 1,
+        icon: "palette",
+        title_key: "settings-light-theme",
+        desc_key: "settings-light-theme-desc",
+        keywords: "light theme paper fog 浅色主题 纸 雾 日间", // i18n-allow-cjk: search keywords
+        scroll_y: 180.0,
+        open_qr: false,
+    },
+    SettingEntry {
+        category: 1,
+        icon: "palette",
+        title_key: "settings-dark-theme",
+        desc_key: "settings-dark-theme-desc",
+        keywords: "dark theme ink moss graphite 深色主题 墨 苔 石墨 夜间 暗黑", // i18n-allow-cjk: search keywords
+        scroll_y: 260.0,
+        open_qr: false,
+    },
+    SettingEntry {
+        category: 1,
         icon: "globe",
         title_key: "settings-language",
         desc_key: "settings-language-desc",

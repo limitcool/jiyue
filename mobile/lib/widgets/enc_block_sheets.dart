@@ -260,9 +260,7 @@ class _DecryptedBlockSheetState extends State<_DecryptedBlockSheet>
     final saved = await widget.onReplaceBlock(res.data);
     if (!mounted) return;
     if (saved) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.encViewSaved)),
-      );
+      showJiyueSnackBar(context, l10n.encViewSaved);
       Navigator.of(context).pop();
     } else {
       setState(() {
@@ -281,9 +279,7 @@ class _DecryptedBlockSheetState extends State<_DecryptedBlockSheet>
     final saved = await widget.onReplaceBlock(_textCtrl.text);
     if (!mounted) return;
     if (saved) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.encViewDecrypted)),
-      );
+      showJiyueSnackBar(context, l10n.encViewDecrypted);
       Navigator.of(context).pop();
     } else {
       setState(() {
@@ -305,30 +301,15 @@ class _DecryptedBlockSheetState extends State<_DecryptedBlockSheet>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
+          ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 140, maxHeight: 280),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(JiyueTokens.radiusMd),
-              border: Border.all(color: colors.border, width: 1),
-            ),
-            child: TextField(
+            child: JiyueTextField(
+              colors: colors,
               controller: _textCtrl,
               readOnly: widget.readOnly,
+              minLines: 6,
               maxLines: null,
               keyboardType: TextInputType.multiline,
-              cursorColor: colors.accent,
-              style: TextStyle(
-                fontSize: JiyueTokens.fontMd,
-                height: 1.6,
-                color: colors.textPrimary,
-              ),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
             ),
           ),
           if (_error != null) ...[
@@ -353,9 +334,7 @@ class _DecryptedBlockSheetState extends State<_DecryptedBlockSheet>
                 size: JiyueControlSize.sm,
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: _textCtrl.text));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(l10n.encViewCopied)),
-                  );
+                  showJiyueSnackBar(context, l10n.encViewCopied);
                 },
               ),
               if (!widget.readOnly) ...[

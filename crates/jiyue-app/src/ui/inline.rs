@@ -4,9 +4,9 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, ElementId, FontWeight, Hsla, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, Point, Rgba, SharedString, StrikethroughStyle, StyledText, TextLayout,
-    TextRun, UnderlineStyle, div, font, prelude::*, px,
+    AnyElement, ClickEvent, Context, ElementId, FontStyle, FontWeight, Hsla, IntoElement,
+    MouseButton, MouseDownEvent, Pixels, Point, Rgba, SharedString, StrikethroughStyle, StyledText,
+    TextLayout, TextRun, UnderlineStyle, div, font, prelude::*, px,
 };
 
 use super::fonts;
@@ -17,6 +17,9 @@ use crate::theme::ActiveTheme;
 enum Style {
     Plain,
     Bold,
+    Italic,
+    Strike,
+    Highlight,
     Code,
     Chip,
     Mark,
@@ -263,6 +266,25 @@ fn has_url_scheme(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
+/// Finds the closing single `*` for italic text in `body` (everything after the opening `*`).
+/// Rejects empty bodies, leading whitespace, and `*` preceded by whitespace or doubled `**` so
+/// expressions like `a * b * c` stay plain text.
+fn find_italic_close(body: &str) -> Option<usize> {
+    if body.is_empty() || body.starts_with(char::is_whitespace) || body.starts_with('*') {
+        return None;
+    }
+    for (idx, ch) in body.char_indices() {
+        if idx > 0
+            && ch == '*'
+            && !body[..idx].ends_with(char::is_whitespace)
+            && !body[idx..].starts_with("**")
+        {
+            return Some(idx);
+        }
+    }
+    None
+}
+
 /// Splits source text into styled segments.
 fn parse(src: &str) -> Vec<Seg> {
     let mut segs: Vec<Seg> = Vec::new();
@@ -270,9 +292,17 @@ fn parse(src: &str) -> Vec<Seg> {
     let mut rest = src;
 
     while !rest.is_empty() {
-        // Find the earliest opening marker: 0 = [[, 1 = **, 2 = `
+        // Find the earliest opening marker: 0 = [[, 1 = **, 2 = ~~, 3 = ==, 4 = `, 5 = *.
+        // Order matters on ties so `**` always wins over `*`.
         let mut best: Option<(usize, u8)> = None;
-        for (kind, pat) in [(0u8, "[["), (1u8, "**"), (2u8, "`")] {
+        for (kind, pat) in [
+            (0u8, "[["),
+            (1u8, "**"),
+            (2u8, "~~"),
+            (3u8, "=="),
+            (4u8, "`"),
+            (5u8, "*"),
+        ] {
             if let Some(p) = rest.find(pat)
                 && best.is_none_or(|(bp, _)| p < bp)
             {
@@ -311,7 +341,29 @@ fn parse(src: &str) -> Vec<Seg> {
                     },
                 )
             }),
-            _ => after[1..].find('`').map(|end| {
+            2 => after[2..].find("~~").filter(|&end| end > 0).map(|end| {
+                (
+                    end + 4,
+                    Seg {
+                        text: after[2..2 + end].to_string(),
+                        style: Style::Strike,
+                        target: None,
+                        link: None,
+                    },
+                )
+            }),
+            3 => after[2..].find("==").filter(|&end| end > 0).map(|end| {
+                (
+                    end + 4,
+                    Seg {
+                        text: after[2..2 + end].to_string(),
+                        style: Style::Highlight,
+                        target: None,
+                        link: None,
+                    },
+                )
+            }),
+            4 => after[1..].find('`').map(|end| {
                 (
                     end + 2,
                     Seg {
@@ -322,6 +374,23 @@ fn parse(src: &str) -> Vec<Seg> {
                     },
                 )
             }),
+            _ => {
+                if !after.starts_with("**") && !after[1..].starts_with(char::is_whitespace) {
+                    find_italic_close(&after[1..]).map(|end| {
+                        (
+                            end + 2,
+                            Seg {
+                                text: after[1..1 + end].to_string(),
+                                style: Style::Italic,
+                                target: None,
+                                link: None,
+                            },
+                        )
+                    })
+                } else {
+                    None
+                }
+            }
         };
 
         match parsed {
@@ -339,7 +408,7 @@ fn parse(src: &str) -> Vec<Seg> {
             }
             None => {
                 // Unterminated marker: keep the marker character as plain text.
-                let width = if kind == 0 || kind == 1 { 2 } else { 1 };
+                let width = if matches!(kind, 0..=3) { 2 } else { 1 };
                 plain.push_str(&after[..width]);
                 rest = &after[width..];
             }
@@ -478,6 +547,20 @@ pub fn build_with_resolver(
         let r = match seg.style {
             Style::Plain => run(len, family, FontWeight::NORMAL, color, None, strike),
             Style::Bold => run(len, family, FontWeight::SEMIBOLD, color, None, strike),
+            Style::Italic => {
+                let mut r = run(len, family, FontWeight::NORMAL, color, None, strike);
+                r.font.style = FontStyle::Italic;
+                r
+            }
+            Style::Strike => run(len, family, FontWeight::NORMAL, t.tx3, None, true),
+            Style::Highlight => run(
+                len,
+                family,
+                FontWeight::NORMAL,
+                t.tx,
+                Some(t.warn_soft),
+                strike,
+            ),
             Style::Code => run(
                 len,
                 fonts::code_name().as_str(),
@@ -804,5 +887,51 @@ mod tests {
         assert!(chip_runs[0].underline.is_none());
         // The second link is a ghost -> has underline style
         assert!(chip_runs[1].underline.is_some());
+    }
+
+    #[test]
+    fn parse_supports_italic_strike_and_highlight() {
+        let segs = parse("**粗体**、*斜体*、~~删除线~~ 与 ==高亮==");
+        assert!(
+            segs.iter()
+                .any(|s| s.style == Style::Bold && s.text == "粗体")
+        );
+        assert!(
+            segs.iter()
+                .any(|s| s.style == Style::Italic && s.text == "斜体")
+        );
+        assert!(
+            segs.iter()
+                .any(|s| s.style == Style::Strike && s.text == "删除线")
+        );
+        assert!(
+            segs.iter()
+                .any(|s| s.style == Style::Highlight && s.text == "高亮")
+        );
+
+        let math = parse("a * b * c");
+        assert!(math.iter().all(|s| s.style == Style::Plain));
+        assert_eq!(
+            math.iter().map(|s| s.text.as_str()).collect::<String>(),
+            "a * b * c"
+        );
+
+        let t = ActiveTheme::light();
+        let rich = build_with_resolver(
+            "**粗体**、*斜体*、~~删除线~~ 与 ==高亮==",
+            &t,
+            t.tx,
+            "sans",
+            None,
+            false,
+            |_| true,
+        );
+        assert!(rich.runs.iter().any(|r| r.font.style == FontStyle::Italic));
+        assert!(rich.runs.iter().any(|r| r.strikethrough.is_some()));
+        assert!(
+            rich.runs
+                .iter()
+                .any(|r| r.background_color == Some(hsla(t.warn_soft)))
+        );
     }
 }

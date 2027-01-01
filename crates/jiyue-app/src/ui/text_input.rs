@@ -199,9 +199,10 @@ const PANEL_RADIUS: f32 = 8.0;
 /// and the narrowest a column shrinks to before its text wraps word by word.
 const TABLE_FONT_SIZE: f32 = 14.0;
 const TABLE_LINE_H: f32 = 22.0;
-const TABLE_PAD_X: f32 = 10.0;
-const TABLE_PAD_Y: f32 = 6.0;
-const TABLE_MIN_COL: f32 = 56.0;
+const TABLE_PAD_X: f32 = 12.0;
+const TABLE_PAD_Y: f32 = 7.0;
+const TABLE_MIN_COL: f32 = 64.0;
+const TABLE_RADIUS: f32 = 8.0;
 /// Callout panel: title row height, icon side, the x of the title and body text, the bar width,
 /// the title and body font sizes, the body row height and the padding above and below the body.
 const CALLOUT_TITLE_H: f32 = 30.0;
@@ -558,6 +559,9 @@ struct Widget {
     /// Rounded sub-rectangles painted over the panel and beneath icons:
     /// `(rect, radius, fill_color, border_width, border_color)`.
     rounded_fills: Vec<(Rect4, f32, Rgba, f32, Rgba)>,
+    /// Per-corner rounded rectangles painted over the panel and beneath text/borders:
+    /// `(rect, [top_left, top_right, bottom_right, bottom_left], fill_color)`.
+    corner_fills: Vec<(Rect4, [f32; 4], Rgba)>,
     /// Render the copy button as a borderless pill in soft UI styles.
     button_borderless: bool,
     /// Optional custom fill / border / radius for the widget action button.
@@ -612,6 +616,18 @@ struct CellHit {
     wrapped: Option<Arc<WrappedLine>>,
     text_x: f32,
     text_y: f32,
+    align: table::Align,
+    inner_w: f32,
+    lh: f32,
+}
+
+fn cell_text_offset_x(wl: &WrappedLine, align: table::Align, inner_w: f32) -> f32 {
+    let w = f32::from(wl.width());
+    match align {
+        table::Align::Left => 0.0,
+        table::Align::Center => ((inner_w - w) * 0.5).max(0.0),
+        table::Align::Right => (inner_w - w).max(0.0),
+    }
 }
 
 /// A text of a widget that starts at `x`, `y` (no alignment).
@@ -724,16 +740,42 @@ impl Layout {
         })?;
         let disp = match cell.wrapped.as_ref() {
             Some(wl) => {
-                let p = point(px(x - cell.text_x), px(yy - cell.text_y));
-                match wl
-                    .closest_index_for_position(p, px(TABLE_LINE_H * fonts::current_metrics().k))
-                {
+                let dx = cell_text_offset_x(wl, cell.align, cell.inner_w);
+                let p = point(px(x - cell.text_x - dx), px(yy - cell.text_y));
+                match wl.closest_index_for_position(p, px(cell.lh)) {
                     Ok(i) | Err(i) => i,
                 }
             }
             None => 0,
         };
         Some(map::to_source(&cell.pieces, disp, cell.src.end))
+    }
+
+    /// Strict glyph hit-test inside a table cell. Returns `(source_offset, in_inline_code)` only
+    /// when `(x, y)` lands directly over a shaped character box (never blank cell padding).
+    fn table_hit_at(&self, x: f32, y: f32) -> Option<(usize, bool)> {
+        let line = self.lines.iter().find(|l| {
+            y >= l.top
+                && y < l.top + l.height()
+                && l.widget.as_ref().is_some_and(|w| !w.cells.is_empty())
+        })?;
+        let w = line.widget.as_ref()?;
+        let yy = y - line.top;
+        let cell = w.cells.iter().find(|c| {
+            let (cx, cy, cw, ch) = c.rect;
+            x >= cx && x < cx + cw && yy >= cy && yy < cy + ch
+        })?;
+        let wl = cell.wrapped.as_ref()?;
+        let dx = cell_text_offset_x(wl, cell.align, cell.inner_w);
+        let p = point(px(x - cell.text_x - dx), px(yy - cell.text_y));
+        let disp = wl.index_for_position(p, px(cell.lh)).ok()?;
+        let src = map::to_source(&cell.pieces, disp, cell.src.end);
+        let in_code = cell
+            .pieces
+            .iter()
+            .find(|pc| pc.src.contains(&src))
+            .is_some_and(|pc| pc.style.has(SpanStyle::CODE));
+        Some((src, in_code))
     }
 
     /// The foldable callout whose title row is under document-space `(x, y)`: its key and state.
@@ -2015,36 +2057,76 @@ fn table_widget(window: &Window, ctx: &LineCtx, start: usize, len: usize) -> (f3
 
     let borderless = crate::theme::current_ui_style().metrics().borderless_blocks;
     let pad_y = if borderless {
-        TABLE_PAD_Y + 2.5
+        TABLE_PAD_Y + 2.0
     } else {
         TABLE_PAD_Y
     };
+    let lh = TABLE_LINE_H * fonts::current_metrics().k;
+    let row_count = rows_out.len();
+    let zebra = t.table_zebra_bg();
     let mut texts: Vec<WidgetText> = Vec::new();
+    let mut corner_fills: Vec<(Rect4, [f32; 4], Rgba)> = Vec::new();
     let mut fills: Vec<((f32, f32, f32, f32), Rgba)> = Vec::new();
     let mut cells: Vec<CellHit> = Vec::new();
     let mut y = 0.0f32;
+    let inner_r = (TABLE_RADIUS - 1.0).max(0.0);
     for (r, (max_rows, wrapped)) in rows_out.into_iter().enumerate() {
-        let row_h = max_rows as f32 * TABLE_LINE_H * fonts::current_metrics().k + 2.0 * pad_y;
+        let row_h = max_rows as f32 * lh + 2.0 * pad_y;
+        let is_last = r + 1 == row_count;
         if r == 0 {
-            fills.push((
-                (0.0, 0.0, total_w, row_h),
-                if borderless { t.raised } else { t.hover },
+            let br = if is_last { inner_r } else { 0.0 };
+            corner_fills.push((
+                (1.0, 1.0, (total_w - 2.0).max(0.0), (row_h - 1.0).max(0.0)),
+                [inner_r, inner_r, br, br],
+                t.table_header_bg(),
             ));
         } else {
-            fills.push((
-                (0.0, y, total_w, 1.0),
-                if borderless { t.border_subtle } else { t.line },
-            ));
+            if r >= 2 && r % 2 == 0 {
+                let br = if is_last { inner_r } else { 0.0 };
+                let fh = if is_last {
+                    (row_h - 1.0).max(0.0)
+                } else {
+                    row_h
+                };
+                corner_fills.push((
+                    (1.0, y, (total_w - 2.0).max(0.0), fh),
+                    [0.0, 0.0, br, br],
+                    zebra,
+                ));
+            }
+            let div_color = if r == 1 {
+                if borderless { t.border_default } else { t.line }
+            } else if borderless {
+                t.border_subtle
+            } else {
+                t.line_soft
+            };
+            fills.push(((1.0, y, (total_w - 2.0).max(0.0), 1.0), div_color));
         }
         let mut x = 0.0f32;
         for (c, line) in wrapped.into_iter().enumerate() {
             let cw = widths[c];
-            if c > 0 && !borderless {
-                fills.push(((x, y, 1.0, row_h), t.line));
+            if c > 0 {
+                let col_div = if borderless {
+                    Rgba {
+                        a: 0.45,
+                        ..t.border_subtle
+                    }
+                } else {
+                    t.line_soft
+                };
+                let ly = if r == 0 { y + 1.0 } else { y };
+                let lhh = if r == 0 || is_last {
+                    (row_h - 1.0).max(0.0)
+                } else {
+                    row_h
+                };
+                fills.push(((x, ly, 1.0, lhh), col_div));
             }
             let (tx, ty) = (x + TABLE_PAD_X, y + pad_y);
             let inner = (cw - 2.0 * TABLE_PAD_X).max(1.0);
-            let (align, align_w) = match table::align_of(&grid, c) {
+            let cell_align = table::align_of(&grid, c);
+            let (align, align_w) = match cell_align {
                 table::Align::Left => (TextAlign::Left, None),
                 table::Align::Center => (TextAlign::Center, Some(inner)),
                 table::Align::Right => (TextAlign::Right, Some(inner)),
@@ -2054,7 +2136,7 @@ fn table_widget(window: &Window, ctx: &LineCtx, start: usize, len: usize) -> (f3
                     x: tx,
                     y: ty,
                     line: wl,
-                    lh: TABLE_LINE_H * fonts::current_metrics().k,
+                    lh,
                     align,
                     align_w,
                 });
@@ -2066,6 +2148,9 @@ fn table_widget(window: &Window, ctx: &LineCtx, start: usize, len: usize) -> (f3
                 wrapped: line,
                 text_x: tx,
                 text_y: ty,
+                align: cell_align,
+                inner_w: inner,
+                lh,
             });
             x += cw;
         }
@@ -2075,9 +2160,11 @@ fn table_widget(window: &Window, ctx: &LineCtx, start: usize, len: usize) -> (f3
         y + CODE_GAP,
         Widget {
             panel: Some((0.0, 0.0, total_w, y)),
-            panel_fill: borderless.then_some(Rgba { a: 0.0, ..t.sheet }),
-            panel_border: borderless.then_some(0.0),
-            panel_radius: borderless.then_some(10.0),
+            panel_fill: Some(t.sheet),
+            panel_border: Some(1.0),
+            panel_border_color: Some(if borderless { t.border_subtle } else { t.line }),
+            panel_radius: Some(TABLE_RADIUS),
+            corner_fills,
             fills,
             texts,
             cells,
@@ -3675,8 +3762,31 @@ impl TextEditor {
             self.toggle_fold_line(header_line, cx);
             return;
         }
-        // A table cell: the caret goes to the matching source position, which reveals the table.
+        // A table cell: clicking a collapsed link/wikilink opens it directly; otherwise the
+        // caret moves to the matching source position (in editable mode), revealing the table.
+        if !ev.modifiers.alt
+            && ev.click_count <= 1
+            && (self.read_only || primary_held(&ev.modifiers) || self.live)
+            && let Some((link_idx, in_code)) = self.layout.table_hit_at(bx, by)
+            && !in_code
+        {
+            if let Some(inner) = wikilink_inner_at(self.state.text(), link_idx) {
+                cx.emit(OpenLink::Wiki(inner));
+                return;
+            }
+            if let Some(url) = self.url_under(link_idx) {
+                cx.open_url(&url);
+                return;
+            }
+            if let Some(target) = self.md_link_under(link_idx) {
+                cx.emit(OpenLink::Markdown(target));
+                return;
+            }
+        }
         if let Some(at) = self.layout.table_source_at(bx, by) {
+            if self.read_only {
+                return;
+            }
             self.goal_x = None;
             self.hover_memo = None;
             self.state.set_selection(at, at);
@@ -3826,10 +3936,16 @@ impl TextEditor {
         let bx = f32::from(pos.x) - self.layout.origin_x;
         let by = f32::from(pos.y) - self.layout.origin_y;
         let over_widget = self.layout.widget_at(bx, by);
-        let hit_idx = if over_widget {
-            None
+        let (hit_idx, table_hit) = if over_widget {
+            (None, None)
         } else {
-            self.hit_index_at_window(pos)
+            match self.hit_index_at_window(pos) {
+                Some(idx) => (Some(idx), None),
+                None => {
+                    let th = self.layout.table_hit_at(bx, by);
+                    (th.map(|(i, _)| i), th)
+                }
+            }
         };
         let sel = self.state.selection();
         let memo_key = HoverMemo {
@@ -3847,20 +3963,28 @@ impl TextEditor {
         self.hover_memo = Some(memo_key);
 
         let (over_link, link_revealed) = if !over_widget && let Some(idx) = hit_idx {
-            let is_link = self.style_cache.as_ref().is_some_and(|c| {
-                let st = c.style_at(idx);
-                let in_code = st.has(SpanStyle::CODE) || st.has(SpanStyle::CODE_BLOCK);
-                let styled_link = !in_code
-                    && (st.has(SpanStyle::LINK_TEXT)
-                        || st.has(SpanStyle::LINK_URL)
-                        || st.has(SpanStyle::WIKILINK));
-                styled_link || footnote::ref_at(&c.hides, idx).is_some()
-            }) || self.url_under(idx).is_some()
-                || self.md_link_under(idx).is_some();
-            if is_link {
-                (true, self.is_link_revealed_at(idx))
+            if let Some((_, in_code)) = table_hit {
+                let is_link = !in_code
+                    && (wikilink_inner_at(self.state.text(), idx).is_some()
+                        || self.url_under(idx).is_some()
+                        || self.md_link_under(idx).is_some());
+                (is_link, false)
             } else {
-                (false, false)
+                let is_link = self.style_cache.as_ref().is_some_and(|c| {
+                    let st = c.style_at(idx);
+                    let in_code = st.has(SpanStyle::CODE) || st.has(SpanStyle::CODE_BLOCK);
+                    let styled_link = !in_code
+                        && (st.has(SpanStyle::LINK_TEXT)
+                            || st.has(SpanStyle::LINK_URL)
+                            || st.has(SpanStyle::WIKILINK));
+                    styled_link || footnote::ref_at(&c.hides, idx).is_some()
+                }) || self.url_under(idx).is_some()
+                    || self.md_link_under(idx).is_some();
+                if is_link {
+                    (true, self.is_link_revealed_at(idx))
+                } else {
+                    (false, false)
+                }
             }
         } else {
             (false, false)
@@ -3874,11 +3998,13 @@ impl TextEditor {
             over_link,
             link_revealed,
         );
+        let in_code =
+            table_hit.map_or_else(|| hit_idx.is_some_and(|i| self.in_code(i)), |(_, c)| c);
         let next_hover = if !over_widget
             && !alt
             && let Some(idx) = hit_idx
-            && !self.in_code(idx)
-            && (self.read_only || ctrl || (self.live && !self.is_link_revealed_at(idx)))
+            && !in_code
+            && (self.read_only || ctrl || (self.live && !link_revealed))
         {
             wikilink_inner_at(self.state.text(), idx).map(|inner| (inner, pos))
         } else {
@@ -3935,6 +4061,18 @@ struct PrepaintState {
     images: Vec<(Bounds<Pixels>, Arc<RenderImage>)>,
     /// Inline formulas, painted after the text backgrounds (they sit in the text row).
     inline_images: Vec<(Bounds<Pixels>, Arc<RenderImage>)>,
+}
+
+/// Returns the i18n key of the empty-note placeholder when one should be painted.
+fn empty_placeholder_key(text: &str, read_only: bool, has_marked: bool) -> Option<&'static str> {
+    if has_marked {
+        return None;
+    }
+    if read_only {
+        text.trim().is_empty().then_some("editor-empty-readonly")
+    } else {
+        text.is_empty().then_some("editor-empty-placeholder")
+    }
 }
 
 /// One visible shaped line: origin, line, row height, alignment and the aligned box width.
@@ -4589,6 +4727,23 @@ impl Element for TextElement {
                         BorderStyle::default(),
                     ));
                 }
+                for &((x, y, rw, rh), radii, fill_col) in &w.corner_fills {
+                    let bounds =
+                        Bounds::new(point(px(ox + x), px(row_top + y)), size(px(rw), px(rh)));
+                    decos.push(quad(
+                        bounds,
+                        Corners {
+                            top_left: px(radii[0]),
+                            top_right: px(radii[1]),
+                            bottom_right: px(radii[2]),
+                            bottom_left: px(radii[3]),
+                        },
+                        fill_col,
+                        Edges::all(px(0.0)),
+                        fill_col,
+                        BorderStyle::default(),
+                    ));
+                }
                 for &((x, y, rw, rh), radius, fill_col, bw, border_col) in &w.rounded_fills {
                     let bounds =
                         Bounds::new(point(px(ox + x), px(row_top + y)), size(px(rw), px(rh)));
@@ -4988,6 +5143,24 @@ impl Element for TextElement {
                     TextAlign::Left,
                     None,
                 ));
+            }
+        }
+
+        if let Some(key) = empty_placeholder_key(text, read_only, marked.is_some()) {
+            let hint = match key {
+                "editor-empty-readonly" => crate::t!("editor-empty-readonly"),
+                _ => crate::t!("editor-empty-placeholder"),
+            };
+            let m = fonts::current_metrics();
+            let editor_font = fonts::face_name(fonts::Face::Editor, theme.kind);
+            if let Some(wl) = shape_one(
+                window,
+                &hint,
+                &label_runs(&hint, theme.tx3, &editor_font),
+                m.font,
+                Some(wrap_w),
+            ) {
+                visible.push((point(px(ox), px(oy)), wl, m.line, TextAlign::Left, None));
             }
         }
 
@@ -5634,6 +5807,9 @@ mod tests {
                 wrapped: None,
                 text_x: 0.0,
                 text_y: 0.0,
+                align: table::Align::Left,
+                inner_w: 1.0,
+                lh: TABLE_LINE_H,
             }],
             ..Widget::default()
         }
@@ -5991,5 +6167,27 @@ ef";
         };
         assert_eq!(layout.point_for_index(0), (-22.0, 0.0));
         assert_eq!(layout.index_at(-22.0, 10.0, 8), 0);
+    }
+
+    #[test]
+    fn empty_placeholder_key_covers_edit_readonly_and_ime() {
+        assert_eq!(
+            empty_placeholder_key("", false, false),
+            Some("editor-empty-placeholder")
+        );
+        assert_eq!(empty_placeholder_key(" ", false, false), None);
+        assert_eq!(empty_placeholder_key("\n", false, false), None);
+        assert_eq!(empty_placeholder_key("hi", false, false), None);
+        assert_eq!(empty_placeholder_key("", false, true), None);
+        assert_eq!(
+            empty_placeholder_key("", true, false),
+            Some("editor-empty-readonly")
+        );
+        assert_eq!(
+            empty_placeholder_key("  \n\t ", true, false),
+            Some("editor-empty-readonly")
+        );
+        assert_eq!(empty_placeholder_key("hello", true, false), None);
+        assert_eq!(empty_placeholder_key("", true, true), None);
     }
 }

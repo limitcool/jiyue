@@ -18,6 +18,7 @@ import '../widgets/settings_sheet.dart';
 import '../widgets/share_import_sheet.dart';
 import '../widgets/vault_switcher_sheet.dart';
 import 'editor_page.dart';
+import 'graph_page.dart';
 import 'inbox_page.dart';
 import 'reader_page.dart';
 
@@ -112,6 +113,23 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
   void _dismissKeyboard() {
     _searchFocusNode.unfocus();
     FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  void _openGraph({String? focusPath}) {
+    _dismissKeyboard();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (graphCtx) => GraphPage(
+          vaultService: widget.vaultService,
+          themeProvider: widget.themeProvider,
+          initialFocusPath: focusPath,
+          onOpenNote: (path) {
+            Navigator.of(graphCtx).pop();
+            _openNoteReader(path);
+          },
+        ),
+      ),
+    );
   }
 
   void _openNoteReader(String notePath) {
@@ -211,9 +229,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                   report.conflicts,
                 ))
           : report.message;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg)),
-      );
+      showJiyueSnackBar(context, msg);
     }
   }
 
@@ -369,11 +385,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
             });
       } else if (mounted) {
         _dismissKeyboard();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppLocalizations.of(context).vaultCreateFailed),
-          ),
-        );
+        showJiyueSnackBar(context, AppLocalizations.of(context).vaultCreateFailed);
       }
     } else if (mounted) {
       _dismissKeyboard();
@@ -505,6 +517,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           onOpenNote: _openNoteReader,
           onSwitchVault: _openVaultSwitcher,
           onCreateNote: _createNewNote,
+          onOpenGraph: () => _openGraph(),
         ),
         appBar: AppBar(
           backgroundColor: colors.panel,
@@ -575,6 +588,15 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           ),
         ),
         actions: [
+          JiyueIconButton(
+            colors: colors,
+            icon: 'affiliate',
+            size: 32,
+            iconSize: 17,
+            tooltip: l10n.vaultGraphTooltip,
+            onPressed: () => _openGraph(),
+          ),
+          const SizedBox(width: 6),
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: Center(

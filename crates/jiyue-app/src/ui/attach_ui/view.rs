@@ -16,7 +16,7 @@ use crate::theme::ActiveTheme;
 use crate::ui::display_family;
 use crate::ui::editor::{Clicks, body_blocks};
 use crate::ui::icons::icon;
-use crate::ui::widgets::overlay::scrim_colour;
+use crate::ui::widgets::overlay::scrim_shell;
 
 /// The block for a line that holds exactly one image or embed. `None` for every other line.
 pub fn embed_line(
@@ -334,21 +334,15 @@ pub fn lightbox(app: &RustdianApp, rel: &str, cx: &mut Context<RustdianApp>) -> 
         .size_full()
         .p(px(28.0))
         .child(picture);
-    div()
-        .id("attach-lightbox")
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .occlude()
-        .bg(scrim_colour(&t)) // ui-ssot-allow: dedicated full-screen overlay shell
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.ext.attach.lightbox = None;
-                cx.notify();
-            }),
-        )
-        .child(frame)
-        .into_any_element()
+    scrim_shell(
+        &t,
+        false,
+        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.ext.attach.lightbox = None;
+            cx.notify();
+        }),
+    )
+    .id("attach-lightbox")
+    .child(frame)
+    .into_any_element()
 }

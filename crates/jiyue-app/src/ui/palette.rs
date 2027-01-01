@@ -649,8 +649,6 @@ impl RustdianApp {
         let selected = self.palette.selected.min(entries.len().saturating_sub(1));
         let cmds = commands();
 
-        let scrim = t.scrim; // ui-ssot-allow: dedicated full-screen overlay shell
-
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut flat = 0usize;
         for (label, items) in &sections {
@@ -743,33 +741,31 @@ impl RustdianApp {
             .font_family(crate::ui::fonts::ui_name())
             .text_size(px(13.0))
             .text_color(t.tx)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(search)
             .child(list)
             .child(footer);
 
-        // The scrim and the card are siblings so a click on the card does not reach the scrim.
-        // `occlude` stops clicks on the scrim from reaching the sidebar and the editor below it.
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .child(div().absolute().inset_0().bg(scrim).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.run_command(AppCommand::ClosePalette);
-                    cx.notify();
-                }),
-            ))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(110.0))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(card),
-            )
+        // `occlude` stops clicks on the scrim from reaching the sidebar and editor below it;
+        // `card` stops propagation so clicks inside it do not dismiss the palette.
+        crate::ui::widgets::overlay::scrim_shell(
+            &t,
+            false,
+            cx.listener(|this, _, _, cx| {
+                this.run_command(AppCommand::ClosePalette);
+                cx.notify();
+            }),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(110.0))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(card),
+        )
     }
 
     /// One selectable row: icon, label, folder name or shortcut chip.

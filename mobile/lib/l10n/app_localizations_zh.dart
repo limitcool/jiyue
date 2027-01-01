@@ -1708,4 +1708,80 @@ class AppLocalizationsZh extends AppLocalizations {
   String lanUnlockFailed(String error) {
     return '解锁请求失败：$error';
   }
+
+  @override
+  String get graphTitle => '知识图谱';
+
+  @override
+  String get graphLocalTitle => '局部图谱';
+
+  @override
+  String get graphModeGlobal => '全局';
+
+  @override
+  String get graphModeLocal => '局部';
+
+  @override
+  String get graphDepth1 => '1 跳';
+
+  @override
+  String get graphDepth2 => '2 跳';
+
+  @override
+  String get graphFilterTooltip => '筛选与选项';
+
+  @override
+  String get graphSearchHint => '筛选节点标题或标签…';
+
+  @override
+  String get graphTagAll => '全部标签';
+
+  @override
+  String get graphShowIsolated => '显示孤立笔记';
+
+  @override
+  String get graphShowIsolatedSub => '展示暂无双链连接的笔记';
+
+  @override
+  String graphStats(int nodes, int edges) {
+    return '$nodes 节点 · $edges 连线';
+  }
+
+  @override
+  String get graphEmptyTitle => '暂无可展示的图谱节点';
+
+  @override
+  String get graphEmptySubtitle => '在笔记中使用 [[双链]] 连接思路，或调整上方筛选条件';
+
+  @override
+  String get graphZoomInTooltip => '放大';
+
+  @override
+  String get graphZoomOutTooltip => '缩小';
+
+  @override
+  String get graphFitTooltip => '适应屏幕';
+
+  @override
+  String graphNodeLinksCount(int count) {
+    return '$count 条连接';
+  }
+
+  @override
+  String get graphOpenNote => '打开笔记';
+
+  @override
+  String get graphFocusLocal => '看局部图谱';
+
+  @override
+  String get graphResetGlobal => '查看全局图谱';
+
+  @override
+  String get vaultGraphTooltip => '知识图谱';
+
+  @override
+  String get drawerGraph => '知识图谱';
+
+  @override
+  String get readerOpenLocalGraph => '查看局部图谱';
 }

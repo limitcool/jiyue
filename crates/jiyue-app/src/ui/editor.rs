@@ -264,6 +264,14 @@ fn preview(
         stack: &stack,
     };
     let body = body_blocks(app, &t, &lines, &note.title, family, clicks, cx);
+    let empty_hint = (content.trim().is_empty() && body.is_empty()).then(|| {
+        let m = fonts::current_metrics();
+        div()
+            .text_size(px(m.font))
+            .line_height(px(m.line))
+            .text_color(t.tx3)
+            .child(SharedString::from(crate::t!("editor-empty-readonly")))
+    });
 
     // Live mode: a click on the empty space of the document goes to the end of the note. Clicks
     // on a block stop there (see `caret_block`).
@@ -298,7 +306,8 @@ fn preview(
                     .child(note.title.clone()),
             )
             .child(props)
-            .children(body),
+            .children(body)
+            .children(empty_hint),
     )
 }
 
@@ -486,11 +495,11 @@ fn caret_block(
 }
 
 /// Maps a character index of the shown (rendered) text to the matching character index of the
-/// source text `source`. Markdown markers that are not shown (`*`, `` ` ``, `[`, `]`, `~`) are
+/// source text `source`. Markdown markers that are not shown (`*`, `` ` ``, `[`, `]`, `~`, `=`) are
 /// skipped on the source side, and the padding around a wikilink chip (thin spaces) on the shown
 /// side. The result is the source index of the character that follows `shown` shown characters.
 pub fn source_index_for_display(source: &str, display: &str, shown: usize) -> usize {
-    const HIDDEN: [char; 5] = ['*', '`', '[', ']', '~'];
+    const HIDDEN: [char; 6] = ['*', '`', '[', ']', '~', '='];
     let src: Vec<char> = source.chars().collect();
     let out: Vec<char> = display.chars().collect();
     let (mut s, mut d) = (0usize, 0usize);
@@ -602,20 +611,24 @@ pub(crate) fn body_blocks(
             continue;
         }
 
-        // Table
-        if trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.len() > 1 {
-            let mut rows: Vec<&str> = Vec::new();
-            while i < lines.len() {
-                let l = lines[i].trim();
-                if l.starts_with('|') && l.ends_with('|') && l.len() > 1 {
-                    rows.push(l);
-                    i += 1;
-                } else {
-                    break;
+        // Table (supports both piped and outer-pipe-less GFM tables via `text_input::table::parse`).
+        if trimmed.contains('|') && i + 1 < lines.len() {
+            let probe = format!("{}\n{}", lines[i].trim(), lines[i + 1].trim());
+            if crate::ui::text_input::table::parse(&probe, 0..probe.len()).is_some() {
+                let mut rows: Vec<&str> = vec![lines[i].trim(), lines[i + 1].trim()];
+                i += 2;
+                while i < lines.len() {
+                    let l = lines[i].trim();
+                    if !l.is_empty() && l.contains('|') {
+                        rows.push(l);
+                        i += 1;
+                    } else {
+                        break;
+                    }
                 }
+                out.push(table(t, family, &rows, clicks, lineno, line, cx));
+                continue;
             }
-            out.push(table(t, &rows, clicks, lineno, line, cx));
-            continue;
         }
 
         // Callout: > [!note] title
@@ -1248,134 +1261,159 @@ fn pill(t: &ActiveTheme, label: &str) -> Option<AnyElement> {
 #[allow(clippy::too_many_arguments)]
 fn table(
     t: &ActiveTheme,
+    family: &str,
     rows: &[&str],
     clicks: Clicks,
     lineno: usize,
     line: &str,
     cx: &mut Context<RustdianApp>,
 ) -> AnyElement {
-    let parsed: Vec<Vec<String>> = rows
+    let joined = rows.join("\n");
+    let Some(parsed) = crate::ui::text_input::table::parse(&joined, 0..joined.len()) else {
+        let rendered = rich_text(&joined, t, t.tx, family, None, false, lineno as u64, cx);
+        let para = div()
+            .mb(px(14.0))
+            .text_size(px(15.0))
+            .line_height(relative(1.9))
+            .text_color(t.tx)
+            .child(rendered);
+        let caret = clicks.caret_end(lineno, line);
+        return caret_block(lineno, caret, para, cx);
+    };
+
+    let cols = parsed.aligns.len().max(1);
+    let cell_texts: Vec<Vec<String>> = parsed
+        .rows
         .iter()
         .map(|row| {
-            row.trim_matches('|')
-                .split('|')
-                .map(|c| c.trim().to_string())
-                .collect::<Vec<String>>()
-        })
-        .filter(|cells| {
-            !cells
-                .iter()
-                .all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':'))
+            row.iter()
+                .map(|r| joined.get(r.clone()).unwrap_or("").replace("\\|", "|"))
+                .collect()
         })
         .collect();
-
-    let cols = parsed.iter().map(|r| r.len()).max().unwrap_or(1).max(1);
-    let weights: Vec<f32> = if cols == 3 {
-        vec![1.3, 1.0, 0.6]
-    } else {
-        vec![1.0; cols]
-    };
-    let total: f32 = weights.iter().sum();
+    let mut natural = vec![64.0f32; cols];
+    for row in &cell_texts {
+        for (c, cell) in row.iter().enumerate().take(cols) {
+            natural[c] =
+                natural[c].max(crate::ui::text_input::table::text_units(cell) * 8.5 + 24.0);
+        }
+    }
+    let widths = crate::ui::text_input::table::allocate_widths(&natural, 620.0, 64.0);
+    let total_w: f32 = widths.iter().sum::<f32>().max(1.0);
 
     let borderless = crate::theme::current_ui_style().metrics().borderless_blocks;
-    let mut table = div()
+    let zebra = t.table_zebra_bg();
+    let mut tbl = div()
         .flex()
         .flex_col()
+        .w_full()
         .mt(px(8.0))
-        .mb(px(8.0))
-        .rounded(px(10.0))
-        .when(!borderless, |d| {
-            d.border_1().border_color(t.line).bg(t.raised)
-        })
+        .mb(px(10.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(if borderless { t.border_subtle } else { t.line })
+        .bg(t.sheet)
         .overflow_hidden();
 
-    for (ri, cells) in parsed.iter().enumerate() {
+    for (ri, cells) in cell_texts.iter().enumerate() {
         let header = ri == 0;
         let mut row = div()
             .flex()
-            .items_center()
-            .px(px(14.0))
-            .h(px(if header {
-                if borderless { 36.0 } else { 34.0 }
-            } else if borderless {
-                40.0
-            } else {
-                36.0
-            }))
+            .items_stretch()
+            .w_full()
+            .min_h(px(if header { 34.0 } else { 36.0 }))
             .when(header, |d| {
-                d.bg(if borderless { t.raised } else { t.hover })
-                    .text_size(px(12.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.tx2)
+                d.bg(t.table_header_bg())
+                    .border_b_1()
+                    .border_color(if borderless { t.border_default } else { t.line })
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.tx)
             })
             .when(!header, |d| {
                 d.text_size(px(13.5))
                     .text_color(t.tx)
-                    .border_t_1()
-                    .border_color(if borderless {
-                        t.border_subtle
-                    } else {
-                        t.line_soft
+                    .when(ri > 1, |d| {
+                        d.border_t_1().border_color(if borderless {
+                            t.border_subtle
+                        } else {
+                            t.line_soft
+                        })
                     })
+                    .when(ri >= 2 && ri % 2 == 0, |d| d.bg(zebra))
             });
-        for (ci, cell) in cells.iter().enumerate() {
-            let w = weights.get(ci).copied().unwrap_or(1.0) / total;
+        for (c, &col_w) in widths.iter().enumerate().take(cols) {
+            let cell = cells.get(c).map(String::as_str).unwrap_or("");
+            let w = col_w / total_w;
+            let align = parsed
+                .aligns
+                .get(c)
+                .copied()
+                .unwrap_or(crate::ui::text_input::table::Align::Left);
+            let cell_key = (lineno as u64).wrapping_mul(10_000) + (ri as u64) * 100 + c as u64;
             let content: AnyElement = if header {
-                SharedString::from(cell.clone()).into_any_element()
+                rich_text(cell, t, t.tx, family, None, false, cell_key, cx)
             } else {
                 match pill(t, cell) {
                     Some(p) => p,
-                    None => SharedString::from(cell.clone()).into_any_element(),
+                    None => rich_text(cell, t, t.tx, family, None, false, cell_key, cx),
                 }
             };
-            row = row.child(
-                div()
-                    .w(relative(w))
-                    .flex_none()
-                    .overflow_hidden()
-                    .child(content),
-            );
+            let col_div = if borderless {
+                Rgba {
+                    a: 0.45,
+                    ..t.border_subtle
+                }
+            } else {
+                t.line_soft
+            };
+            let mut cell_box = div()
+                .w(relative(w))
+                .min_w_0()
+                .flex()
+                .items_center()
+                .px(px(12.0))
+                .py(px(7.0))
+                .when(c > 0, |d| d.border_l_1().border_color(col_div))
+                .child(div().min_w_0().w_full().child(content));
+            cell_box = match align {
+                crate::ui::text_input::table::Align::Left => cell_box.justify_start().text_left(),
+                crate::ui::text_input::table::Align::Center => {
+                    cell_box.justify_center().text_center()
+                }
+                crate::ui::text_input::table::Align::Right => cell_box.justify_end().text_right(),
+            };
+            row = row.child(cell_box);
         }
-        table = table.child(row);
+        tbl = tbl.child(row);
     }
     let caret = clicks.caret_end(lineno, line);
-    caret_block(lineno, caret, table, cx)
+    caret_block(lineno, caret, tbl, cx)
 }
 
 /// The 源码 / 实时预览 / 阅读 pill at the bottom centre of the editor.
 fn mode_pill(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl IntoElement + use<> {
     let t = app.theme;
-    let mut bg = t.raised;
-    bg.a = 0.92;
-    let current = app.view_mode;
-
-    let item = |name: &'static str, label: String, mode: ViewMode| {
-        let on = current == mode;
-        let color = if on { t.ac_on } else { t.tx2 };
-        let mut node = div()
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .h(px(26.0))
-            .px(px(12.0))
-            .rounded_full()
-            .text_size(px(12.0))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(color)
-            .cursor_pointer()
-            .when(on, |d| d.bg(t.ac))
-            .when(!on, |d| d.hover(|s| s.bg(t.hover)))
-            .child(icon(name, 14.0, color))
-            .child(div().child(SharedString::from(label)));
-        node = node.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, _, cx| {
-                this.set_view_mode(mode);
-                cx.notify();
-            }),
-        );
-        node
-    };
+    let modes = [ViewMode::Source, ViewMode::Live, ViewMode::Read];
+    let selected = modes.iter().position(|&m| m == app.view_mode).unwrap_or(1);
+    let src_label = crate::t!("status-source");
+    let live_label = crate::t!("status-live-preview");
+    let read_label = crate::t!("status-reading");
+    let options = [
+        ("code", src_label.as_str()),
+        ("eye", live_label.as_str()),
+        ("book-2", read_label.as_str()),
+    ];
+    let entity = cx.entity();
+    let on_pick: crate::ui::widgets::controls::PickIndex =
+        std::rc::Rc::new(move |idx: &usize, _, cx| {
+            if let Some(&mode) = modes.get(*idx) {
+                entity.update(cx, |this, cx| {
+                    this.set_view_mode(mode);
+                    cx.notify();
+                });
+            }
+        });
 
     div()
         .absolute()
@@ -1384,24 +1422,9 @@ fn mode_pill(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl IntoEleme
         .bottom(px(14.0))
         .flex()
         .justify_center()
-        .child(
-            div()
-                .flex()
-                .p(px(3.0))
-                .gap(px(2.0))
-                .rounded_full()
-                .bg(bg)
-                .border_1()
-                .border_color(t.border_default)
-                .shadow(t.shadow_popover())
-                .child(item("code", crate::t!("status-source"), ViewMode::Source))
-                .child(item(
-                    "eye",
-                    crate::t!("status-live-preview"),
-                    ViewMode::Live,
-                ))
-                .child(item("book-2", crate::t!("status-reading"), ViewMode::Read)),
-        )
+        .child(crate::ui::widgets::controls::segmented_icons(
+            &t, &options, selected, false, on_pick,
+        ))
 }
 
 #[cfg(test)]

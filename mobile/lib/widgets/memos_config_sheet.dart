@@ -117,9 +117,7 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
     final token = _tokenCtrl.text.trim();
 
     if (endpoint.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.memosSaveMissing)),
-      );
+      showJiyueSnackBar(context, l10n.memosSaveMissing);
       return;
     }
 
@@ -130,9 +128,7 @@ class _MemosConfigSheetState extends State<MemosConfigSheet> {
 
     await widget.vaultService.saveMemosConfig(newCfg);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.memosSaveDone)),
-      );
+      showJiyueSnackBar(context, l10n.memosSaveDone);
       Navigator.of(context).pop();
     }
   }

@@ -70,6 +70,30 @@ pub struct SearchResultItem {
     pub match_type: String, // "title", "tag", "content"
 }
 
+/// Node entry returned by `jiyue_vault_graph`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GraphNodeDto {
+    pub path: String,
+    pub title: String,
+    pub tags: Vec<String>,
+    pub link_count: usize,
+}
+
+/// Edge entry connecting node indices returned by `jiyue_vault_graph`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GraphEdgeDto {
+    pub from: usize,
+    pub to: usize,
+}
+
+/// Full vault knowledge graph payload returned by `jiyue_vault_graph`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct KnowledgeGraphDto {
+    pub nodes: Vec<GraphNodeDto>,
+    pub edges: Vec<GraphEdgeDto>,
+    pub tags: Vec<String>,
+}
+
 /// Report of S3 / WebDAV synchronization
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncResultReport {
@@ -928,6 +952,50 @@ impl VaultBridge {
         results
     }
 
+    /// Returns the vault's knowledge graph nodes, edges, and deduplicated sorted tags.
+    pub fn get_graph(&self) -> KnowledgeGraphDto {
+        let mut vault = self.vault.lock().unwrap();
+        if vault.graph.nodes.is_empty() && !vault.notes.is_empty() {
+            vault.rebuild_graph();
+        }
+        let nodes: Vec<GraphNodeDto> = vault
+            .graph
+            .nodes
+            .iter()
+            .filter_map(|gn| {
+                let note = vault.notes.get(gn.note_index)?;
+                Some(GraphNodeDto {
+                    path: note.path.replace('\\', "/"),
+                    title: gn.title.clone(),
+                    tags: note.tags.clone(),
+                    link_count: gn.link_count,
+                })
+            })
+            .collect();
+        let node_count = nodes.len();
+        let edges: Vec<GraphEdgeDto> = vault
+            .graph
+            .edges
+            .iter()
+            .filter(|e| {
+                e.from_index < node_count && e.to_index < node_count && e.from_index != e.to_index
+            })
+            .map(|e| GraphEdgeDto {
+                from: e.from_index,
+                to: e.to_index,
+            })
+            .collect();
+        let mut tags: Vec<String> = vault
+            .all_tags()
+            .into_iter()
+            .map(|t| t.trim().trim_start_matches('#').to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+        tags.sort_by_key(|a| a.to_lowercase());
+        tags.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        KnowledgeGraphDto { nodes, edges, tags }
+    }
+
     /// Open or create today's daily note
     pub fn get_or_create_daily(&self) -> Result<NoteDetail, String> {
         let mut vault = self.vault.lock().unwrap();
@@ -1442,6 +1510,16 @@ pub extern "C" fn jiyue_vault_search(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn jiyue_vault_graph(bridge: *mut VaultBridge) -> *mut c_char {
+    if bridge.is_null() {
+        return to_json_c_string(&KnowledgeGraphDto::default());
+    }
+    let bridge = unsafe { &*bridge };
+    let graph = bridge.get_graph();
+    to_json_c_string(&graph)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn jiyue_daily_get_or_create(bridge: *mut VaultBridge) -> *mut c_char {
     if bridge.is_null() {
         return to_c_string("null");
@@ -1764,6 +1842,44 @@ mod tests {
 
         // Close vault
         jiyue_vault_close(handle);
+    }
+
+    #[test]
+    fn test_vault_graph_extracts_nodes_edges_and_tags() {
+        let dir = tempdir().unwrap();
+        let bridge = VaultBridge::open_or_create(dir.path());
+        bridge
+            .create_note("Alpha", "#Alpha\n\nLink to [[Beta]] and #design")
+            .unwrap();
+        bridge
+            .create_note("Beta", "Link to [[Gamma]] and #rust")
+            .unwrap();
+        bridge.create_note("Gamma", "Back to [[Alpha]]").unwrap();
+        bridge
+            .create_note("Lonely", "Isolated note with #rust")
+            .unwrap();
+
+        let path_c = CString::new(dir.path().to_str().unwrap()).unwrap();
+        let handle = jiyue_vault_open(path_c.as_ptr());
+        assert!(!handle.is_null());
+
+        let graph_ptr = jiyue_vault_graph(handle);
+        assert!(!graph_ptr.is_null());
+        let json_str = c_str_to_str(graph_ptr);
+        let dto: KnowledgeGraphDto = serde_json::from_str(json_str).expect("valid graph JSON");
+        jiyue_string_free(graph_ptr);
+        jiyue_vault_close(handle);
+
+        assert_eq!(dto.nodes.len(), 4);
+        assert!(dto.edges.len() >= 3, "edges={:?}", dto.edges);
+        let lonely = dto
+            .nodes
+            .iter()
+            .find(|n| n.title == "Lonely")
+            .expect("lonely node");
+        assert_eq!(lonely.link_count, 0);
+        assert!(dto.tags.iter().any(|t| t == "design"));
+        assert!(dto.tags.iter().any(|t| t == "rust"));
     }
 
     #[test]

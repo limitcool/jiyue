@@ -181,31 +181,23 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
     if (_backendIndex == 0) {
       final cfg = _buildS3Config();
       if (cfg == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.s3SaveMissing)),
-        );
+        showJiyueSnackBar(context, l10n.s3SaveMissing);
         return;
       }
       await widget.vaultService.saveS3Config(cfg);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.s3SaveDone)),
-        );
+        showJiyueSnackBar(context, l10n.s3SaveDone);
         Navigator.of(context).pop();
       }
     } else {
       final cfg = _buildWebDavConfig();
       if (cfg == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.s3DavSaveMissing)),
-        );
+        showJiyueSnackBar(context, l10n.s3DavSaveMissing);
         return;
       }
       await widget.vaultService.saveWebDavConfig(cfg);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.s3DavSaveDone)),
-        );
+        showJiyueSnackBar(context, l10n.s3DavSaveDone);
         Navigator.of(context).pop();
       }
     }
@@ -215,9 +207,7 @@ class _S3ConfigSheetState extends State<S3ConfigSheet> {
     final l10n = AppLocalizations.of(context);
     await widget.vaultService.clearSyncConfig();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.s3UnbindDone)),
-      );
+      showJiyueSnackBar(context, l10n.s3UnbindDone);
       Navigator.of(context).pop();
     }
   }

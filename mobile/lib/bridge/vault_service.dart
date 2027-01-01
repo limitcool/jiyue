@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/exported_config.dart';
+import '../models/graph_data.dart';
 import '../models/note.dart';
 import '../models/sync_config.dart';
 import '../services/enc_block_helper.dart';
@@ -102,6 +103,9 @@ typedef DartSearch =
       ffi.Pointer<ffi.Void> bridge,
       ffi.Pointer<Utf8> query,
     );
+
+typedef CGraph = ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void> bridge);
+typedef DartGraph = ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void> bridge);
 
 typedef CDailyGet = ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void> bridge);
 typedef DartDailyGet = ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void> bridge);
@@ -414,6 +418,7 @@ class VaultService extends ChangeNotifier {
   DartInboxToggleTodo? _fnInboxToggleTodo;
   DartInboxDeleteEntry? _fnInboxDeleteEntry;
   DartInboxImportFile? _fnInboxImportFile;
+  DartGraph? _fnGraph;
   DartFree? _fnFree;
 
   List<VaultProfile> _vaults = [];
@@ -900,6 +905,11 @@ class VaultService extends ChangeNotifier {
         'jiyue_vault_resolve_link',
       );
       _fnSearch = lib.lookupFunction<CSearch, DartSearch>('jiyue_vault_search');
+      try {
+        _fnGraph = lib.lookupFunction<CGraph, DartGraph>('jiyue_vault_graph');
+      } catch (_) {
+        _fnGraph = null;
+      }
       _fnDailyGet = lib.lookupFunction<CDailyGet, DartDailyGet>(
         'jiyue_daily_get_or_create',
       );
@@ -1221,6 +1231,131 @@ class VaultService extends ChangeNotifier {
       } catch (_) {}
     }
     return backlinks;
+  }
+
+  /// Returns the vault's knowledge graph via Rust FFI (`jiyue_vault_graph`),
+  /// falling back to a pure-Dart scan when the native library is unavailable.
+  Future<KnowledgeGraphData> getGraph() async {
+    if (_vaultDir == null) return const KnowledgeGraphData.empty();
+    if (_useFfi && _fnGraph != null && _ffiBridge != null && _fnFree != null) {
+      final ptr = _fnGraph!(_ffiBridge!);
+      if (ptr != ffi.nullptr) {
+        try {
+          final jsonStr = ptr.toDartString();
+          final decoded = jsonDecode(jsonStr);
+          if (decoded is Map<String, dynamic>) {
+            return KnowledgeGraphData.fromJson(decoded);
+          }
+        } catch (_) {
+          // Fall back to pure-Dart graph construction below.
+        } finally {
+          _fnFree!(ptr);
+        }
+      }
+    }
+    return _buildGraphDart();
+  }
+
+  Future<KnowledgeGraphData> _buildGraphDart() async {
+    final files = await _scanMarkdownFiles();
+    if (files.isEmpty) return const KnowledgeGraphData.empty();
+
+    final allPaths = files.map((e) => e.$1).toList();
+    final pathToIdx = <String, int>{};
+    for (var i = 0; i < allPaths.length; i++) {
+      pathToIdx[allPaths[i].toLowerCase()] = i;
+    }
+
+    final titles = <String>[];
+    final tagsPerNote = <List<String>>[];
+    final contents = <String>[];
+    final allTagsLower = <String>{};
+    final allTags = <String>[];
+
+    for (final (rel, file) in files) {
+      String content = '';
+      try {
+        final bytes = await file.readAsBytes();
+        try {
+          content = utf8.decode(bytes, allowMalformed: false);
+        } on FormatException {
+          content = utf8.decode(bytes, allowMalformed: true);
+        }
+      } catch (_) {}
+      contents.add(content);
+      titles.add(_titleFromRelPath(rel));
+      final rawTags = _extractTagsDart(content);
+      final cleanTags = <String>[];
+      for (final raw in rawTags) {
+        final t = normalizeGraphTag(raw);
+        if (t.isEmpty) continue;
+        final lower = t.toLowerCase();
+        if (!cleanTags.any((x) => x.toLowerCase() == lower)) {
+          cleanTags.add(t);
+        }
+        if (allTagsLower.add(lower)) {
+          allTags.add(t);
+        }
+      }
+      tagsPerNote.add(cleanTags);
+    }
+
+    final edges = <GraphEdgeData>[];
+    final seenEdge = <String>{};
+    final linkCounts = List<int>.filled(files.length, 0);
+
+    final wikiRe = RegExp(r'\[\[([^\]|]+)(?:\|[^\]]+)?\]\]');
+    final mdRe = RegExp(r'\[[^\]]*\]\(([^)]+)\)');
+
+    void addEdge(int from, int to) {
+      if (from == to) return;
+      final a = from < to ? from : to;
+      final b = from < to ? to : from;
+      if (seenEdge.add('$a:$b')) {
+        edges.add(GraphEdgeData(from: from, to: to));
+        linkCounts[from]++;
+        linkCounts[to]++;
+      }
+    }
+
+    for (var i = 0; i < files.length; i++) {
+      final srcRel = allPaths[i];
+      final body = contents[i];
+      for (final m in wikiRe.allMatches(body)) {
+        final rawTarget = m.group(1);
+        if (rawTarget == null) continue;
+        final resolved = _resolveTargetDart(allPaths, srcRel, rawTarget);
+        if (resolved == null) continue;
+        final toIdx = pathToIdx[resolved.toLowerCase()];
+        if (toIdx != null) addEdge(i, toIdx);
+      }
+      for (final m in mdRe.allMatches(body)) {
+        final target = m.group(1)?.trim() ?? '';
+        if (target.isEmpty ||
+            target.startsWith('http://') ||
+            target.startsWith('https://') ||
+            target.startsWith('mailto:') ||
+            target.startsWith('#')) {
+          continue;
+        }
+        final resolved = _resolveTargetDart(allPaths, srcRel, target);
+        if (resolved == null) continue;
+        final toIdx = pathToIdx[resolved.toLowerCase()];
+        if (toIdx != null) addEdge(i, toIdx);
+      }
+    }
+
+    allTags.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final nodes = List<GraphNodeData>.generate(
+      files.length,
+      (i) => GraphNodeData(
+        path: allPaths[i],
+        title: titles[i],
+        tags: tagsPerNote[i],
+        linkCount: linkCounts[i],
+      ),
+    );
+    return KnowledgeGraphData(nodes: nodes, edges: edges, tags: allTags);
   }
 
   Future<bool> saveNote(String notePath, String content) async {

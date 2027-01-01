@@ -9,6 +9,17 @@ pub const KNOWN_THEMES: [&str; 5] = ["ink", "fog", "paper", "moss", "graphite"];
 /// The theme used when nothing else says otherwise.
 pub const DEFAULT_THEME: &str = "ink";
 
+/// Appearance mode names: follow OS appearance, lock to light, or lock to dark.
+pub const KNOWN_THEME_MODES: [&str; 3] = ["system", "light", "dark"];
+/// Light theme names.
+pub const LIGHT_THEMES: [&str; 2] = ["paper", "fog"];
+/// Dark theme names.
+pub const DARK_THEMES: [&str; 3] = ["ink", "moss", "graphite"];
+/// Default light theme when `light_theme` is unset or invalid.
+pub const DEFAULT_LIGHT_THEME: &str = "paper";
+/// Default dark theme when `dark_theme` is unset or invalid.
+pub const DEFAULT_DARK_THEME: &str = "ink";
+
 /// UI style names the app knows.
 pub const KNOWN_UI_STYLES: [&str; 3] = ["paper_float", "minimal", "classic"];
 /// The UI style used when nothing else says otherwise.
@@ -20,6 +31,12 @@ pub const DEFAULT_UI_STYLE: &str = "paper_float";
 pub struct UiPrefs {
     /// Theme name: one of `KNOWN_THEMES`. Unknown names fall back to the default.
     pub theme: String,
+    /// Appearance mode: `"system"`, `"light"`, `"dark"`, or empty (infer from `theme`).
+    pub theme_mode: String,
+    /// Preferred light theme: one of `LIGHT_THEMES`.
+    pub light_theme: String,
+    /// Preferred dark theme: one of `DARK_THEMES`.
+    pub dark_theme: String,
     /// Interface style name: one of `KNOWN_UI_STYLES`. Empty string means onboarding has not been confirmed yet.
     pub ui_style: String,
     /// Interface language locale code (e.g., "zh-CN", "en-US", or empty/auto for system).
@@ -36,6 +53,9 @@ impl Default for UiPrefs {
     fn default() -> Self {
         Self {
             theme: DEFAULT_THEME.to_string(),
+            theme_mode: String::new(),
+            light_theme: DEFAULT_LIGHT_THEME.to_string(),
+            dark_theme: DEFAULT_DARK_THEME.to_string(),
             ui_style: String::new(),
             locale: String::new(),
             live_preview: true,
@@ -52,6 +72,45 @@ impl UiPrefs {
             &self.theme
         } else {
             DEFAULT_THEME
+        }
+    }
+
+    /// Resolves the appearance mode (`"system"`, `"light"`, or `"dark"`), inferring from
+    /// `theme` when `theme_mode` is unset or unknown so legacy configs keep their appearance.
+    pub fn resolved_theme_mode(&self) -> &str {
+        match self.theme_mode.trim().to_ascii_lowercase().as_str() {
+            "system" => "system",
+            "light" => "light",
+            "dark" => "dark",
+            _ => {
+                if is_light_theme(self.theme_name()) {
+                    "light"
+                } else {
+                    "dark"
+                }
+            }
+        }
+    }
+
+    /// Resolves the preferred light theme name (falls back to `theme` if light, else `paper`).
+    pub fn resolved_light_theme(&self) -> &str {
+        if is_light_theme(&self.light_theme) {
+            &self.light_theme
+        } else if is_light_theme(&self.theme) {
+            &self.theme
+        } else {
+            DEFAULT_LIGHT_THEME
+        }
+    }
+
+    /// Resolves the preferred dark theme name (falls back to `theme` if dark, else `ink`).
+    pub fn resolved_dark_theme(&self) -> &str {
+        if is_dark_theme(&self.dark_theme) {
+            &self.dark_theme
+        } else if is_dark_theme(&self.theme) {
+            &self.theme
+        } else {
+            DEFAULT_DARK_THEME
         }
     }
 
@@ -75,6 +134,50 @@ pub fn is_known_theme(name: &str) -> bool {
     KNOWN_THEMES
         .iter()
         .any(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// True for a known appearance mode (`system`, `light`, `dark`).
+pub fn is_known_theme_mode(name: &str) -> bool {
+    KNOWN_THEME_MODES
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// True for a known light theme name (`paper`, `fog`).
+pub fn is_light_theme(name: &str) -> bool {
+    LIGHT_THEMES
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// True for a known dark theme name (`ink`, `moss`, `graphite`).
+pub fn is_dark_theme(name: &str) -> bool {
+    DARK_THEMES
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// Resolves the effective startup/runtime theme name given an optional CLI `--theme` override,
+/// saved `[ui]` preferences, and whether the OS appearance is dark.
+pub fn resolve_effective_theme(
+    explicit: Option<&str>,
+    prefs: &UiPrefs,
+    system_is_dark: bool,
+) -> String {
+    if let Some(name) = explicit.filter(|n| is_known_theme(n)) {
+        return name.to_ascii_lowercase();
+    }
+    match prefs.resolved_theme_mode() {
+        "system" => {
+            if system_is_dark {
+                prefs.resolved_dark_theme().to_ascii_lowercase()
+            } else {
+                prefs.resolved_light_theme().to_ascii_lowercase()
+            }
+        }
+        "light" => prefs.resolved_light_theme().to_ascii_lowercase(),
+        _ => prefs.resolved_dark_theme().to_ascii_lowercase(),
+    }
 }
 
 /// True for a name in `KNOWN_UI_STYLES` (case-insensitive).
@@ -225,6 +328,9 @@ mod tests {
     fn ui_prefs_round_trip_through_toml() {
         let prefs = UiPrefs {
             theme: "paper".into(),
+            theme_mode: "system".into(),
+            light_theme: "fog".into(),
+            dark_theme: "moss".into(),
             ui_style: "minimal".into(),
             locale: "zh-CN".into(),
             live_preview: false,
@@ -236,16 +342,39 @@ mod tests {
         assert_eq!(back, prefs);
         assert!(back.has_chosen_ui_style());
         assert_eq!(back.ui_style_name(), "minimal");
+        assert_eq!(back.resolved_theme_mode(), "system");
+        assert_eq!(back.resolved_light_theme(), "fog");
+        assert_eq!(back.resolved_dark_theme(), "moss");
+        assert_eq!(resolve_effective_theme(None, &back, false), "fog");
+        assert_eq!(resolve_effective_theme(None, &back, true), "moss");
+        assert_eq!(resolve_effective_theme(Some("paper"), &back, true), "paper");
         // A partial table keeps the defaults of the missing keys (not `false`).
         let partial: UiPrefs = toml::from_str("left_sidebar = false").expect("partial");
         assert!(!partial.left_sidebar);
         assert!(partial.right_sidebar);
         assert!(partial.live_preview);
         assert_eq!(partial.theme, "ink");
+        assert_eq!(partial.resolved_theme_mode(), "dark");
+        assert_eq!(partial.resolved_light_theme(), "paper");
+        assert_eq!(partial.resolved_dark_theme(), "ink");
         assert!(partial.ui_style.is_empty());
         assert!(!partial.has_chosen_ui_style());
         assert_eq!(partial.ui_style_name(), "paper_float");
         assert!(partial.locale.is_empty());
+    }
+
+    #[test]
+    fn legacy_light_theme_infers_light_mode_without_theme_mode() {
+        let legacy: UiPrefs = toml::from_str("theme = \"fog\"\n").expect("parse");
+        assert_eq!(legacy.resolved_theme_mode(), "light");
+        assert_eq!(resolve_effective_theme(None, &legacy, true), "paper");
+        let legacy_no_light = UiPrefs {
+            theme: "fog".into(),
+            light_theme: String::new(),
+            ..UiPrefs::default()
+        };
+        assert_eq!(legacy_no_light.resolved_light_theme(), "fog");
+        assert_eq!(resolve_effective_theme(None, &legacy_no_light, true), "fog");
     }
 
     #[test]

@@ -781,7 +781,6 @@ impl RustdianApp {
     pub(crate) fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme;
         let category = self.settings.category.min(CATEGORIES.len() - 1);
-        let scrim = t.scrim; // ui-ssot-allow: dedicated full-screen overlay shell
         let searching = crate::ui::settings_search::has_query(self);
         let search_hits = if searching {
             crate::ui::settings_search::search(&self.settings.search_query)
@@ -1031,38 +1030,27 @@ impl RustdianApp {
             .child(middle)
             .child(footer);
 
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(scrim)
-            // Blocks the mouse for the sidebar and the editor below the scrim.
-            .occlude()
-            .font_family(fonts::ui_name())
-            .text_size(px(13.0))
-            .text_color(t.tx)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.run_command(AppCommand::CloseSettings);
-                    cx.notify();
-                }),
-            )
-            .child(dialog)
-            .when(self.settings.export_qr_open, |d| {
-                d.child(crate::ui::export_config::render_modal(self, cx))
-            })
-            .children(crate::ui::fonts_ui::render_picker_modal(self, cx))
-            .children(crate::ui::template_ui::render_settings_picker_modal(
-                self, cx,
-            ))
-            .children(crate::ui::ai_ui::settings::render_edit_modal(self, cx))
-            .children(crate::ui::security_ui::settings::render_wizard_modal(
-                self, cx,
-            ))
-            .into_any_element()
+        crate::ui::widgets::overlay::scrim_shell(
+            &t,
+            true,
+            cx.listener(|this, _, _, cx| {
+                this.run_command(AppCommand::CloseSettings);
+                cx.notify();
+            }),
+        )
+        .child(dialog)
+        .when(self.settings.export_qr_open, |d| {
+            d.child(crate::ui::export_config::render_modal(self, cx))
+        })
+        .children(crate::ui::fonts_ui::render_picker_modal(self, cx))
+        .children(crate::ui::template_ui::render_settings_picker_modal(
+            self, cx,
+        ))
+        .children(crate::ui::ai_ui::settings::render_edit_modal(self, cx))
+        .children(crate::ui::security_ui::settings::render_wizard_modal(
+            self, cx,
+        ))
+        .into_any_element()
     }
 }
 
@@ -1177,11 +1165,11 @@ pub(crate) fn setting_row(
 fn theme_card(
     t: &ActiveTheme,
     kind: ThemeKind,
-    current: ThemeKind,
+    selected: bool,
+    cmd: AppCommand,
     cx: &mut Context<RustdianApp>,
 ) -> Div {
     let p = ActiveTheme::from_kind(kind);
-    let selected = kind == current;
     let bar = |x: f32, y: f32, w: f32, h: f32, color: Rgba| {
         div()
             .absolute()
@@ -1265,7 +1253,7 @@ fn theme_card(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
-                this.run_command(AppCommand::SetTheme(kind));
+                this.run_command(cmd.clone());
                 cx.notify();
             }),
         )
@@ -1615,16 +1603,74 @@ fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         false,
     );
 
-    let mut cards = div().flex().w_full().gap(px(10.0));
-    for kind in ThemeKind::all() {
-        cards = cards.child(theme_card(&t, kind, t.kind, cx));
-    }
-    let theme_block = form_block(
+    let mode_labels = [
+        crate::t!("settings-appearance-system"),
+        crate::t!("settings-appearance-light"),
+        crate::t!("settings-appearance-dark"),
+    ];
+    let mode_label_refs: Vec<&str> = mode_labels.iter().map(String::as_str).collect();
+    let mode_idx = match app.theme_mode {
+        crate::theme::AppearanceMode::System => 0,
+        crate::theme::AppearanceMode::Light => 1,
+        crate::theme::AppearanceMode::Dark => 2,
+    };
+    let mode_seg = segmented(
         &t,
-        &crate::t!("settings-theme"),
-        &crate::t!("settings-theme-desc"),
+        &mode_label_refs,
+        mode_idx,
+        Rc::new(cx.listener(|this, idx: &usize, _, cx| {
+            let mode = match idx {
+                0 => crate::theme::AppearanceMode::System,
+                1 => crate::theme::AppearanceMode::Light,
+                _ => crate::theme::AppearanceMode::Dark,
+            };
+            this.run_command(AppCommand::SetAppearanceMode(mode));
+            cx.notify();
+        })),
+    );
+    let mode_row = setting_row(
+        &t,
+        &crate::t!("settings-appearance-mode"),
+        &crate::t!("settings-appearance-mode-desc"),
+        mode_seg,
+        false,
+    );
+
+    let mut light_cards = div().flex().w_full().gap(px(10.0));
+    for kind in ThemeKind::light_themes() {
+        light_cards = light_cards.child(theme_card(
+            &t,
+            kind,
+            app.light_theme == kind,
+            AppCommand::SetLightTheme(kind),
+            cx,
+        ));
+    }
+    let light_theme_block = form_block(
+        &t,
+        &crate::t!("settings-light-theme"),
+        &crate::t!("settings-light-theme-desc"),
         Some("palette"),
-        cards,
+        light_cards,
+        false,
+    );
+
+    let mut dark_cards = div().flex().w_full().gap(px(10.0));
+    for kind in ThemeKind::dark_themes() {
+        dark_cards = dark_cards.child(theme_card(
+            &t,
+            kind,
+            app.dark_theme == kind,
+            AppCommand::SetDarkTheme(kind),
+            cx,
+        ));
+    }
+    let dark_theme_block = form_block(
+        &t,
+        &crate::t!("settings-dark-theme"),
+        &crate::t!("settings-dark-theme-desc"),
+        Some("palette"),
+        dark_cards,
         true,
     );
 
@@ -1664,7 +1710,11 @@ fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         })),
     );
 
-    let theme_card_group = setting_card(&t).child(style_block).child(theme_block);
+    let theme_card_group = setting_card(&t)
+        .child(style_block)
+        .child(mode_row)
+        .child(light_theme_block)
+        .child(dark_theme_block);
 
     let layout_card = setting_card(&t)
         .child(setting_row(

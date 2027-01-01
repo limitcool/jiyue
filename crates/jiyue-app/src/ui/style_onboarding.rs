@@ -441,22 +441,14 @@ pub fn render_onboarding(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> An
                     .child(confirm_btn),
             );
 
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(t.scrim) // ui-ssot-allow: dedicated full-screen overlay shell
-        .occlude()
-        .font_family(crate::ui::fonts::ui_name())
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
-                this.run_command(AppCommand::ConfirmStyleOnboarding);
-                cx.notify();
-            }),
-        )
-        .child(dialog)
-        .into_any_element()
+    crate::ui::widgets::overlay::scrim_shell(
+        &t,
+        true,
+        cx.listener(|this, _, _, cx| {
+            this.run_command(AppCommand::ConfirmStyleOnboarding);
+            cx.notify();
+        }),
+    )
+    .child(dialog)
+    .into_any_element()
 }

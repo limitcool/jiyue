@@ -1756,4 +1756,81 @@ class AppLocalizationsEn extends AppLocalizations {
   String lanUnlockFailed(String error) {
     return 'Unlock request failed: $error';
   }
+
+  @override
+  String get graphTitle => 'Knowledge Graph';
+
+  @override
+  String get graphLocalTitle => 'Local Graph';
+
+  @override
+  String get graphModeGlobal => 'Global';
+
+  @override
+  String get graphModeLocal => 'Local';
+
+  @override
+  String get graphDepth1 => '1 hop';
+
+  @override
+  String get graphDepth2 => '2 hops';
+
+  @override
+  String get graphFilterTooltip => 'Filter & options';
+
+  @override
+  String get graphSearchHint => 'Filter nodes by title or tag…';
+
+  @override
+  String get graphTagAll => 'All tags';
+
+  @override
+  String get graphShowIsolated => 'Show isolated notes';
+
+  @override
+  String get graphShowIsolatedSub => 'Include notes without links';
+
+  @override
+  String graphStats(int nodes, int edges) {
+    return '$nodes nodes · $edges links';
+  }
+
+  @override
+  String get graphEmptyTitle => 'No graph nodes to display';
+
+  @override
+  String get graphEmptySubtitle =>
+      'Connect notes with [[wikilinks]] or adjust your filters';
+
+  @override
+  String get graphZoomInTooltip => 'Zoom in';
+
+  @override
+  String get graphZoomOutTooltip => 'Zoom out';
+
+  @override
+  String get graphFitTooltip => 'Fit view';
+
+  @override
+  String graphNodeLinksCount(int count) {
+    return '$count links';
+  }
+
+  @override
+  String get graphOpenNote => 'Open note';
+
+  @override
+  String get graphFocusLocal => 'Local graph';
+
+  @override
+  String get graphResetGlobal => 'View global graph';
+
+  @override
+  String get vaultGraphTooltip => 'Knowledge graph';
+
+  @override
+  String get drawerGraph => 'Knowledge Graph';
+
+  @override
+  String get readerOpenLocalGraph => 'View local graph';
 }

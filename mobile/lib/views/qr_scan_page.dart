@@ -198,20 +198,12 @@ class _QrScanPageState extends State<QrScanPage> {
       if (decoded != null && decoded.isNotEmpty) {
         _finishWithPayload(decoded);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context).qrNotFoundInImage)),
-        );
+        showJiyueSnackBar(context, AppLocalizations.of(context).qrNotFoundInImage);
       }
     } catch (e) {
       if (mounted) {
         setState(() => _decodingFile = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context).qrReadImageFailed(e.toString()),
-            ),
-          ),
-        );
+        showJiyueSnackBar(context, AppLocalizations.of(context).qrReadImageFailed(e.toString()));
       }
     }
   }
@@ -225,9 +217,7 @@ class _QrScanPageState extends State<QrScanPage> {
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context).commonClipboardEmpty)),
-        );
+        showJiyueSnackBar(context, AppLocalizations.of(context).commonClipboardEmpty);
       }
     }
   }

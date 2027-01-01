@@ -215,9 +215,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 
   Future<void> _save() async {
     if (widget.readOnly) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context).noteReadOnlyNonUtf8)),
-      );
+      showJiyueSnackBar(context, AppLocalizations.of(context).noteReadOnlyNonUtf8);
       return;
     }
     setState(() => _saving = true);
@@ -227,9 +225,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     if (!mounted) return;
     if (latest != null && latest.nonUtf8) {
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context).noteReadOnlyNonUtf8)),
-      );
+      showJiyueSnackBar(context, AppLocalizations.of(context).noteReadOnlyNonUtf8);
       return;
     }
     final changedExternally = latest != null &&
@@ -312,9 +308,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         setState(() => _allowPop = true);
         Navigator.of(context).pop(true);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context).editorSaveFailed)),
-        );
+        showJiyueSnackBar(context, AppLocalizations.of(context).editorSaveFailed);
       }
     }
   }
@@ -384,9 +378,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         offset: offset + inserted.length,
       );
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.encCreateSuccess)),
-    );
+    showJiyueSnackBar(context, l10n.encCreateSuccess);
   }
 
   void _openAiPolish([String? customText]) {
@@ -402,9 +394,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         (hasSelection ? text.substring(selection.start, selection.end) : text);
 
     if (targetText.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context).editorAiEmpty)),
-      );
+      showJiyueSnackBar(context, AppLocalizations.of(context).editorAiEmpty);
       return;
     }
 
