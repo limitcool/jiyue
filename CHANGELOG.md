@@ -3,6 +3,48 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.7.0] - 2027-01-02
+
+### 中文
+
+**Miniflux RSS 订阅与剪藏、原生独立更新进度窗口、智能平台字体与全端 UI SSOT 加固（#12）**
+- **自托管 Miniflux RSS 订阅阅读与一键剪藏（#12）**：
+  - 新增默认关闭的 `jiyue-miniflux` 薄客户端与独立安静阅读视图（未开启时完全隐藏侧栏入口且零网络请求），API Token 仅保存在用户级 `credentials.toml`，支持 `env:` / `cmd:` 引用。
+  - 支持分类/订阅源筛选、关键词搜索、分页加载、已读/星标切换、全文抓取、按需 AI 摘要（受 AI 开关门控）、键盘 `j`/`k` 切篇与配图磁盘缓存渲染。
+  - 支持一键全部标为已读（按当前订阅源、分类或全账号调用对应 Miniflux v1 接口，带二次确认弹窗防误触）。
+  - 一键剪藏为带 frontmatter 的 Markdown 笔记，默认启用「剪藏时本地保存图片」——后台异步下载/复用缓存并将远端配图落盘到笔记库附件目录（兼容 `${note}.assets` 动态子文件夹），自动改写为本地链接。
+- **原生 GPUI 独立更新进度窗口与自更新加固**：
+  - 点击「立即重启安装」改为自复制 `jiyue-updater` 独立进度窗口，主进程在握手就绪后安全退出并释放锁，窗口实时展示「等待退出 → 解压 → 逐文件复制 → 完成 / 失败恢复」（含重试、查看日志与启动原版本）。
+  - 后台检测到新版本或下载就绪后，主界面活动栏设置图标与设置「关于」行显示常驻圆点角标，Toast 附带「前往更新」按钮直达；支持 HTTP `Range` 断点续传与取消下载（保留 `.part`）。
+  - Windows 便携版切换为纯 Rust `zip` 解压（防 Zip Slip、逐文件进度），覆盖前备份并在中途失败时自动回滚；安装进行中拦截窗口关闭防误关；修复 Linux AppImage 下优先取 `APPIMAGE` 真实路径；升级重启后自动清理历史安装包缓存（保留 `update.log`）。
+- **跨平台智能默认字体优选链**：按 Windows / macOS / Linux 自动依次匹配已安装的系统界面、衬线标题与等宽代码字体，启动即枚举并在「外观 → 字体族」直接显示实际解析到的系统字体，收口全仓 12 处残留硬编码字体。
+- **全功能细节打磨与双端 UI SSOT 加固**：
+  - 可选模块统一收口为「未开启即隐藏」（AI / 同步状态栏、锁屏按钮、Miniflux 入口与摘要按钮）；修复切标签/非编辑器模式下分屏与状态栏错位、工具栏与快捷键越界等问题。
+  - 重构 AI 选区操作浮窗为紧凑双列分组面板，支持动态锚点翻转、键盘方向键导航与结果卡动态避让。
+  - 双端补齐内容块加密「忘记口令无法找回、本地不存储口令」警示横幅。
+  - 升级桌面端 `scripts/check-ui-ssot.py`（新增语义软底色、裸动画与裸遮罩门禁）及移动端 `ui_ssot_test.dart`（新增禁裸 Material 控件与 `JiyueSpinner` 统一），收编多处手写弹窗、横幅与加载环。
+
+---
+
+### English
+
+**Miniflux RSS Reader & Clipper, Native Standalone Updater Window, Smart Platform Fonts & Full-Stack UI SSOT Hardening (#12)**
+- **Self-hosted Miniflux RSS reader & Markdown clipper (#12)**:
+  - Added the opt-in `jiyue-miniflux` client and calm reader view (hidden with zero network calls when disabled). API tokens live exclusively in user-level `credentials.toml` with `env:` / `cmd:` support.
+  - Supports category/feed filtering, search, pagination, read/starred toggles, full-content fetching, on-demand AI summaries (gated on AI being enabled), `j`/`k` navigation, and disk-cached remote images.
+  - Added one-click mark-all-as-read scoped to the active feed, category, or full account with a confirmation modal.
+  - Clip articles into frontmatter-rich Markdown notes; defaults to downloading remote images locally into the vault attachment folder (compatible with `${note}.assets`) and rewriting links locally.
+- **Native GPUI standalone updater window & self-update hardening**:
+  - Replaced headless exit-and-wait updates with a self-copied standalone GPUI updater window showing live waiting/extracting/copying/done/error stages, retry, log viewing, and relaunch-previous recovery.
+  - Added persistent update badge dots on the sidebar settings icon and About category plus an actionable Toast button jumping straight to Settings → About; added HTTP `Range` resume and cancellable downloads (preserving `.part` files).
+  - Replaced Windows portable `Expand-Archive` with pure-Rust `zip` extraction (Zip Slip protection, per-file progress) plus backup/rollback on copy failure; blocked accidental window close during installation; resolved real Linux AppImage path via `APPIMAGE`; cleaned stale cached installers after successful upgrades while preserving `update.log`.
+- **Smart cross-platform default font fallback chain**: Automatically selects the best installed UI, heading serif, and monospace code faces for Windows, macOS, and Linux at startup, displays the resolved system face in Appearance settings, and removes 12 remaining hardcoded font sites.
+- **UX polish & dual-platform UI SSOT hardening**:
+  - Optional integrations now hide cleanly when disabled (AI/sync status items, lock button, Miniflux entry & summary action); fixed viewport/toolbar/statusbar mismatches when switching between notes, graph, and RSS views.
+  - Redesigned the AI selection menu as a compact two-column grouped popover with smart viewport positioning, arrow-key navigation, and result-card avoidance.
+  - Added explicit irrecoverable-passphrase warnings for encrypted content blocks on both desktop and Android.
+  - Strengthened desktop `scripts/check-ui-ssot.py` and mobile `ui_ssot_test.dart`, consolidating custom banners, modals, and `JiyueSpinner` loaders.
+
 ## [0.6.4] - 2027-01-01
 
 ### 中文

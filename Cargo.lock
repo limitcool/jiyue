@@ -185,6 +185,9 @@ name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+dependencies = [
+ "derive_arbitrary",
+]
 
 [[package]]
 name = "arc-swap"
@@ -1385,6 +1388,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "derive_arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
 name = "derive_more"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2219,7 +2233,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.61.3",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -3289,7 +3303,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "fluent-bundle",
@@ -3307,6 +3321,7 @@ dependencies = [
  "jiyue-mcp",
  "jiyue-md",
  "jiyue-memos",
+ "jiyue-miniflux",
  "jiyue-search",
  "jiyue-sync",
  "objc2 0.6.5",
@@ -3330,11 +3345,12 @@ dependencies = [
  "winresource",
  "zbus 5.19.0",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
 name = "jiyue-ai"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -3345,7 +3361,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-core"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -3361,7 +3377,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-diagram"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "blake3",
  "fontdb 0.23.0",
@@ -3376,7 +3392,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-export"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "jiyue-core",
  "jiyue-md",
@@ -3387,7 +3403,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-ffi"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "jiyue-core",
  "jiyue-md",
@@ -3399,7 +3415,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-history"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "blake3",
  "lz4_flex",
@@ -3410,7 +3426,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-math"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "blake3",
  "image",
@@ -3421,7 +3437,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-mcp"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "blake3",
  "jiyue-core",
@@ -3433,7 +3449,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-md"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "blake3",
  "imagesize 0.15.0",
@@ -3444,7 +3460,18 @@ dependencies = [
 
 [[package]]
 name = "jiyue-memos"
-version = "0.6.4"
+version = "0.7.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml 0.8.23",
+]
+
+[[package]]
+name = "jiyue-miniflux"
+version = "0.7.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -3455,7 +3482,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-search"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "serde",
  "tantivy",
@@ -3463,7 +3490,7 @@ dependencies = [
 
 [[package]]
 name = "jiyue-sync"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "argon2",
  "blake3",
@@ -6423,7 +6450,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa 0.39.0",
+ "skrifa 0.44.0",
  "yazi",
  "zeno",
 ]
@@ -8818,6 +8845,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "zip"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1dcb24d0152526ae49b9b96c1dcf71850ca1e0b882e4e28ed898a93c41334744"
+dependencies = [
+ "arbitrary",
+ "crc32fast",
+ "crossbeam-utils",
+ "flate2",
+ "indexmap",
+ "memchr",
+ "zopfli",
+]
+
+[[package]]
 name = "zlib-rs"
 version = "0.6.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8828,6 +8870,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zopfli"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11"
+dependencies = [
+ "bumpalo",
+ "crc32fast",
+ "log",
+ "simd-adler32",
+]
 
 [[package]]
 name = "zruntime"
