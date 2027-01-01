@@ -3,6 +3,48 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.7.1] - 2027-01-02
+
+### 中文
+
+**移动端知识图谱、独立浅/深色首选主题、富文本悬停预览与全端 UI SSOT 全面收口**
+- **移动端知识图谱**：
+  - `jiyue-ffi` 新增 C-ABI `jiyue_vault_graph` 接口（`mobile/` 同时提供纯 Dart 兜底），支持全局图谱与当前笔记 1–2 跳局部视图、标签与孤立节点筛选、双指缩放/拖拽平移与点击节点直达阅读页。
+- **桌面端外观模式与主题快捷切换**：
+  - 新增「跟随系统 / 浅色 / 深色」外观模式，并支持分别指定浅色首选主题（纸 / 雾）与深色首选主题（墨 / 苔 / 石墨），随配置持久化。
+  - 左下角调色盘按钮升级为 SSOT 主题速切菜单（直选跟随系统或全部 5 套主题，支持键盘导航），快捷键 `Ctrl+T` 恢复按顺序轮换全部 5 套主题。
+- **富文本悬停预览、行内格式与表格体验打磨**：
+  - 双链悬停浮窗升级为富文本结构化预览（支持标题、列表、引用、表格、代码块与加密块安全胶囊，隐藏密文）；加入寡行规则（≤ 4 行直接展示，避免出现多余「还有 1 行…」）并自动剔除截断末尾的孤儿标题。
+  - 行内解析器补齐 `*斜体*`、`~~删除线~~` 与 `==高亮==` 渲染（避免 `a * b * c` 数学乘号误判），副窗格与预览表格同步受益。
+  - 主编辑器、副窗格、悬停预览与 Miniflux 阅读器四处表格统一复用 `text_input::table` 解析、列宽分配与列对齐，并统一使用 `ActiveTheme::table_header_bg()` / `table_zebra_bg()` 自适应 5 套主题（修复斑马纹脏灰）；主编辑器表格支持单元格内双链悬停预览与点击跳转。
+- **编辑器与侧栏细节修复**：
+  - 修复侧栏内联重命名时输入框失去焦点后未能自动提交保存的问题（空名取消、非法或重名报错提示、按 `Esc` 取消）。
+  - 空笔记在编辑态与只读副窗格中显示淡灰占位提示，避免首次打开空文档误以为白屏。
+- **双端 UI SSOT 全面收口与防回归门禁**：
+  - 下沉 `ActiveTheme::with_alpha` 与表格色阶辅助方法；知识图谱卡片收口至 `choice_chip` / `slider`；新增 `segmented_icons` 统一顶栏与底栏模式切换器；新增 `floating_banner` 与 `scrim_shell` 统一 3 处底部悬浮通知条与 5 处全屏遮罩（清理 7 条 `ui-ssot-allow` 白名单豁免）；局域网远程解锁页 CSS 令牌改为直接从 `theme_tokens::{PAPER, INK}` 生成。
+  - 移动端 `jiyue_controls.dart` 新增 `JiyueProgressBar` 与 `showJiyueSnackBar` 并扩展多行 `JiyueTextField`，替换 14 个文件中的 49 处裸 `SnackBar` 与多行原生输入框；升级 `scripts/check-ui-ssot.py` 与 `mobile/test/ui_ssot_test.dart` 防止回归。
+
+---
+
+### English
+
+**Mobile Knowledge Graph, Independent Light/Dark Themes, Rich Hover Previews & Full UI SSOT Consolidation**
+- **Mobile knowledge graph**:
+  - Exposed `jiyue_vault_graph` in `jiyue-ffi` (with a pure-Dart fallback in `mobile/`), adding global and 1–2 hop local graph views, tag and isolated-node filters, pinch-to-zoom/pan gestures, and tap-to-open navigation.
+- **Desktop appearance modes & quick theme switcher**:
+  - Added System / Light / Dark appearance modes with independent persisted preferred Light (Paper / Fog) and Dark (Ink / Moss / Graphite) themes.
+  - Upgraded the sidebar palette button to an SSOT quick-switch menu covering Follow System and all 5 themes with keyboard navigation, and restored `Ctrl+T` to cycle through all 5 themes.
+- **Rich hover previews, inline formatting & table polish**:
+  - Upgraded wikilink hover previews to structured rich blocks (headings, lists, quotes, tables, code blocks, and safe encrypted-block pills with ciphertext hidden), applying a widow rule (≤ 4 rows shown in full instead of "+1 more row…") and dropping trailing orphan headings when truncated.
+  - Added `*italic*`, `~~strikethrough~~`, and `==highlight==` inline parsing (ignoring `a * b * c` spacing) across previews and secondary panes.
+  - Unified all four table renderers (editor, secondary pane, hover preview, and Miniflux reader) on `text_input::table` parsing/sizing/alignment and theme-adaptive `ActiveTheme::table_header_bg()` / `table_zebra_bg()` tokens; enabled wikilink hover and click navigation inside editor table cells.
+- **Editor & sidebar fixes**:
+  - Fixed sidebar inline rename to auto-commit on blur (empty names cancel silently, invalid/duplicate names report an error, `Esc` cancels).
+  - Added muted empty-note placeholders in both editing and read-only secondary panes so blank notes no longer appear like white screens.
+- **Full dual-platform UI SSOT consolidation & regression gates**:
+  - Sunk `ActiveTheme::with_alpha` and table header/zebra helpers; migrated graph controls to `choice_chip` / `slider`; added `segmented_icons`, `floating_banner`, and `scrim_shell` (removing 7 `ui-ssot-allow` exemptions); generated LAN remote-unlock CSS variables directly from `theme_tokens::{PAPER, INK}`.
+  - Added `JiyueProgressBar` and `showJiyueSnackBar` plus multiline `JiyueTextField` options on Android (replacing 49 raw `SnackBar` calls and a raw multiline field), and tightened `scripts/check-ui-ssot.py` and `mobile/test/ui_ssot_test.dart`.
+
 ## [0.7.0] - 2027-01-02
 
 ### 中文
