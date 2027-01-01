@@ -1,4 +1,5 @@
 #include "JiyueFfiKeepAlive.h"
+#include <stdint.h>
 
 extern void jiyue_vault_open(void);
 extern void jiyue_vault_close(void);
@@ -26,7 +27,8 @@ extern void jiyue_enc_encrypt(void);
 extern void jiyue_enc_decrypt(void);
 extern void jiyue_string_free(void);
 
-static const void * const kJiyueFfiSymbols[] = {
+__attribute__((used, visibility("default")))
+const void * const kJiyueFfiSymbols[] = {
     (const void *)&jiyue_vault_open,
     (const void *)&jiyue_vault_close,
     (const void *)&jiyue_vault_list_notes,
@@ -54,14 +56,14 @@ static const void * const kJiyueFfiSymbols[] = {
     (const void *)&jiyue_string_free,
 };
 
+__attribute__((used, visibility("default")))
 int jiyue_ffi_keep_alive(void) {
-    int count = 0;
+    const void * const * volatile table = kJiyueFfiSymbols;
     const int total = (int)(sizeof(kJiyueFfiSymbols) / sizeof(kJiyueFfiSymbols[0]));
+    uintptr_t acc = 0;
     for (int i = 0; i < total; ++i) {
-        volatile const void *ptr = kJiyueFfiSymbols[i];
-        if (ptr != 0) {
-            ++count;
-        }
+        const void * volatile ptr = table[i];
+        acc ^= (uintptr_t)ptr;
     }
-    return count;
+    return acc != 0 ? total : 0;
 }

@@ -18,6 +18,6 @@ Pod::Spec.new do |s|
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.user_target_xcconfig = {
     'STRIP_STYLE' => 'non-global',
-    'OTHER_LDFLAGS' => '$(inherited) -Wl,-u,_jiyue_ffi_keep_alive'
+    'OTHER_LDFLAGS' => '$(inherited) -Wl,-export_dynamic -Wl,-u,_jiyue_ffi_keep_alive -Wl,-u,_kJiyueFfiSymbols'
   }
 end

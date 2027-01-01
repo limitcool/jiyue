@@ -782,13 +782,19 @@ jobs:
           set -euo pipefail
           bin="mobile/build/ios/iphoneos/Runner.app/Runner"
           test -f "$bin"
+          ls -lh "$bin"
           syms=$(nm -gU "$bin")
+          exports=$(xcrun dyld_info -exports "$bin")
           missing=0
           checked=0
           for name in $(grep -oE 'jiyue_[a-z0-9_]+' mobile/ios/JiyueFfi/Classes/JiyueFfiKeepAlive.c | grep -v '^jiyue_ffi_keep_alive$' | sort -u); do
             checked=$((checked + 1))
             if ! printf '%s\n' "$syms" | grep -qE " _${name}\$"; then
-              echo "MISSING exported FFI symbol in Runner: _${name}" >&2
+              echo "MISSING in nm -gU: _${name}" >&2
+              missing=$((missing + 1))
+            fi
+            if ! printf '%s\n' "$exports" | grep -qE " _${name}\$"; then
+              echo "MISSING in dyld_info -exports: _${name}" >&2
               missing=$((missing + 1))
             fi
           done
@@ -797,10 +803,14 @@ jobs:
             exit 1
           fi
           if [ "$missing" -ne 0 ]; then
-            echo "ERROR: $missing FFI symbols missing from Runner binary!" >&2
+            echo "--- Diagnostics ---" >&2
+            ls -la mobile/build/ios/iphoneos/Runner.app/Frameworks || true
+            nm "$bin" | grep -i jiyue | head -n 40 || true
+            xcrun dyld_info -exports "$bin" | grep -i jiyue | head -n 40 || true
+            echo "ERROR: $missing FFI symbol checks failed!" >&2
             exit 1
           fi
-          echo "Verified all $checked exported jiyue_* FFI symbols in $bin"
+          echo "Verified all $checked jiyue_* FFI symbols in both nm -gU and dyld_info -exports ($bin)"
 
       - name: Package unsigned IPA
         if: steps.check_reuse.outputs.reused != 'true'
