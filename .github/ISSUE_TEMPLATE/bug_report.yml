@@ -1,0 +1,112 @@
+name: Bug report / 问题报告
+description: Something does not work as described | 功能与描述不符
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        <!-- Do not paste API keys, sync credentials or private note content. -->
+        请勿粘贴 API 密钥、同步凭据或私人笔记内容。 / Do not paste API keys, sync credentials or private note content.
+
+  - type: input
+    id: version
+    attributes:
+      label: Jiyue version or commit / 霁月版本或提交
+      description: 必填。可在应用「关于」或下载的 Release 文件名中查看；源码编译请填写 commit。
+      placeholder: 例如 v0.6.3 或 commit hash
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / 平台
+      description: 必填。Linux 可通过 `echo $XDG_SESSION_TYPE` 查看是 Wayland 还是 X11。
+      options:
+        - Windows
+        - macOS
+        - Linux (Wayland)
+        - Linux (X11)
+        - Linux (不确定会话类型 / unknown session)
+        - Android
+        - iOS
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: input
+    id: os-detail
+    attributes:
+      label: OS version and environment / 系统版本与环境
+      description: 必填。如为 Linux，请注明桌面环境与输入法；如为移动端，请注明系统版本与机型。
+      placeholder: 例如 Windows 11 23H2 / macOS 15 / Debian 13 (GNOME, Fcitx5) / Android 15
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: Installed from / 安装方式
+      description: 必填。
+      options:
+        - Installer / 安装包 (.exe / .msi / .dmg / .deb / .rpm)
+        - Portable zip / 便携版
+        - AppImage
+        - Flatpak
+        - AUR / Pacman
+        - Android APK (GitHub Release)
+        - F-Droid
+        - Built from source / 源码编译
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: dropdown
+    id: sync-ai
+    attributes:
+      label: Sync or AI in use / 是否使用同步或 AI
+      multiple: true
+      options:
+        - None / 无
+        - S3
+        - WebDAV
+        - OpenAI-compatible
+        - Anthropic
+        - Other / 其他
+    validations:
+      required: false
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened / 发生了什么
+      description: 必填。请尽量说明具体现象（例如是否弹出提示、重启前后的表现差异）。
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected / 你期望的结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots / 日志与截图
+      description: 如有 `.jiyue/crash.log`，请先删除路径和个人内容后再附上相关部分。 / If the app wrote `.jiyue/crash.log`, attach the relevant part after removing paths and personal text.
+    validations:
+      required: false
