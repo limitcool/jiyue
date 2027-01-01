@@ -3,6 +3,36 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。每个版本的说明同时用中文和英文书写。
 Versions follow [Semantic Versioning](https://semver.org/). Every entry is written in Chinese and English.
 
+## [0.7.2] - 2027-01-02
+
+### 中文
+
+**iOS 平台完整支持、无签名 IPA 发布流水线与桌面端主题速切卡优化**
+- **iOS 平台完整支持与无签名 IPA 发布流水线**：
+  - 新增 `scripts/build-ios-ffi.py` 与本地 CocoaPod `mobile/ios/JiyueFfi`（含防 Release 裁剪符号表 `JiyueFfiKeepAlive.c`、`-Wl,-export_dynamic` 及 `STRIP_STYLE = non-global`），确保全部 25 个 `jiyue_*` C-ABI 符号完整导出供 `DynamicLibrary.process()` 调用。
+  - 补齐 iOS 原生桥接（`AppDelegate.swift` 实现 Security-Scoped Bookmarks 持久化、`UIDocumentPickerViewController`、`PHPickerViewController` 含 HEIC 转 JPEG、`UIActivityViewController` 含 iPad popover 及外部文件分享接入），支持 iOS 15.0+。
+  - 补齐 Dart 端 iOS 适配（`Platform.isIOS` 通道启用、BGRA8888 实时扫码解码、iOS 默认同步设备名与更新跳转逻辑）。
+  - GitHub Release 流水线新增 `ios` 构建任务（自动执行 `nm -gU` 与 `dyld_info -exports` 25 符号双重校验），随正式版同步产出 `Jiyue-<version>-ios-unsigned.ipa`（可使用 AltStore / SideStore / Sideloadly / TrollStore 侧载）。
+- **桌面端调色盘主题速切卡与上下文菜单优化**：
+  - 左下角调色盘按钮升级为 244px 专属主题速切卡片：顶部内嵌「跟随系统 / 浅色 / 深色」分段切换、双色主题色卡圆点、支持点击连续试色与 `↑`/`↓` 方向键实时预览；打开期间暂停每帧配置落盘并在关闭时一次性保存，消除切换卡顿。
+  - `MenuItem` 统一支持 `.selected(bool)` 选中态高亮，短上下文菜单移除冗余滚动容器，笔记库切换菜单同步启用统一选中态。
+
+---
+
+### English
+
+**Full iOS Support, Unsigned IPA Release Pipeline & Desktop Theme Quick-Switcher Polish**
+- **Full iOS support & unsigned IPA release pipeline**:
+  - Added `scripts/build-ios-ffi.py` and the local `mobile/ios/JiyueFfi` CocoaPod (`JiyueFfiKeepAlive.c`, `-Wl,-export_dynamic`, and `STRIP_STYLE = non-global`) so all 25 exported `jiyue_*` C-ABI symbols stay intact for `DynamicLibrary.process()` in Release builds.
+  - Implemented native iOS bridges in `AppDelegate.swift` (persistent Security-Scoped Bookmarks, `UIDocumentPickerViewController`, `PHPickerViewController` with HEIC-to-JPEG conversion, `UIActivityViewController` with iPad popover support, and incoming file sharing), targeting iOS 15.0+.
+  - Enabled Dart-side iOS support (`Platform.isIOS` channels, BGRA8888 QR decoding, iOS default sync device name, and release-page update routing).
+  - Added the `ios` job to the GitHub Release workflow (with dual `nm -gU` and `dyld_info -exports` checks for all 25 FFI symbols) to publish `Jiyue-<version>-ios-unsigned.ipa` alongside other platforms (sideloadable via AltStore / SideStore / Sideloadly / TrollStore).
+- **Desktop theme quick-switcher card & context menu refinements**:
+  - Replaced the sidebar palette menu with a 244px theme quick-switcher card featuring a top System / Light / Dark segmented control, dual-tone color swatches, continuous click preview, and `↑`/`↓` live keyboard navigation; deferred config disk writes until the card closes to eliminate jank.
+  - Added unified `.selected(bool)` highlighting to `MenuItem`, removed redundant scroll wrappers on short context menus, and adopted the selected state in the vault switcher menu.
+
+---
+
 ## [0.7.1] - 2027-01-02
 
 ### 中文
