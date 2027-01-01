@@ -524,6 +524,7 @@ impl RustdianApp {
         let links = cx.subscribe(&editor, |this, _, ev: &OpenLink, cx| match ev {
             OpenLink::Wiki(raw) => ui::attach_ui::navigate_link(this, raw, cx),
             OpenLink::Markdown(dest) => ui::attach_ui::navigate_md_link(this, dest, cx),
+            OpenLink::EncBlock(range) => ui::security_ui::enc::open_block(this, range.clone(), cx),
         });
         let mut entry = NoteEditor::new(editor, seen_state_id, observe, links);
         // Recovered text: the note already holds it, and it stays unsaved until the user saves.
@@ -1249,10 +1250,13 @@ impl RustdianApp {
     }
 
     /// Keyboard shortcuts on the root element.
-    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_key(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if ui::security_ui::lock::is_locked(self) {
+            ui::security_ui::lock::handle_key(self, ev, cx);
+            return;
+        }
         let key = ev.keystroke.key.as_str();
-        if ui::keymap_ui::capture_key(self, ev, window, cx)
-            || ui::ext::handle_key(self, ev, cx)
+        if ui::ext::handle_key(self, ev, cx)
             || ui::settings::handle_key(self, ev)
             || ui::palette::handle_key(self, ev)
         {
@@ -1388,7 +1392,10 @@ impl RustdianApp {
                     .scroll
                     .set_offset(gpui::point(px(0.0), px(0.0)));
             }
-            AppCommand::CloseSettings => self.settings.open = false,
+            AppCommand::CloseSettings => {
+                self.settings.open = false;
+                ui::settings::close_submodals(self);
+            }
             AppCommand::OpenToday => self.open_today(),
             AppCommand::OpenDaily(date) => {
                 if let Ok(idx) = self.vault.open_or_create_daily(date) {
@@ -1444,6 +1451,7 @@ impl RustdianApp {
             AppCommand::OpenStyleOnboarding => {
                 self.show_palette = false;
                 self.settings.open = false;
+                ui::settings::close_submodals(self);
                 self.ui_style_onboarding_open = true;
             }
             AppCommand::ConfirmStyleOnboarding => {
@@ -1710,6 +1718,31 @@ impl Render for RustdianApp {
                 .into_any_element()
         };
 
+        if ui::security_ui::lock::is_locked(self) {
+            let lock_focus = ui::security_ui::lock::focus_handle(self);
+            return div()
+                .relative()
+                .size_full()
+                .bg(t.canvas)
+                .text_color(t.tx)
+                .when_some(lock_focus, |d, fh| d.track_focus(&fh))
+                .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
+                    if ui::security_ui::lock::intercept_capture_key(this, ev, cx) {
+                        cx.stop_propagation();
+                    }
+                    cx.notify();
+                }))
+                .on_mouse_up(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _: &gpui::MouseUpEvent, _window, cx| {
+                        ui::security_ui::lock::finish_pattern_drag(this, cx);
+                    }),
+                )
+                .children(ui::security_ui::lock::overlay(this, cx))
+                .child(ui::tabbar::render_captions(this, window, cx))
+                .into_any_element();
+        }
+
         div()
             .relative()
             .flex()
@@ -1718,6 +1751,22 @@ impl Render for RustdianApp {
             .bg(t.canvas)
             .text_color(t.tx)
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                ui::security_ui::lock::touch_activity(this);
+                if ui::security_ui::lock::intercept_capture_key(this, ev, cx)
+                    || ui::security_ui::settings::handle_key(this, ev, cx)
+                    || ui::keymap_ui::capture_key(this, ev, window, cx)
+                    || ui::fonts_ui::handle_key(this, ev, cx)
+                    || ui::template_ui::handle_settings_picker_key(this, ev, cx)
+                    || ui::settings_search::handle_key(this, ev, window, cx)
+                {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _window, _cx| {
+                ui::security_ui::lock::touch_activity(this);
+            }))
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 this.on_key(ev, window, cx);
                 cx.notify();
@@ -1726,6 +1775,7 @@ impl Render for RustdianApp {
             .on_mouse_up(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _: &gpui::MouseUpEvent, _window, cx| {
+                    ui::security_ui::settings::finish_pattern_drag(this, cx);
                     if this.layout.tab_drag.take().is_some() {
                         cx.notify();
                     }
@@ -1735,6 +1785,9 @@ impl Render for RustdianApp {
             .on_mouse_down(
                 gpui::MouseButton::Navigate(gpui::NavigationDirection::Back),
                 cx.listener(|this, _: &gpui::MouseDownEvent, _window, cx| {
+                    if ui::security_ui::lock::is_locked(this) {
+                        return;
+                    }
                     this.run_command(AppCommand::NavBack);
                     cx.notify();
                 }),
@@ -1742,6 +1795,9 @@ impl Render for RustdianApp {
             .on_mouse_down(
                 gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward),
                 cx.listener(|this, _: &gpui::MouseDownEvent, _window, cx| {
+                    if ui::security_ui::lock::is_locked(this) {
+                        return;
+                    }
                     this.run_command(AppCommand::NavForward);
                     cx.notify();
                 }),
@@ -1756,11 +1812,17 @@ impl Render for RustdianApp {
             .when(self.ui_style_onboarding_open, |d| {
                 d.child(ui::style_onboarding::render_onboarding(this, cx))
             })
-            .when(self.keymap_ui.confirm_reset_all, |d| {
-                d.child(ui::keymap_ui::render_confirm(this, cx))
-            })
+            .when(
+                self.settings.open && self.keymap_ui.capturing.is_some(),
+                |d| d.child(ui::keymap_ui::render_capture_modal(this, cx)),
+            )
+            .when(
+                self.settings.open && self.keymap_ui.confirm_reset_all,
+                |d| d.child(ui::keymap_ui::render_confirm(this, cx)),
+            )
             // Feature-module overlays and the toast layer come last, so they paint on top.
             .children(ui::ext::overlays(this, cx))
+            .into_any_element()
     }
 }
 
@@ -1779,6 +1841,9 @@ impl RustdianApp {
 
     /// Executes a `jiyue://` custom URI action on the active vault.
     pub fn apply_uri(&mut self, uri: launch::JiyueUri, cx: &mut Context<Self>) {
+        if ui::security_ui::lock::is_locked(self) {
+            return;
+        }
         if let Some(target_vault) = uri.vault() {
             let target_norm = target_vault.trim_end_matches(['/', '\\']);
             let cur_norm = self
@@ -1915,6 +1980,9 @@ impl RustdianApp {
         payload: single_instance::InstancePayload,
         cx: &mut Context<Self>,
     ) {
+        if ui::security_ui::lock::is_locked(self) {
+            return;
+        }
         let plan = launch::resolve_launch(&payload.args, &payload.cwd, &launch::RealFs);
         if let Some(uri) = plan.uri {
             self.apply_uri(uri, cx);
@@ -2128,8 +2196,9 @@ fn main() {
                 ui::attach_ui::install_window_drop(window, &view, cx);
                 // Focus: check the configuration files again (cheap, once per activation).
                 let activation = view.update(cx, |_, cx| {
-                    cx.observe_window_activation(window, |app: &mut RustdianApp, _, cx| {
-                        app.poll_config(cx)
+                    cx.observe_window_activation(window, |app: &mut RustdianApp, window, cx| {
+                        app.poll_config(cx);
+                        ui::security_ui::on_window_activation(app, window.is_window_active(), cx);
                     })
                 });
                 view.update(cx, |app, _| app.activation_sub = Some(activation));

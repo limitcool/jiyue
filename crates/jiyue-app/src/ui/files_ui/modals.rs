@@ -333,6 +333,7 @@ pub fn overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyEl
                 list = list.child(
                     div()
                         .flex()
+                        .flex_none()
                         .items_center()
                         .gap(px(9.0))
                         .h(px(32.0))
@@ -618,6 +619,7 @@ fn trash_body(
         list = list.child(
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap(px(10.0))
                 .py(px(8.0))

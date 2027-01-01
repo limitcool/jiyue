@@ -8,7 +8,10 @@ use super::{editing, effective_config, errors};
 use crate::RustdianApp;
 use crate::theme::ActiveTheme;
 use crate::ui::icons::icon;
-use crate::ui::widgets::{ButtonKind, action_chip, button, icon_button};
+use crate::ui::widgets::{
+    BadgeKind, ButtonKind, ButtonSize, action_chip, button, button_sized, choice_chip,
+    icon_badge_box, icon_button,
+};
 use gpui::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, FontWeight, MouseButton,
     MouseDownEvent, SharedString, Window, div, prelude::*, px,
@@ -32,32 +35,55 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
 
     let header = div()
         .flex()
+        .flex_none()
         .items_center()
         .justify_between()
-        .h(px(46.0))
+        .h(px(52.0))
         .px(px(14.0))
+        .bg(t.panel)
         .border_b_1()
-        .border_color(t.line_soft)
+        .border_color(t.border_subtle)
         .child(
             div()
                 .flex()
-                .flex_col()
+                .items_center()
+                .gap(px(10.0))
                 .min_w_0()
+                .child(icon_badge_box(
+                    &t,
+                    "sparkles",
+                    if s.config.enabled {
+                        BadgeKind::Accent
+                    } else {
+                        BadgeKind::Neutral
+                    },
+                    28.0,
+                ))
                 .child(
                     div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(crate::t!("ai-panel-title")),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(t.tx3)
-                        .child(model_line),
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.tx)
+                                .child(crate::t!("ai-panel-title")),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.0))
+                                .text_color(t.tx3)
+                                .child(model_line),
+                        ),
                 ),
         )
         .child(
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap(px(4.0))
                 .child(button(
@@ -87,7 +113,7 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         .overflow_y_scroll()
         .track_scroll(&s.scroll)
         .px(px(12.0))
-        .py(px(10.0))
+        .py(px(12.0))
         .flex()
         .flex_col()
         .gap(px(14.0));
@@ -96,12 +122,28 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
-                .p(px(12.0))
+                .gap(px(10.0))
+                .p(px(14.0))
                 .rounded(px(10.0))
-                .bg(t.sheet)
-                .text_color(t.tx2)
-                .child(crate::t!("ai-panel-disabled-notice"))
+                .bg(t.warn_soft)
+                .border_1()
+                .border_color(gpui::Rgba { a: 0.36, ..t.warn })
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(10.0))
+                        .child(icon_badge_box(&t, "sparkles", BadgeKind::Warn, 30.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(12.5))
+                                .line_height(px(18.0))
+                                .text_color(t.tx2)
+                                .child(crate::t!("ai-panel-disabled-notice")),
+                        ),
+                )
                 .child(button(
                     &t,
                     &crate::t!("ai-panel-open-settings"),
@@ -116,8 +158,32 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     } else if s.messages.is_empty() {
         list = list.child(
             div()
-                .text_color(t.tx3)
-                .child(crate::t!("ai-panel-placeholder")),
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(10.0))
+                .mt(px(16.0))
+                .p(px(16.0))
+                .rounded(px(12.0))
+                .bg(t.panel)
+                .border_1()
+                .border_color(t.border_subtle)
+                .child(icon_badge_box(&t, "sparkles", BadgeKind::Accent, 38.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.tx)
+                        .child(crate::t!("ai-panel-title")),
+                )
+                .child(
+                    div()
+                        .text_center()
+                        .text_size(px(12.0))
+                        .line_height(px(18.0))
+                        .text_color(t.tx3)
+                        .child(crate::t!("ai-panel-placeholder")),
+                ),
         );
     }
     for m in &s.messages {
@@ -312,54 +378,30 @@ fn composer(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     footer
 }
 
-/// A toggle chip under the composer.
+/// A toggle chip under the composer (delegates to SSOT `choice_chip`).
 fn chip(
     t: &ActiveTheme,
     label: &str,
     on: bool,
     on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    let mut el = div()
-        .flex()
-        .items_center()
-        .h(px(24.0))
-        .px(px(10.0))
-        .rounded(px(12.0))
-        .border_1()
-        .text_size(px(12.0))
-        .cursor_pointer()
-        .child(label.to_string())
-        .on_mouse_down(MouseButton::Left, on_click);
-    el = if on {
-        el.bg(t.ac_soft).border_color(t.ac).text_color(t.ac)
-    } else {
-        el.border_color(t.line)
-            .text_color(t.tx3)
-            .hover(|s| s.bg(t.hover))
-    };
-    el
+    choice_chip(t, label, on, on_click)
 }
 
-/// Small text button used in message action rows.
+/// Small text button used in message action rows (delegates to SSOT `button_sized`).
 fn small_button(
     t: &ActiveTheme,
     label: &str,
     on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .h(px(24.0))
-        .px(px(8.0))
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(t.line)
-        .text_size(px(12.0))
-        .text_color(t.tx2)
-        .cursor_pointer()
-        .hover(|s| s.bg(t.hover))
-        .child(label.to_string())
-        .on_mouse_down(MouseButton::Left, on_click)
+    button_sized(
+        t,
+        label,
+        ButtonKind::Secondary,
+        ButtonSize::Xs,
+        None,
+        on_click,
+    )
 }
 
 /// A `[[note]]` citation chip. Clicking it opens the note.
@@ -371,13 +413,15 @@ fn cite_chip(t: &ActiveTheme, title: &str, cx: &mut Context<RustdianApp>) -> Div
         .gap(px(4.0))
         .h(px(22.0))
         .px(px(8.0))
-        .rounded(px(11.0))
-        .bg(t.sheet)
+        .rounded(px(crate::theme::RADIUS_PILL))
+        .bg(t.ac_soft)
         .border_1()
-        .border_color(t.line_soft)
+        .border_color(t.ac_line)
         .text_size(px(11.5))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(t.ac)
         .cursor_pointer()
+        .hover(|s| s.border_color(t.ac))
         .child(icon("link", 11.0, t.ac))
         .child(title.to_string())
         .on_mouse_down(

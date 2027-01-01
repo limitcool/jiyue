@@ -2977,6 +2977,204 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'无法创建笔记（可能已存在同名笔记）'**
   String get vaultCreateFailed;
+
+  /// No description provided for @encCardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加密内容块'**
+  String get encCardTitle;
+
+  /// No description provided for @encCardSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Argon2id + XChaCha20 · 点击解锁查看或编辑'**
+  String get encCardSubtitle;
+
+  /// No description provided for @encCardUnlockBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'解锁查看'**
+  String get encCardUnlockBtn;
+
+  /// No description provided for @encUnlockTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'解锁加密内容块'**
+  String get encUnlockTitle;
+
+  /// No description provided for @encUnlockPassHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入加密口令'**
+  String get encUnlockPassHint;
+
+  /// No description provided for @encUnlockVerifying.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在验证…'**
+  String get encUnlockVerifying;
+
+  /// No description provided for @encUnlockFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'解锁失败：{error}'**
+  String encUnlockFailed(String error);
+
+  /// No description provided for @encViewTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'已解密内容（仅保存在内存中）'**
+  String get encViewTitle;
+
+  /// No description provided for @encViewSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换后台将自动关闭并擦除明文'**
+  String get encViewSubtitle;
+
+  /// No description provided for @encViewSaveBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存并重新加密'**
+  String get encViewSaveBtn;
+
+  /// No description provided for @encViewDecryptPermBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'永久解密为明文'**
+  String get encViewDecryptPermBtn;
+
+  /// No description provided for @encViewCopyBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制明文'**
+  String get encViewCopyBtn;
+
+  /// No description provided for @encViewCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制解密内容'**
+  String get encViewCopied;
+
+  /// No description provided for @encViewSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存并重新加密'**
+  String get encViewSaved;
+
+  /// No description provided for @encViewDecrypted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已永久解密为明文'**
+  String get encViewDecrypted;
+
+  /// No description provided for @encCreateTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密内容块'**
+  String get encCreateTitle;
+
+  /// No description provided for @encCreateTextLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'要加密的内容'**
+  String get encCreateTextLabel;
+
+  /// No description provided for @encCreateTextHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入需要加密保护的文字…'**
+  String get encCreateTextHint;
+
+  /// No description provided for @encCreatePassHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入加密口令'**
+  String get encCreatePassHint;
+
+  /// No description provided for @encCreateConfirmHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'再次输入确认口令'**
+  String get encCreateConfirmHint;
+
+  /// No description provided for @encCreatePassEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'口令不能为空'**
+  String get encCreatePassEmpty;
+
+  /// No description provided for @encCreatePassMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'两次输入的口令不一致'**
+  String get encCreatePassMismatch;
+
+  /// No description provided for @encCreateTextEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入要加密的内容'**
+  String get encCreateTextEmpty;
+
+  /// No description provided for @encCreateBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密并插入'**
+  String get encCreateBtn;
+
+  /// No description provided for @encCreateSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加密内容块'**
+  String get encCreateSuccess;
+
+  /// No description provided for @encEditorToolLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密'**
+  String get encEditorToolLabel;
+
+  /// No description provided for @encEditorMenuLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密选中内容'**
+  String get encEditorMenuLabel;
+
+  /// No description provided for @lanUnlockTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认解锁桌面端霁月？'**
+  String get lanUnlockTitle;
+
+  /// No description provided for @lanUnlockSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网一次性令牌，确认后将立即解锁电脑端并作废。'**
+  String get lanUnlockSubtitle;
+
+  /// No description provided for @lanUnlockHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标地址：{host}'**
+  String lanUnlockHost(String host);
+
+  /// No description provided for @lanUnlockConfirmBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认解锁'**
+  String get lanUnlockConfirmBtn;
+
+  /// No description provided for @lanUnlockSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'已发送解锁确认，电脑端正在解锁'**
+  String get lanUnlockSuccess;
+
+  /// No description provided for @lanUnlockFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'解锁请求失败：{error}'**
+  String lanUnlockFailed(String error);
 }
 
 class _AppLocalizationsDelegate

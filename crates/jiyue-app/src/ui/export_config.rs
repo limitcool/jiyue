@@ -2,13 +2,13 @@
 
 use std::path::Path;
 
-use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 use qrcode::{EcLevel, QrCode};
 use serde::{Deserialize, Serialize};
 
 use crate::RustdianApp;
 use crate::ui::widgets::controls::checkbox_toggle;
-use crate::ui::widgets::{ButtonKind, button, modal};
+use crate::ui::widgets::{BadgeKind, ButtonKind, button, callout_banner, modal};
 
 /// Unified configuration export payload for Jiyue mobile.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -287,19 +287,35 @@ pub fn render_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElem
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(16.0))
+        .gap(px(14.0))
         .w_full()
         .font_family(crate::ui::fonts::ui_name())
-        .child(div().text_size(px(13.0)).text_color(t.tx2).child(
-            "使用 霁月 手机端「设置 → 跨端配置导入」扫描下方二维码，自动同步 S3 存储、AI 助手及 Memos 备忘录。",
-        ))
-        // Checkboxes row for toggling sync and ai
+        .child(
+            div()
+                .w_full()
+                .text_size(px(12.5))
+                .line_height(px(18.0))
+                .text_color(t.tx2)
+                .child(
+                    "使用 霁月 手机端「设置 → 跨端配置导入」扫描下方二维码，自动同步 S3 存储、AI 助手及 Memos 备忘录。",
+                ),
+        )
+        // Checkboxes bar inside recessed surface
         .child(
             div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
+                .justify_center()
                 .gap(px(16.0))
                 .items_center()
+                .w_full()
+                .px(px(14.0))
+                .py(px(10.0))
+                .rounded(px(crate::theme::RADIUS_M))
+                .bg(t.input_bg)
+                .border_1()
+                .border_color(t.border_subtle)
                 .child(checkbox_toggle(
                     &t,
                     "S3 云端同步",
@@ -333,20 +349,23 @@ pub fn render_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElem
         // QR Code Container
         .child(match qr_matrix {
             Ok(ref matrix) => render_qr_grid(&t, matrix),
-            Err(ref err) => div()
-                .p(px(20.0))
-                .rounded(px(10.0))
-                .bg(t.raised)
-                .text_color(t.st)
-                .text_size(px(12.0))
-                .child(SharedString::from(format!("生成失败: {err}")))
-                .into_any_element(),
+            Err(ref err) => callout_banner(
+                &t,
+                "alert-triangle",
+                &format!("生成失败: {err}"),
+                BadgeKind::Danger,
+            )
+            .w_full()
+            .into_any_element(),
         })
         .child(
-            div()
-                .text_size(px(11.0))
-                .text_color(t.tx2)
-                .child("提示：二维码包含敏感连接密钥，请仅在可信私密环境下展示与扫描。"),
+            callout_banner(
+                &t,
+                "shield",
+                "提示：二维码包含敏感连接密钥，请仅在可信私密环境下展示与扫描。",
+                BadgeKind::Warn,
+            )
+            .w_full(),
         );
 
     let footer: Vec<AnyElement> = vec![
@@ -354,7 +373,7 @@ pub fn render_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElem
             &t,
             "复制配置代码 (JSON)",
             ButtonKind::Secondary,
-            None,
+            Some("copy"),
             cx.listener(move |this, _, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_json.clone()));
                 this.ext.toasts.push(
@@ -369,7 +388,7 @@ pub fn render_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElem
             &t,
             "完成",
             ButtonKind::Primary,
-            None,
+            Some("check"),
             cx.listener(|this, _, _, cx| {
                 this.settings.export_qr_open = false;
                 cx.notify();

@@ -74,7 +74,7 @@ pub fn style_preview_card(
                             )
                             .child(div().w(px(68.0)).h(px(3.5)).rounded(px(2.0)).bg(line_col))
                             .child(div().w(px(56.0)).h(px(3.5)).rounded(px(2.0)).bg(soft_line))
-                            .child(div().w_full().h(px(16.0)).rounded(px(4.0)).bg(t.raised)),
+                            .child(div().w_full().h(px(16.0)).rounded(px(4.0)).bg(t.input_bg)),
                     ),
                 )
         }
@@ -181,7 +181,7 @@ pub fn style_preview_card(
                                 .w_full()
                                 .h(px(20.0))
                                 .rounded(px(3.0))
-                                .bg(t.raised)
+                                .bg(t.input_bg)
                                 .border_1()
                                 .border_color(t.border_default),
                         )
@@ -321,8 +321,8 @@ pub fn render_onboarding(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> An
                 .rounded(px(RADIUS_M))
                 .cursor_pointer()
                 .border_1()
-                .border_color(if active { t.ac } else { t.border_subtle })
-                .bg(if active { t.ac_soft } else { t.raised })
+                .border_color(if active { t.ac } else { t.border_default })
+                .bg(if active { t.ac_soft } else { t.surface })
                 .hover(|s| s.border_color(t.ac))
                 .child(div().size(px(10.0)).rounded(px(5.0)).bg(p.ac))
                 .child(

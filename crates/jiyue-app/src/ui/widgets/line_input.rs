@@ -17,9 +17,8 @@ use gpui::{
     Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, Render, ShapedLine, SharedString,
-    Style, Subscription, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill,
-    font, point,
-    prelude::*, px, relative, size,
+    Style, Subscription, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, font,
+    point, prelude::*, px, relative, size,
 };
 
 use super::text_edit::{self, EditKind, TextState};
@@ -986,12 +985,15 @@ impl Render for LineInput {
         if self.borderless {
             row = row.h_full().px(px(4.0)).overflow_hidden();
         } else {
+            let is_light = t.mode == crate::theme::ThemeMode::Light;
             let (bg, border_col) = if self.error {
                 (t.danger_soft, t.danger)
             } else if focused && !disabled {
                 (t.elevated, t.border_focus)
+            } else if is_light {
+                (t.elevated, t.border_default)
             } else {
-                (t.input_bg, t.border_default)
+                (t.surface, t.border_default)
             };
             let border_hover = t.border_hover;
 
@@ -1004,7 +1006,8 @@ impl Render for LineInput {
                 .border_1()
                 .border_color(border_col)
                 .when(!focused && !disabled && !self.error, |d| {
-                    d.hover(move |s| s.border_color(border_hover))
+                    d.when(is_light, |d| d.shadow(t.shadow_control()))
+                        .hover(move |s| s.border_color(border_hover))
                 });
 
             if focused && !disabled {

@@ -4,8 +4,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, IntoElement, MouseButton, SharedString, div,
-    prelude::*, px,
+    AnyElement, App, Context, Entity, FontWeight, IntoElement, SharedString, div, prelude::*, px,
 };
 use jiyue_sync::store::ConnectionReport;
 
@@ -19,12 +18,12 @@ use super::{Confirm, new_vault_id};
 use crate::RustdianApp;
 use crate::jobs::spawn_blocking;
 use crate::theme::{ActiveTheme, RADIUS_M};
-use crate::ui::icons::icon;
 use crate::ui::text_input::TextEditor;
 use crate::ui::widgets::line_input::LineInput;
 use crate::ui::widgets::{
-    BadgeKind, ButtonKind, badge, button, callout_banner, form_block, form_row, section_title_icon,
-    segmented, setting_card, toggle,
+    BadgeKind, ButtonKind, badge, button, callout_banner, form_block, form_row, icon_badge_box,
+    option_rail, rail_option, section_title_icon, segmented, setting_card, spinner, status_banner,
+    toggle,
 };
 
 /// Entities of the form, created once in `init`. Cheap to clone.
@@ -393,65 +392,104 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     let mut body = div()
         .flex()
         .flex_col()
+        .w_full()
+        .pb(px(16.0))
         .font_family(crate::ui::fonts::ui_name());
 
-    if let Some(err) = &s.config_error {
-        body = body.child(div().pb(px(6.0)).child(note_line(&t, false, err)));
-    }
+    let last = last_line(app);
+    let dirty = read_form(app, cx).is_some_and(|(cfg, typed)| {
+        !typed.is_empty() || !read_e2ee_typed(app, cx).trim().is_empty() || cfg != s.saved
+    });
+    let backend_label = Backend::LABELS
+        .get(d.backend.index())
+        .copied()
+        .unwrap_or("S3");
+    let e2ee_sub = if d.e2ee_enabled {
+        crate::t!("sync-status-e2ee-on")
+    } else {
+        crate::t!("sync-status-e2ee-off")
+    };
+    let top_banner = if let Some(err) = &s.config_error {
+        status_banner(
+            &t,
+            "alert-triangle",
+            &crate::t!("sync-status-error-title"),
+            Some(err.as_str()),
+            BadgeKind::Danger,
+            button(
+                &t,
+                &crate::t!("sync-test-connection"),
+                ButtonKind::Secondary,
+                Some("bolt"),
+                cx.listener(|this, _, _, cx| {
+                    test_connection(this, cx);
+                }),
+            ),
+        )
+    } else if s.saved.enabled {
+        let sub = format!("{e2ee_sub} · {last}");
+        status_banner(
+            &t,
+            "cloud",
+            &crate::t!("sync-status-on-title", backend = backend_label),
+            Some(&sub),
+            BadgeKind::Ok,
+            button(
+                &t,
+                &crate::t!("sync-sync-now"),
+                ButtonKind::Primary,
+                Some("refresh"),
+                cx.listener(|this, _, _, cx| {
+                    super::open_modal(this, super::Modal::Sync);
+                    super::start_run(this, super::service::RunKind::Manual, cx);
+                    cx.notify();
+                }),
+            ),
+        )
+    } else {
+        let sub = format!("{backend_label} · {e2ee_sub}");
+        status_banner(
+            &t,
+            "cloud",
+            &crate::t!("sync-status-off-title"),
+            Some(&sub),
+            BadgeKind::Warn,
+            button(
+                &t,
+                &crate::t!("sync-test-connection"),
+                ButtonKind::Secondary,
+                Some("bolt"),
+                cx.listener(|this, _, _, cx| {
+                    test_connection(this, cx);
+                }),
+            ),
+        )
+    };
+    body = body.child(top_banner);
 
     let presets: &[SyncPreset] = if s3 { S3_PRESETS } else { WEBDAV_PRESETS };
-    let preset_row =
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(px(8.0))
-            .mt(px(10.0))
-            .children(presets.iter().map(|preset| {
-                let preset = *preset;
-                let active = s.preset_hint.as_deref() == Some(preset.hint);
-                let fg = if active { t.ac } else { t.tx2 };
-                let ic_col = if active { t.ac } else { t.tx3 };
-                div()
-                    .id(SharedString::from(format!("sync_preset_{}", preset.id)))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .h(px(30.0))
-                    .px(px(10.0))
-                    .rounded(px(RADIUS_M))
-                    .border_1()
-                    .border_color(if active { t.ac } else { t.border_subtle })
-                    .bg(if active { t.ac_soft } else { t.elevated })
-                    .text_size(px(12.5))
-                    .font_weight(if active {
-                        FontWeight::MEDIUM
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .text_color(fg)
-                    .cursor_pointer()
-                    .when(!active, |d| {
-                        d.hover(|h| {
-                            h.bg(t.hover)
-                                .border_color(t.border_default)
-                                .text_color(t.tx)
-                        })
-                    })
-                    .child(icon(preset.icon, 14.0, ic_col))
-                    .child(SharedString::from(preset.label))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            if let Some((mut cfg, _)) = read_form(this, cx) {
-                                cfg.apply_preset(&preset);
-                                this.ext.sync.draft = cfg;
-                                this.ext.sync.preset_hint = Some(preset.hint.to_owned());
-                                fill_inputs(this, cx);
-                                cx.notify();
-                            }
-                        }),
-                    )
-            }));
+    let preset_row = option_rail(&t)
+        .w_full()
+        .children(presets.iter().map(|preset| {
+            let preset = *preset;
+            let active = s.preset_hint.as_deref() == Some(preset.hint);
+            rail_option(
+                &t,
+                Some(preset.icon),
+                preset.label,
+                active,
+                cx.listener(move |this, _, _, cx| {
+                    if let Some((mut cfg, _)) = read_form(this, cx) {
+                        cfg.apply_preset(&preset);
+                        this.ext.sync.draft = cfg;
+                        this.ext.sync.preset_hint = Some(preset.hint.to_owned());
+                        fill_inputs(this, cx);
+                        cx.notify();
+                    }
+                }),
+            )
+            .id(SharedString::from(format!("sync_preset_{}", preset.id)))
+        }));
 
     let mut preset_content = div().flex().flex_col().gap(px(8.0)).child(preset_row);
     if let Some(hint) = s.preset_hint.as_deref() {
@@ -467,8 +505,11 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         false,
     );
 
-    body = body
-        .child(section_title_icon(&t, Some("cloud"), &crate::t!("sync-connection")).pt(px(4.0)));
+    body = body.child(section_title_icon(
+        &t,
+        Some("cloud"),
+        &crate::t!("sync-connection"),
+    ));
     let mut conn_card = setting_card(&t)
         .child(form_row(
             &t,
@@ -579,11 +620,24 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     }
     body = body.child(conn_card);
 
-    body = body.child(section_title_icon(
-        &t,
-        Some("shield"),
-        &crate::t!("sync-e2ee-section"),
-    ));
+    body = body.child(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .pt(px(14.0))
+            .pb(px(6.0))
+            .child(
+                section_title_icon(&t, Some("shield"), &crate::t!("sync-e2ee-section"))
+                    .pt(px(0.0))
+                    .pb(px(0.0)),
+            )
+            .child(if d.e2ee_enabled {
+                badge(&t, &crate::t!("sync-badge-e2ee-on"), BadgeKind::Ok)
+            } else {
+                badge(&t, &crate::t!("sync-badge-e2ee-off"), BadgeKind::Neutral)
+            }),
+    );
     let mut e2ee_card = setting_card(&t).child(form_row(
         &t,
         &crate::t!("sync-e2ee-enable"),
@@ -770,10 +824,6 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         Some((ok, text)) => (*ok, Some(text.clone())),
         None => (true, None),
     };
-    let last = last_line(app);
-    let dirty = read_form(app, cx).is_some_and(|(cfg, typed)| {
-        !typed.is_empty() || !read_e2ee_typed(app, cx).trim().is_empty() || cfg != s.saved
-    });
     body = body.child(
         div().pt(px(12.0)).child(
             setting_card(&t)
@@ -848,33 +898,81 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         Some("alert-triangle"),
         &crate::t!("sync-danger-zone"),
     ));
-    body = body.child(setting_card(&t).child(form_row(
-        &t,
-        &crate::t!("sync-reset-state"),
-        &crate::t!("sync-reset-state-desc"),
-        button(
-            &t,
-            &crate::t!("sync-reset-btn"),
-            ButtonKind::Danger,
-            Some("trash"),
-            cx.listener(|this, _, _, cx| {
-                this.ext.sync.confirm = Some(Confirm::Reset);
-                cx.notify();
-            }),
-        ),
-        true,
-    )));
+    body = body.child(
+        setting_card(&t)
+            .border_color(t.danger_soft)
+            .py(px(12.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(icon_badge_box(
+                                &t,
+                                "alert-triangle",
+                                BadgeKind::Danger,
+                                32.0,
+                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(t.tx)
+                                            .child(SharedString::from(crate::t!(
+                                                "sync-reset-state"
+                                            ))),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .line_height(px(17.0))
+                                            .text_color(t.tx3)
+                                            .child(SharedString::from(crate::t!(
+                                                "sync-reset-state-desc"
+                                            ))),
+                                    ),
+                            ),
+                    )
+                    .child(button(
+                        &t,
+                        &crate::t!("sync-reset-btn"),
+                        ButtonKind::Danger,
+                        Some("trash"),
+                        cx.listener(|this, _, _, cx| {
+                            this.ext.sync.confirm = Some(Confirm::Reset);
+                            cx.notify();
+                        }),
+                    )),
+            ),
+    );
 
     body.into_any_element()
 }
 
-/// Line of text under the settings buttons. Success is quiet, errors use the error colour.
+/// Line of text under the settings buttons. Success is soft green, errors use red callout.
 fn note_line(t: &ActiveTheme, ok: bool, text: &str) -> AnyElement {
-    div()
-        .text_size(px(12.5))
-        .text_color(if ok { t.tx2 } else { t.st })
-        .child(SharedString::from(text.to_owned()))
-        .into_any_element()
+    callout_banner(
+        t,
+        if ok { "check" } else { "alert-triangle" },
+        text,
+        if ok { BadgeKind::Ok } else { BadgeKind::Danger },
+    )
+    .into_any_element()
 }
 
 /// One text field in a form row (30px high).
@@ -908,15 +1006,47 @@ fn test_card(t: &ActiveTheme, test: &TestState) -> Option<AnyElement> {
         TestState::Idle => return None,
         TestState::Running => {
             return Some(
-                div()
-                    .text_size(px(12.5))
-                    .text_color(t.tx2)
-                    .child("正在测试连接…")
+                setting_card(t)
+                    .mt(px(8.0))
+                    .py(px(11.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(28.0))
+                                    .rounded(px(RADIUS_M))
+                                    .bg(t.ac_soft)
+                                    .child(spinner(t, 14.0)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(t.tx2)
+                                    .child("正在测试连接…"),
+                            ),
+                    )
                     .into_any_element(),
             );
         }
         TestState::Failed(e) => {
-            return Some(note_line(t, false, &format!("连接测试失败：{e}")));
+            return Some(
+                div()
+                    .pt(px(8.0))
+                    .child(callout_banner(
+                        t,
+                        "alert-triangle",
+                        &format!("连接测试失败：{e}"),
+                        BadgeKind::Danger,
+                    ))
+                    .into_any_element(),
+            );
         }
         TestState::Done(report) => report,
     };
@@ -987,30 +1117,27 @@ fn test_card(t: &ActiveTheme, test: &TestState) -> Option<AnyElement> {
             true,
         ));
     if !report.supports_versions {
-        card = card.child(
-            div()
-                .pt(px(6.0))
-                .text_size(px(12.0))
-                .text_color(t.tx3)
-                .child("在桶上开启版本控制后，才能恢复历史版本。应用不会修改桶的设置。"),
-        );
+        card = card.child(div().pt(px(8.0)).child(callout_banner(
+            t,
+            "info-circle",
+            "在桶上开启版本控制后，才能恢复历史版本。应用不会修改桶的设置。",
+            BadgeKind::Neutral,
+        )));
     } else if report.message.contains("s3:ListBucketVersions") {
-        card = card.child(
-            div()
-                .pt(px(6.0))
-                .text_size(px(12.0))
-                .text_color(t.tx3)
-                .child("桶已开启版本控制，但策略缺少 s3:ListBucketVersions 权限：日常同步与删除不受影响；如需查看远端历史版本，请在桶级策略中添加 s3:ListBucketVersions。"),
-        );
+        card = card.child(div().pt(px(8.0)).child(callout_banner(
+            t,
+            "alert-triangle",
+            "桶已开启版本控制，但策略缺少 s3:ListBucketVersions 权限：日常同步与删除不受影响；如需查看远端历史版本，请在桶级策略中添加 s3:ListBucketVersions。",
+            BadgeKind::Warn,
+        )));
     }
     if !report.conditional_put_supported {
-        card = card.child(
-            div()
-                .pt(px(4.0))
-                .text_size(px(12.0))
-                .text_color(t.tx3)
-                .child("服务器不支持条件写入，两台设备同时修改时可能互相覆盖。"),
-        );
+        card = card.child(div().pt(px(6.0)).child(callout_banner(
+            t,
+            "alert-triangle",
+            "服务器不支持条件写入，两台设备同时修改时可能互相覆盖。",
+            BadgeKind::Warn,
+        )));
     }
     if !report.message.is_empty() {
         card = card.child(

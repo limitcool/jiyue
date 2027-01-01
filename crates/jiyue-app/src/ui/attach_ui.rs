@@ -1052,9 +1052,9 @@ fn render_orphans_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Any
                             .px(px(10.0))
                             .py(px(7.0))
                             .rounded(px(8.0))
-                            .bg(t.raised)
+                            .bg(t.surface)
                             .border_1()
-                            .border_color(t.line_soft)
+                            .border_color(t.border_subtle)
                             .child(
                                 div()
                                     .flex_1()

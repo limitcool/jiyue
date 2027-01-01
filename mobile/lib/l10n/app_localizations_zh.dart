@@ -1599,4 +1599,109 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultCreateFailed => '无法创建笔记（可能已存在同名笔记）';
+
+  @override
+  String get encCardTitle => '已加密内容块';
+
+  @override
+  String get encCardSubtitle => 'Argon2id + XChaCha20 · 点击解锁查看或编辑';
+
+  @override
+  String get encCardUnlockBtn => '解锁查看';
+
+  @override
+  String get encUnlockTitle => '解锁加密内容块';
+
+  @override
+  String get encUnlockPassHint => '输入加密口令';
+
+  @override
+  String get encUnlockVerifying => '正在验证…';
+
+  @override
+  String encUnlockFailed(String error) {
+    return '解锁失败：$error';
+  }
+
+  @override
+  String get encViewTitle => '已解密内容（仅保存在内存中）';
+
+  @override
+  String get encViewSubtitle => '切换后台将自动关闭并擦除明文';
+
+  @override
+  String get encViewSaveBtn => '保存并重新加密';
+
+  @override
+  String get encViewDecryptPermBtn => '永久解密为明文';
+
+  @override
+  String get encViewCopyBtn => '复制明文';
+
+  @override
+  String get encViewCopied => '已复制解密内容';
+
+  @override
+  String get encViewSaved => '已保存并重新加密';
+
+  @override
+  String get encViewDecrypted => '已永久解密为明文';
+
+  @override
+  String get encCreateTitle => '加密内容块';
+
+  @override
+  String get encCreateTextLabel => '要加密的内容';
+
+  @override
+  String get encCreateTextHint => '输入需要加密保护的文字…';
+
+  @override
+  String get encCreatePassHint => '输入加密口令';
+
+  @override
+  String get encCreateConfirmHint => '再次输入确认口令';
+
+  @override
+  String get encCreatePassEmpty => '口令不能为空';
+
+  @override
+  String get encCreatePassMismatch => '两次输入的口令不一致';
+
+  @override
+  String get encCreateTextEmpty => '请输入要加密的内容';
+
+  @override
+  String get encCreateBtn => '加密并插入';
+
+  @override
+  String get encCreateSuccess => '已加密内容块';
+
+  @override
+  String get encEditorToolLabel => '加密';
+
+  @override
+  String get encEditorMenuLabel => '加密选中内容';
+
+  @override
+  String get lanUnlockTitle => '确认解锁桌面端霁月？';
+
+  @override
+  String get lanUnlockSubtitle => '局域网一次性令牌，确认后将立即解锁电脑端并作废。';
+
+  @override
+  String lanUnlockHost(String host) {
+    return '目标地址：$host';
+  }
+
+  @override
+  String get lanUnlockConfirmBtn => '确认解锁';
+
+  @override
+  String get lanUnlockSuccess => '已发送解锁确认，电脑端正在解锁';
+
+  @override
+  String lanUnlockFailed(String error) {
+    return '解锁请求失败：$error';
+  }
 }

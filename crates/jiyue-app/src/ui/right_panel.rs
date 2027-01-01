@@ -21,7 +21,9 @@ use super::icons::icon;
 use super::inline::rich_text;
 use super::keymap::primary_held;
 use super::sidebar::SidebarTab;
-use super::widgets::controls::{empty_state, removable_tag_chip, segmented_full};
+use super::widgets::controls::{
+    BadgeKind, badge, empty_state, removable_tag_chip, segmented, segmented_full,
+};
 use super::widgets::{LineInput, LineInputEvent};
 use crate::RustdianApp;
 use crate::ViewportMode;
@@ -110,66 +112,65 @@ pub fn render_right_panel(
             let (outgoing, unresolved) = active
                 .map(|note| collect_outgoing_links(note, &app.vault.notes))
                 .unwrap_or_default();
+            let panel_card = |heading: gpui::AnyElement, content: gpui::AnyElement| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .p(px(10.0))
+                    .rounded(px(RADIUS_M))
+                    .bg(t.elevated)
+                    .border_1()
+                    .border_color(t.border_subtle)
+                    .child(heading)
+                    .child(content)
+            };
             div()
                 .id("right_panel_scroll")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .px(px(12.0))
+                .px(px(10.0))
                 .py(px(10.0))
                 .flex()
                 .flex_col()
-                .child(section_title(
-                    &t,
-                    &crate::t!("panel-backlinks"),
-                    backlinks.len(),
-                    0.0,
+                .gap(px(8.0))
+                .child(panel_card(
+                    section_title(&t, &crate::t!("panel-backlinks"), backlinks.len(), 0.0)
+                        .into_any_element(),
+                    cards(
+                        app,
+                        backlinks,
+                        0,
+                        false,
+                        &crate::t!("panel-backlinks-empty"),
+                        cx,
+                    )
+                    .into_any_element(),
                 ))
-                .child(cards(
-                    app,
-                    backlinks,
-                    0,
-                    false,
-                    &crate::t!("panel-backlinks-empty"),
-                    cx,
+                .child(panel_card(
+                    section_title(&t, &crate::t!("panel-unlinked"), unlinked.len(), 0.0)
+                        .into_any_element(),
+                    cards(
+                        app,
+                        unlinked,
+                        10_000,
+                        true,
+                        &crate::t!("panel-unlinked-empty"),
+                        cx,
+                    )
+                    .into_any_element(),
                 ))
-                .child(section_title(
-                    &t,
-                    &crate::t!("panel-unlinked"),
-                    unlinked.len(),
-                    12.0,
+                .child(panel_card(
+                    section_title(&t, &crate::t!("panel-outgoing"), outgoing.len(), 0.0)
+                        .into_any_element(),
+                    outgoing_list(app, &outgoing, &crate::t!("panel-outgoing-empty"), cx)
+                        .into_any_element(),
                 ))
-                .child(cards(
-                    app,
-                    unlinked,
-                    10_000,
-                    true,
-                    &crate::t!("panel-unlinked-empty"),
-                    cx,
-                ))
-                .child(section_title(
-                    &t,
-                    &crate::t!("panel-outgoing"),
-                    outgoing.len(),
-                    12.0,
-                ))
-                .child(outgoing_list(
-                    app,
-                    &outgoing,
-                    &crate::t!("panel-outgoing-empty"),
-                    cx,
-                ))
-                .child(section_title(
-                    &t,
-                    &crate::t!("panel-unresolved"),
-                    unresolved.len(),
-                    12.0,
-                ))
-                .child(unresolved_list(
-                    app,
-                    &unresolved,
-                    &crate::t!("panel-unresolved-empty"),
-                    cx,
+                .child(panel_card(
+                    section_title(&t, &crate::t!("panel-unresolved"), unresolved.len(), 0.0)
+                        .into_any_element(),
+                    unresolved_list(app, &unresolved, &crate::t!("panel-unresolved-empty"), cx)
+                        .into_any_element(),
                 ))
                 .into_any_element()
         }
@@ -200,7 +201,7 @@ pub fn render_right_panel(
         .child(body)
 }
 
-/// Section heading row: title on the left, item count on the right.
+/// Section heading row: title on the left, item count badge on the right.
 fn section_title(t: &ActiveTheme, title: &str, count: usize, mt: f32) -> impl IntoElement + use<> {
     div()
         .flex()
@@ -212,13 +213,15 @@ fn section_title(t: &ActiveTheme, title: &str, count: usize, mt: f32) -> impl In
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(t.tx2)
         .child(SharedString::from(title.to_string()))
-        .child(
-            div()
-                .text_size(px(11.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.tx3)
-                .child(SharedString::from(format!("{}", count))),
-        )
+        .child(badge(
+            t,
+            &count.to_string(),
+            if count == 0 {
+                BadgeKind::Neutral
+            } else {
+                BadgeKind::Accent
+            },
+        ))
 }
 
 fn cached_inspector_data(app: &RustdianApp) -> super::files_ui::InspectorData {
@@ -291,18 +294,29 @@ fn properties_section(
                 ))
                 .child("属性"),
         )
-        .child(
-            div()
-                .text_size(px(11.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.tx3)
-                .child(SharedString::from(format!("{count}"))),
-        )
+        .child(badge(
+            &t,
+            &count.to_string(),
+            if count == 0 {
+                BadgeKind::Neutral
+            } else {
+                BadgeKind::Accent
+            },
+        ))
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             this.ext.attach.props_collapsed = !this.ext.attach.props_collapsed;
             cx.notify();
         }));
-    let mut section = div().flex().flex_col().mb(px(14.0)).child(header);
+    let mut section = div()
+        .flex()
+        .flex_col()
+        .p(px(10.0))
+        .mb(px(12.0))
+        .rounded(px(RADIUS_M))
+        .bg(t.elevated)
+        .border_1()
+        .border_color(t.border_subtle)
+        .child(header);
     if collapsed {
         return section.into_any_element();
     }
@@ -318,29 +332,44 @@ fn properties_section(
             }
         }
     }
-    section
-        .child(
-            div()
-                .id("prop-add")
-                .mt(px(4.0))
-                .flex()
-                .items_center()
-                .gap(px(ICON_GAP_TIGHT))
-                .h(px(26.0))
-                .px(px(8.0))
-                .rounded(px(RADIUS_S))
-                .text_size(px(12.0))
-                .text_color(t.ac)
-                .cursor_pointer()
-                .hover(|s| s.bg(t.hover))
-                .child(icon("plus", ICON_SIZE, t.ac))
-                .child("添加属性")
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    attach_ui::edit_active_text(this, props::add_property, cx);
-                })),
-        )
-        .child(tag_add_row(app, cx))
-        .into_any_element()
+    let add_prop_btn = div()
+        .id("prop-add")
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .h(px(24.0))
+        .px(px(8.0))
+        .rounded(px(RADIUS_S))
+        .bg(t.ac_soft)
+        .text_size(px(11.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.ac)
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.85))
+        .child(icon("plus", 12.0, t.ac))
+        .child("添加属性")
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            attach_ui::edit_active_text(this, props::add_property, cx);
+        }));
+    if app.ext.attach.tag_input.is_some() {
+        section
+            .child(div().pt(px(6.0)).child(add_prop_btn))
+            .child(div().pt(px(6.0)).child(tag_add_row(app, cx)))
+            .into_any_element()
+    } else {
+        section
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.0))
+                    .pt(px(8.0))
+                    .child(add_prop_btn)
+                    .child(tag_add_row(app, cx)),
+            )
+            .into_any_element()
+    }
 }
 
 /// One property row: the key, its value (checkbox, chips or text) and a delete button.
@@ -740,18 +769,21 @@ fn tag_add_row(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
             row = row.child(
                 div()
                     .id("tag-add")
-                    .mt(px(4.0))
                     .flex()
                     .items_center()
-                    .gap(px(ICON_GAP_TIGHT))
-                    .h(px(26.0))
+                    .gap(px(4.0))
+                    .h(px(24.0))
                     .px(px(8.0))
                     .rounded(px(RADIUS_S))
-                    .text_size(px(12.0))
-                    .text_color(t.ac)
+                    .bg(t.input_bg)
+                    .border_1()
+                    .border_color(t.border_subtle)
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.tx2)
                     .cursor_pointer()
-                    .hover(|s| s.bg(t.hover))
-                    .child(icon("plus", ICON_SIZE, t.ac))
+                    .hover(|s| s.bg(t.hover).text_color(t.tx))
+                    .child(icon("tag", 12.0, t.ac))
                     .child("添加标签")
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         open_tag_input(this, window, cx);
@@ -1147,7 +1179,7 @@ fn cards(
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.ac)
                     .cursor_pointer()
-                    .hover(|s| s.bg(t.active))
+                    .hover(|s| s.bg(t.hover))
                     .child(icon("link", 11.5, t.ac))
                     .child(SharedString::from(crate::t!("panel-link-btn")))
                     .on_mouse_down(
@@ -2028,46 +2060,37 @@ fn render_local_graph(
         })
         .unwrap_or(0);
 
-    let depth_chip = |hop: u8, label: String| {
-        let active = depth == hop;
-        div()
-            .id(("local_graph_depth", hop as usize))
-            .px(px(8.0))
-            .py(px(3.0))
-            .rounded(px(RADIUS_S))
-            .text_size(px(11.5))
-            .font_weight(if active {
-                FontWeight::SEMIBOLD
-            } else {
-                FontWeight::NORMAL
-            })
-            .cursor_pointer()
-            .text_color(if active { t.ac } else { t.tx2 })
-            .when(active, |d| d.bg(t.ac_soft))
-            .when(!active, |d| d.hover(|s| s.bg(t.hover).text_color(t.tx)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    this.local_graph.depth = hop;
-                    this.local_graph.hovered = None;
-                    cx.notify();
-                }),
-            )
-            .child(SharedString::from(label))
-    };
+    let depth_labels = [
+        crate::t!("panel-local-graph-depth-1"),
+        crate::t!("panel-local-graph-depth-2"),
+    ];
+    let depth_seg = segmented(
+        &t,
+        &depth_labels,
+        usize::from(depth == 2),
+        Rc::new(cx.listener(|this, idx: &usize, _, cx| {
+            this.local_graph.depth = if *idx == 1 { 2 } else { 1 };
+            this.local_graph.hovered = None;
+            cx.notify();
+        })),
+    );
 
     let open_full = div()
         .id("local_graph_open_full")
         .flex()
         .items_center()
         .gap(px(4.0))
-        .px(px(7.0))
-        .py(px(3.0))
+        .h(px(26.0))
+        .px(px(8.0))
         .rounded(px(RADIUS_S))
+        .bg(t.elevated)
+        .border_1()
+        .border_color(t.border_subtle)
         .text_size(px(11.5))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(t.tx2)
         .cursor_pointer()
-        .hover(|s| s.bg(t.hover).text_color(t.tx))
+        .hover(|s| s.bg(t.hover).border_color(t.border_hover).text_color(t.tx))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {
@@ -2075,34 +2098,28 @@ fn render_local_graph(
                 cx.notify();
             }),
         )
-        .child(icon("affiliate", 12.0, t.tx2))
+        .child(icon("affiliate", 12.0, t.ac))
         .child(SharedString::from(crate::t!("panel-local-graph-open-full")));
 
     let toolbar = div()
         .flex_none()
-        .px(px(12.0))
+        .px(px(10.0))
         .pt(px(8.0))
-        .pb(px(6.0))
+        .pb(px(8.0))
         .border_b_1()
         .border_color(t.line_soft)
         .flex()
         .items_center()
         .justify_between()
+        .gap(px(6.0))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(4.0))
-                .child(depth_chip(1, crate::t!("panel-local-graph-depth-1")))
-                .child(depth_chip(2, crate::t!("panel-local-graph-depth-2")))
+                .gap(px(6.0))
+                .child(depth_seg)
                 .when(link_peers > 0, |d| {
-                    d.child(
-                        div()
-                            .pl(px(4.0))
-                            .text_size(px(11.0))
-                            .text_color(t.tx3)
-                            .child(SharedString::from(format!("{link_peers}"))),
-                    )
+                    d.child(badge(&t, &link_peers.to_string(), BadgeKind::Accent))
                 }),
         )
         .child(open_full);

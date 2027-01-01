@@ -16,7 +16,10 @@ mod pure;
 mod settings;
 
 pub use pure::{choose_folder, moment, row_col};
-pub use settings::{daily_template_row, folder_row, inbox_template_row, todo_template_row};
+pub use settings::{
+    TemplatePickerModal, daily_template_row, folder_row, handle_settings_picker_key,
+    inbox_template_row, render_settings_picker_modal, todo_template_row,
+};
 
 use gpui::{
     AnyElement, Context, Entity, FontWeight, IntoElement, KeyDownEvent, MouseButton, SharedString,
@@ -457,14 +460,16 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
     };
 
     let mut list = div()
+        .id("template-picker-list")
         .flex()
         .flex_col()
         .gap(px(2.0))
         .max_h(px(320.0))
-        .overflow_hidden();
+        .overflow_y_scroll();
     if s.items.is_empty() {
         list = list.child(
             div()
+                .flex_none()
                 .py(px(12.0))
                 .text_size(px(13.0))
                 .text_color(t.tx3)
@@ -476,6 +481,7 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
     } else if s.shown.is_empty() {
         list = list.child(
             div()
+                .flex_none()
                 .py(px(12.0))
                 .text_size(px(13.0))
                 .text_color(t.tx3)
@@ -488,21 +494,18 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
         };
         let on = row == s.highlight;
         list = list.child(
-            div()
+            crate::ui::widgets::selectable_row(&t, on)
                 .flex()
+                .flex_none()
                 .flex_col()
                 .gap(px(2.0))
                 .px(px(10.0))
                 .py(px(7.0))
-                .rounded(px(8.0))
-                .cursor_pointer()
-                .bg(if on { t.active } else { t.sheet })
-                .hover(|st| st.bg(t.hover))
                 .child(
                     div()
                         .text_size(px(13.5))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx)
+                        .text_color(if on { t.ac } else { t.tx })
                         .child(SharedString::from(item.name.clone())),
                 )
                 .child(

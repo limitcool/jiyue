@@ -386,7 +386,12 @@ pub fn start_action(
     {
         c.cancel();
     }
-    let prompt = build_prompt(action, &target.text, instruction.as_deref());
+    let sanitized = jiyue_core::enc::strip_enc_blocks(&target.text);
+    if sanitized.trim().is_empty() {
+        app.toast(ToastKind::Warn, crate::t!("ai-sel-encrypted-blocked"));
+        return;
+    }
+    let prompt = build_prompt(action, &sanitized, instruction.as_deref());
     let id = app.ext.ai.take_id();
     app.ext.ai.card = Some(Card {
         id,

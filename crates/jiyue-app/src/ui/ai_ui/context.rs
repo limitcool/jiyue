@@ -25,7 +25,7 @@ impl NoteSnap {
         Self {
             path: path.to_string(),
             title: title.to_string(),
-            text: text.to_string(),
+            text: jiyue_core::enc::strip_enc_blocks(text),
             tags: tags.to_vec(),
             excluded: cfg.is_note_excluded(path, tags),
         }
@@ -241,5 +241,20 @@ mod tests {
         append_part(&mut prompt, "extra", "额外");
         let sum: usize = prompt.preview.items.iter().map(|(_, n)| *n).sum();
         assert_eq!(prompt.preview.total_chars, sum);
+    }
+
+    #[test]
+    fn encrypted_blocks_are_excluded_from_ai_snapshot() {
+        let block = jiyue_core::enc::encrypt_block("机密API密钥xyz", "pw").unwrap();
+        let raw = format!("普通上下文\n\n{block}\n\n结尾");
+        let snap = NoteSnap::new(&AiConfig::default(), "a.md", "A", &raw, &[]);
+        assert!(snap.text.contains("普通上下文"));
+        assert!(!snap.text.contains("机密API密钥xyz"));
+        assert!(!snap.text.contains("jiyue-enc"));
+        let chunks = jiyue_ai::chunk_note(&snap.path, &snap.text);
+        for ch in chunks {
+            assert!(!ch.text.contains("jiyue-enc"));
+            assert!(!ch.text.contains("机密API密钥xyz"));
+        }
     }
 }

@@ -7,9 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gpui::{AnyElement, App, Context, Div, MouseDownEvent, Window, div, prelude::*, px};
 
 use crate::RustdianApp;
-use crate::theme::ActiveTheme;
+use crate::theme::{ActiveTheme, RADIUS_M};
 use crate::ui::ext::{self, ToastKind};
-use crate::ui::widgets::{ButtonKind, button};
+use crate::ui::icons::icon;
+use crate::ui::widgets::{
+    BadgeKind, ButtonKind, ButtonSize, badge, button_sized, callout_banner, icon_badge_box,
+};
 use jiyue_core::config::secret::{SecretSource, source_of};
 use jiyue_core::config::{self, ConfigIssue, credentials, templates};
 
@@ -95,7 +98,16 @@ pub fn secret_control(
     editable: AnyElement,
     clear: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let clear_button = || button(t, "清除", ButtonKind::Secondary, None, clear);
+    let clear_button = || {
+        button_sized(
+            t,
+            "清除",
+            ButtonKind::Secondary,
+            ButtonSize::Small,
+            Some("trash"),
+            clear,
+        )
+    };
     match display {
         SecretDisplay::None => editable,
         SecretDisplay::Literal => div()
@@ -107,10 +119,21 @@ pub fn secret_control(
                     .flex()
                     .items_center()
                     .justify_between()
+                    .gap(px(8.0))
+                    .px(px(10.0))
+                    .py(px(5.0))
+                    .rounded(px(RADIUS_M))
+                    .bg(t.ok_soft)
+                    .border_1()
+                    .border_color(t.border_subtle)
                     .child(
                         div()
-                            .text_size(px(12.5))
-                            .text_color(t.tx2)
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .text_size(px(12.0))
+                            .text_color(t.ok)
+                            .child(icon("shield", 13.0, t.ok))
                             .child(format!("{MASKED}（已保存，明文）")),
                     )
                     .child(clear_button()),
@@ -121,17 +144,24 @@ pub fn secret_control(
             .flex()
             .items_center()
             .justify_between()
+            .gap(px(8.0))
             .h(px(32.0))
             .px(px(10.0))
-            .rounded(px(6.0))
+            .rounded(px(RADIUS_M))
             .border_1()
-            .border_color(t.line)
-            .bg(t.raised)
+            .border_color(t.border_subtle)
+            .bg(t.input_bg)
             .child(
                 div()
-                    .text_size(px(12.5))
-                    .text_color(t.tx2)
-                    .child(status_label(display).unwrap_or_default()),
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(icon("shield", 13.0, t.ac))
+                    .child(badge(
+                        t,
+                        &status_label(display).unwrap_or_default(),
+                        BadgeKind::Accent,
+                    )),
             )
             .child(clear_button())
             .into_any_element(),
@@ -168,32 +198,50 @@ pub fn banner(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElemen
         out.push(
             div()
                 .flex()
-                .flex_col()
-                .gap(px(8.0))
+                .items_start()
+                .gap(px(10.0))
                 .p(px(12.0))
                 .mb(px(12.0))
-                .rounded(px(8.0))
+                .rounded(px(RADIUS_M))
                 .border_1()
-                .border_color(t.ac_line)
-                .bg(t.ac_soft)
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .text_color(t.tx)
-                        .child(banner_message(issue)),
-                )
+                .border_color(t.warn)
+                .bg(t.warn_soft)
+                .child(icon_badge_box(&t, "alert-triangle", BadgeKind::Warn, 30.0))
                 .child(
                     div()
                         .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_col()
                         .gap(px(8.0))
-                        .child(button(
-                            &t,
-                            "打开配置文件",
-                            ButtonKind::Secondary,
-                            None,
-                            move |_, _, _| ext::open_with_default_app(&open_file),
-                        ))
-                        .child(button(&t, "重置为默认", ButtonKind::Danger, None, reset)),
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .line_height(px(18.0))
+                                .text_color(t.tx)
+                                .child(banner_message(issue)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(8.0))
+                                .child(button_sized(
+                                    &t,
+                                    "打开配置文件",
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Small,
+                                    Some("file-text"),
+                                    move |_, _, _| ext::open_with_default_app(&open_file),
+                                ))
+                                .child(button_sized(
+                                    &t,
+                                    "重置为默认",
+                                    ButtonKind::Danger,
+                                    ButtonSize::Small,
+                                    Some("refresh"),
+                                    reset,
+                                )),
+                        ),
                 )
                 .into_any_element(),
         );
@@ -210,33 +258,50 @@ pub fn credentials_help(t: &ActiveTheme) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(6.0))
-        .children(hint.map(|h| div().text_size(px(11.5)).text_color(t.ac).child(h)))
+        .gap(px(8.0))
+        .p(px(10.0))
+        .rounded(px(RADIUS_M))
+        .bg(t.panel)
+        .border_1()
+        .border_color(t.border_subtle)
+        .children(hint.map(|h| callout_banner(t, "alert-triangle", h, BadgeKind::Warn)))
         .child(
             div()
-                .text_size(px(11.5))
-                .text_color(t.tx3)
-                .child(format!(
-                    "密钥以明文保存在 {}（仅当前用户可读），不会写入笔记库，也不会同步。也可以写 env:变量名 或 cmd:命令 代替明文。",
-                    path.display()
-                )),
+                .flex()
+                .items_start()
+                .gap(px(7.0))
+                .child(div().mt(px(2.0)).child(icon("info-circle", 13.5, t.tx3)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(11.5))
+                        .line_height(px(17.0))
+                        .text_color(t.tx3)
+                        .child(format!(
+                            "密钥以明文保存在 {}（仅当前用户可读），不会写入笔记库，也不会同步。也可以写 env:变量名 或 cmd:命令 代替明文。",
+                            path.display()
+                        )),
+                ),
         )
         .child(
             div()
                 .flex()
                 .gap(px(8.0))
-                .child(button(
+                .child(button_sized(
                     t,
                     "打开凭据文件",
                     ButtonKind::Secondary,
-                    None,
+                    ButtonSize::Small,
+                    Some("file-text"),
                     move |_, _, _| ext::open_with_default_app(&open_path),
                 ))
-                .child(button(
+                .child(button_sized(
                     t,
                     "在资源管理器中显示",
                     ButtonKind::Secondary,
-                    None,
+                    ButtonSize::Small,
+                    Some("folder-open"),
                     move |_, _, _| ext::reveal_in_explorer(&reveal_path),
                 )),
         )

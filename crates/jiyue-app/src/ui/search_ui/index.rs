@@ -77,13 +77,14 @@ fn now_ms() -> i64 {
     ms_of(SystemTime::now())
 }
 
-/// A document from text in memory.
+/// A document from text in memory. Encrypted `jiyue-enc` blocks are stripped before indexing.
 pub fn doc_from_text(path: &str, title: &str, text: &str, mtime_ms: i64) -> NoteDoc {
+    let clean = jiyue_core::enc::strip_enc_blocks(text);
     NoteDoc {
         path: norm(path),
         title: title.to_string(),
-        body: text.to_string(),
-        tags: logic::note_tags(text),
+        tags: logic::note_tags(&clean),
+        body: clean,
         mtime_ms,
     }
 }
@@ -420,5 +421,17 @@ mod tests {
         assert_eq!(hits[0].path, "想法/读书.md");
         assert_eq!(hits[0].title, "读书");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encrypted_blocks_are_excluded_from_search_index() {
+        let block = jiyue_core::enc::encrypt_block("绝密口令12345 #secret_tag", "pw").unwrap();
+        let text = format!("公开段落\n\n{block}\n\n#public_tag");
+        let doc = doc_from_text("secret.md", "秘密", &text, 1);
+        assert!(doc.body.contains("公开段落"));
+        assert!(!doc.body.contains("绝密口令12345"));
+        assert!(!doc.body.contains("jiyue-enc"));
+        assert!(!doc.body.contains("data:"));
+        assert_eq!(doc.tags, vec!["public_tag"]);
     }
 }

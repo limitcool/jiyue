@@ -30,7 +30,7 @@ use crate::AppCommand;
 use crate::RustdianApp;
 use crate::jobs::spawn_blocking;
 use crate::ui::ext::{ExtCommand, PaletteCommand, ToastAction, ToastKind};
-use crate::ui::widgets::{ButtonKind, button, modal, overlay};
+use crate::ui::widgets::{BadgeKind, ButtonKind, button, callout_banner, modal, overlay};
 
 /// Environment variable that replaces the save prompt (tests and scripts only).
 pub const EXPORT_DIR_ENV: &str = "JIYUE_EXPORT_DIR";
@@ -313,38 +313,48 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
     let t = app.theme;
     let current = app.ext.export.theme;
 
-    let mut choices = div().flex().items_center().gap(px(8.0));
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
+    let mut choices = div().flex().items_center().gap(px(10.0));
     for (i, theme) in Theme::ALL.iter().copied().enumerate() {
         let on = theme == current;
-        choices = choices.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .w(px(96.0))
-                .h(px(64.0))
-                .rounded(px(10.0))
-                .border_1()
-                .border_color(if on { t.ac } else { t.line })
-                .bg(if on { t.active } else { t.sheet })
-                .cursor_pointer()
-                .font_family(crate::ui::fonts::ui_name())
-                .text_size(px(13.0))
-                .font_weight(if on {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(if on { t.tx } else { t.tx2 })
-                .child(SharedString::from(theme.label()))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        this.ext.export.theme = Theme::ALL[i];
-                        cx.notify();
-                    }),
-                ),
-        );
+        let card = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(104.0))
+            .h(px(64.0))
+            .rounded(px(crate::theme::RADIUS_L))
+            .border_1()
+            .border_color(if on { t.ac } else { t.border_default })
+            .bg(if on {
+                t.ac_soft
+            } else if is_light {
+                t.elevated
+            } else {
+                t.surface
+            })
+            .when(!on && is_light, |d| d.shadow(t.shadow_control()))
+            .when(!on, |d| {
+                d.hover(|s| s.bg(t.hover).border_color(t.border_hover))
+            })
+            .cursor_pointer()
+            .font_family(crate::ui::fonts::ui_name())
+            .text_size(px(13.0))
+            .font_weight(if on {
+                FontWeight::SEMIBOLD
+            } else {
+                FontWeight::MEDIUM
+            })
+            .text_color(if on { t.ac } else { t.tx })
+            .child(SharedString::from(theme.label()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.ext.export.theme = Theme::ALL[i];
+                    cx.notify();
+                }),
+            );
+        choices = choices.child(card);
     }
 
     let body = div()
@@ -352,7 +362,13 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
         .flex_col()
         .gap(px(12.0))
         .font_family(crate::ui::fonts::ui_name())
-        .child(div().text_size(px(12.5)).text_color(t.tx3).child("主题"))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.tx2)
+                .child("主题"),
+        )
         .child(choices)
         .child(
             div()
@@ -360,12 +376,12 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
                 .text_color(t.tx2)
                 .child("生成一个独立的 HTML 文件：图片嵌入其中，公式与 Mermaid 图表已绘制好。"),
         )
-        .child(
-            div()
-                .text_size(px(12.5))
-                .text_color(t.tx3)
-                .child("需要 PDF：导出后用浏览器打开，选择「打印」→「另存为 PDF」。"),
-        );
+        .child(callout_banner(
+            &t,
+            "info-circle",
+            "需要 PDF：导出后用浏览器打开，选择「打印」→「另存为 PDF」。",
+            BadgeKind::Neutral,
+        ));
 
     let footer = vec![
         button(

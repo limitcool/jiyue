@@ -8,7 +8,8 @@ use gpui::{AnyElement, Context, Entity, IntoElement, MouseDownEvent, div, prelud
 
 use crate::RustdianApp;
 use crate::ui::widgets::{
-    ButtonKind, LineInput, button, form_row, form_row_with_extra, modal, segmented, segmented_full,
+    BadgeKind, ButtonKind, LineInput, badge, button, form_row, form_row_with_extra, modal,
+    segmented, segmented_full,
 };
 use jiyue_md::attach::{AttachFolder, AttachSettings, LinkStyle};
 
@@ -116,15 +117,16 @@ pub fn render_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<Any
     };
     let name_control: gpui::AnyElement = match &state.folder_input {
         Some(input) if uses_name => div().w(px(220.0)).child(input.clone()).into_any_element(),
-        _ => div()
-            .text_size(px(12.5))
-            .text_color(t.tx3)
-            .child(if mode == 0 || mode == 2 {
+        _ => badge(
+            &t,
+            if mode == 0 || mode == 2 {
                 "此方式不需要文件夹名"
             } else {
                 "未填写时使用 附件"
-            })
-            .into_any_element(),
+            },
+            BadgeKind::Neutral,
+        )
+        .into_any_element(),
     };
 
     let body = div()
@@ -170,7 +172,7 @@ pub fn render_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<Any
             &t,
             "保存",
             ButtonKind::Primary,
-            None,
+            Some("check"),
             cx.listener(|this: &mut RustdianApp, _: &MouseDownEvent, _, cx| {
                 crate::ui::attach_ui::save_settings(this, cx);
                 cx.notify();

@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 use gpui::{AnyElement, Context, KeyDownEvent, MouseButton, SharedString, div, prelude::*, px};
 
 use super::{
-    ai_ui, attach_ui, crumb, export_ui, files_ui, history_ui, search_ui, sync_ui, template_ui,
-    vaults_ui,
+    ai_ui, attach_ui, crumb, export_ui, files_ui, history_ui, search_ui, security_ui, sync_ui,
+    template_ui, vaults_ui,
 };
 use crate::ui::icons::icon;
 use crate::{AppCommand, RustdianApp};
@@ -63,6 +63,7 @@ pub struct ExtState {
     pub bookmarks: bookmarks::State,
     pub vaults: vaults_ui::State,
     pub memos: super::memos_ui::State,
+    pub security: security_ui::State,
     pub toasts: Toasts,
 }
 
@@ -81,6 +82,7 @@ pub enum ExtCommand {
     Crumb(crumb::Command),
     Bookmarks(bookmarks::Command),
     Vaults(vaults_ui::Command),
+    Security(security_ui::Command),
     /// 插入脚注 on the active note, from the palette. The key chord is a GPUI binding on the editor.
     InsertFootnote,
     /// Fold/unfold heading or list sections in the active editor.
@@ -392,6 +394,7 @@ pub fn init(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     slash_ui::init(app, cx);
     bookmarks::init(app, cx);
     super::memos_ui::init(app, cx);
+    security_ui::init(app, cx);
 }
 
 /// Overlays of every module, then the toast layer. These are the last children of the root.
@@ -416,12 +419,15 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
     if !app.ext.toasts.items.is_empty() {
         out.push(toast_layer(app, cx));
     }
+    // Security overlays (content-block modal & full-screen app lock) always sit on top.
+    out.extend(security_ui::overlays(app, cx));
     out
 }
 
 /// Keyboard hook, called before the app's own shortcuts. The first module that returns true wins.
 pub fn handle_key(app: &mut RustdianApp, ev: &KeyDownEvent, cx: &mut Context<RustdianApp>) -> bool {
-    vaults_ui::handle_key(app, ev, cx)
+    security_ui::handle_key(app, ev, cx)
+        || vaults_ui::handle_key(app, ev, cx)
         || template_ui::handle_key(app, ev, cx)
         || bookmarks::handle_key(app, ev, cx)
         || crumb::handle_key(app, ev, cx)
@@ -463,6 +469,7 @@ pub fn run(app: &mut RustdianApp, cmd: ExtCommand, cx: &mut Context<RustdianApp>
         ExtCommand::Crumb(c) => crumb::run(app, c, cx),
         ExtCommand::Bookmarks(c) => bookmarks::run(app, c, cx),
         ExtCommand::Vaults(c) => vaults_ui::run(app, c, cx),
+        ExtCommand::Security(c) => security_ui::run(app, c, cx),
         ExtCommand::InsertFootnote => insert_footnote(app, cx),
         ExtCommand::ToggleFold => fold_command(app, FoldAction::Toggle, cx),
         ExtCommand::FoldAll => fold_command(app, FoldAction::All, cx),
@@ -550,6 +557,7 @@ pub fn palette_commands() -> Vec<PaletteCommand> {
     out.extend(crumb::palette_commands());
     out.extend(bookmarks::palette_commands());
     out.extend(vaults_ui::palette_commands());
+    out.extend(security_ui::palette_commands());
     out
 }
 
@@ -577,6 +585,7 @@ pub fn overlay_open(app: &RustdianApp) -> bool {
         || ai_ui::overlay_open(app)
         || bookmarks::overlay_open(app)
         || vaults_ui::overlay_open(app)
+        || security_ui::overlay_open(app)
         || app.open_widgets_demo
 }
 

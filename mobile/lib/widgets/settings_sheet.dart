@@ -160,6 +160,30 @@ class _SettingsModalSheetState extends State<SettingsModalSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 顶部状态总览横幅（与桌面端 status_banner 一致）
+          JiyueStatusBanner(
+            colors: colors,
+            icon: (activeVault?.hasRemoteSync ?? false) ? 'cloud' : 'folder',
+            title: widget.vaultService.vaultName,
+            subtitle: _syncSummaryText(l10n),
+            tone: (activeVault?.hasRemoteSync ?? false)
+                ? JiyueBadgeTone.ok
+                : JiyueBadgeTone.accent,
+            trailing: JiyueBadge(
+              colors: colors,
+              label: activeVault != null
+                  ? l10n.settingsVaultBadge(
+                      localizedSyncBadgeLabel(l10n, activeVault),
+                      widget.noteCount,
+                    )
+                  : l10n.settingsVaultNotOpen,
+              tone: (activeVault?.hasRemoteSync ?? false)
+                  ? JiyueBadgeTone.ok
+                  : JiyueBadgeTone.neutral,
+            ),
+          ),
+          const SizedBox(height: 14),
+
           // 一、主题外观切换
           JiyueSectionHeader(
             colors: colors,

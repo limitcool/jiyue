@@ -7,6 +7,7 @@ pub mod buffer;
 pub mod config;
 pub mod daily;
 pub mod editor_state;
+pub mod enc;
 pub mod fsops;
 pub mod inbox;
 pub mod links;

@@ -551,10 +551,21 @@ struct Widget {
     panel_fill: Option<Rgba>,
     /// Optional border width override (`None` = default 1px when `panel_fill` is None).
     panel_border: Option<f32>,
+    /// Optional border color override (`None` = `theme.line`).
+    panel_border_color: Option<Rgba>,
     /// Optional corner radius override (`None` = `PANEL_RADIUS`).
     panel_radius: Option<f32>,
+    /// Rounded sub-rectangles painted over the panel and beneath icons:
+    /// `(rect, radius, fill_color, border_width, border_color)`.
+    rounded_fills: Vec<(Rect4, f32, Rgba, f32, Rgba)>,
     /// Render the copy button as a borderless pill in soft UI styles.
     button_borderless: bool,
+    /// Optional custom fill / border / radius for the widget action button.
+    button_fill: Option<Rgba>,
+    button_border_color: Option<Rgba>,
+    button_radius: Option<f32>,
+    /// When true, clicking anywhere inside `panel` triggers `button` (e.g. encrypted block card).
+    card_hit_button: bool,
     /// Icons `(x, y, w, h)` with their name in `assets/icons` (`None`: a coloured dot), and colour.
     icons: Vec<Icon>,
     /// A foldable callout: its title row and fold key (for clicks).
@@ -1694,10 +1705,10 @@ fn shape_one(
         .map(Arc::new)
 }
 
-/// A single-style run list for a label.
-fn label_runs(text: &str, color: Rgba, family: &str) -> Vec<TextRun> {
+/// A single-style run list for a label with explicit font weight.
+fn label_runs_weight(text: &str, color: Rgba, family: &str, weight: FontWeight) -> Vec<TextRun> {
     let mut f = font(family.to_string());
-    f.weight = FontWeight::NORMAL;
+    f.weight = weight;
     vec![TextRun {
         len: text.len(),
         font: f,
@@ -1706,6 +1717,11 @@ fn label_runs(text: &str, color: Rgba, family: &str) -> Vec<TextRun> {
         underline: None,
         strikethrough: None,
     }]
+}
+
+/// A single-style run list for a label.
+fn label_runs(text: &str, color: Rgba, family: &str) -> Vec<TextRun> {
+    label_runs_weight(text, color, family, FontWeight::NORMAL)
 }
 
 /// Builds the unit of a block widget that replaces the source `start..start + len`.
@@ -1748,6 +1764,9 @@ fn build_widget(
 /// and what to paint, relative to the unit top.
 fn code_widget(window: &Window, ctx: &LineCtx, start: usize, block: &str) -> (f32, Widget) {
     let (lang, body) = blocks::split_fenced(block);
+    if jiyue_core::enc::is_enc_fence(&lang) {
+        return enc_block_widget(window, ctx, start, block);
+    }
     let body_text = block.get(body.clone()).unwrap_or("");
     // The copy button copies the body, as source offsets of the document.
     let body_src = start + body.start..start + body.end;
@@ -1812,6 +1831,107 @@ fn code_widget(window: &Window, ctx: &LineCtx, start: usize, block: &str) -> (f3
             button_borderless: borderless,
             texts,
             button: Some(((bx, by, bw, bh), body_src)),
+            ..Widget::default()
+        },
+    )
+}
+
+/// Renders a ` ```jiyue-enc ` block as a polished locked security card without exposing ciphertext.
+fn enc_block_widget(window: &Window, ctx: &LineCtx, start: usize, block: &str) -> (f32, Widget) {
+    let t = ctx.theme;
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
+    let panel_h = 64.0;
+    let pad_x = 14.0;
+    let badge_sz = 36.0;
+    let badge_x = pad_x;
+    let badge_y = (panel_h - badge_sz) / 2.0;
+
+    let ui_font = fonts::ui_name();
+    let btn_label = crate::t!("sec-enc-unlock-btn");
+    let btn_runs = label_runs_weight(&btn_label, t.ac, &ui_font, FontWeight::MEDIUM);
+    let btn_wl = shape_one(window, &btn_label, &btn_runs, 12.0, None);
+    let btn_text_w = btn_wl
+        .as_ref()
+        .map(|wl| f32::from(wl.unwrapped_layout.width))
+        .unwrap_or(52.0);
+    let btn_icon_sz = 13.0;
+    let btn_icon_gap = 6.0;
+    let btn_pad_x = 12.0;
+    let bw = (btn_pad_x * 2.0 + btn_icon_sz + btn_icon_gap + btn_text_w).max(94.0);
+    let bh = 30.0;
+    let bx = (ctx.wrap_w - bw - pad_x).max(badge_x + badge_sz + 80.0);
+    let by = (panel_h - bh) / 2.0;
+
+    let mut texts: Vec<WidgetText> = Vec::new();
+    let text_x = badge_x + badge_sz + 12.0;
+    let text_max_w = (bx - text_x - 14.0).max(80.0);
+
+    let title = crate::t!("sec-enc-card-label");
+    let title_runs = label_runs_weight(&title, t.tx, &ui_font, FontWeight::SEMIBOLD);
+    if let Some(wl) = shape_one(window, &title, &title_runs, 13.5, Some(text_max_w)) {
+        texts.push(plain_text(text_x, 14.0, wl, 18.0));
+    }
+
+    let sub = crate::t!("sec-enc-card-sub");
+    let sub_runs = label_runs(&sub, t.tx3, &ui_font);
+    if let Some(wl) = shape_one(window, &sub, &sub_runs, 11.5, Some(text_max_w)) {
+        texts.push(plain_text(text_x, 35.0, wl, 16.0));
+    }
+
+    if let Some(wl) = btn_wl {
+        let content_w = btn_icon_sz + btn_icon_gap + btn_text_w;
+        let content_x = bx + (bw - content_w) / 2.0;
+        let text_y = by + (bh - 16.0) / 2.0;
+        texts.push(plain_text(
+            content_x + btn_icon_sz + btn_icon_gap,
+            text_y,
+            wl,
+            16.0,
+        ));
+    }
+
+    let content_w = btn_icon_sz + btn_icon_gap + btn_text_w;
+    let btn_icon_x = bx + (bw - content_w) / 2.0;
+    let btn_icon_y = by + (bh - btn_icon_sz) / 2.0;
+
+    let mut card_border = t.ac_line;
+    if is_light {
+        card_border.a = 0.72;
+    }
+
+    (
+        panel_h + CODE_GAP,
+        Widget {
+            panel: Some((0.0, 0.0, ctx.wrap_w, panel_h)),
+            panel_fill: Some(if is_light { t.elevated } else { t.surface }),
+            panel_border: Some(1.0),
+            panel_border_color: Some(card_border),
+            panel_radius: Some(12.0),
+            rounded_fills: vec![(
+                (badge_x, badge_y, badge_sz, badge_sz),
+                9.0,
+                t.ac_soft,
+                1.0,
+                card_border,
+            )],
+            icons: vec![
+                (
+                    (badge_x + 9.0, badge_y + 9.0, 18.0, 18.0),
+                    Some("shield"),
+                    t.ac,
+                ),
+                (
+                    (btn_icon_x, btn_icon_y, btn_icon_sz, btn_icon_sz),
+                    Some("eye"),
+                    t.ac,
+                ),
+            ],
+            button_fill: Some(t.ac_soft),
+            button_border_color: Some(t.ac_line),
+            button_radius: Some(8.0),
+            card_hit_button: true,
+            texts,
+            button: Some(((bx, by, bw, bh), start..start + block.len())),
             ..Widget::default()
         },
     )
@@ -2574,6 +2694,7 @@ fn link_span_at(spans: &[md_style::StyleSpan], at: usize) -> bool {
 pub enum OpenLink {
     Wiki(String),
     Markdown(String),
+    EncBlock(Range<usize>),
 }
 
 impl EventEmitter<OpenLink> for TextEditor {}
@@ -3523,10 +3644,19 @@ impl TextEditor {
             self.jump_footnote(footnote::Jump::Reference(n), cx);
             return;
         }
-        // The copy button of a code panel copies the body (source text) and leaves the caret alone.
+        // The copy button of a code panel copies the body, or opens the decrypt modal for `jiyue-enc`.
         if let Some(body) = self.layout.button_at(bx, by) {
-            let code = self.state.text().get(body).unwrap_or("").to_string();
-            cx.write_to_clipboard(ClipboardItem::new_string(code));
+            let code = self
+                .state
+                .text()
+                .get(body.clone())
+                .unwrap_or("")
+                .to_string();
+            if jiyue_core::enc::is_enc_block(&code) {
+                cx.emit(OpenLink::EncBlock(body));
+            } else {
+                cx.write_to_clipboard(ClipboardItem::new_string(code));
+            }
             return;
         }
         // The title bar of a note embed opens its note (the same path as a wikilink).
@@ -4449,12 +4579,51 @@ impl Element for TextElement {
                     let panel_bg = w.panel_fill.unwrap_or(theme.raised);
                     let panel_edge = w.panel_border.unwrap_or(default_edge);
                     let panel_radius = w.panel_radius.unwrap_or(PANEL_RADIUS);
+                    let panel_border_col = w.panel_border_color.unwrap_or(theme.line);
                     decos.push(quad(
                         bounds,
                         Corners::all(px(panel_radius)),
                         panel_bg,
                         Edges::all(px(panel_edge)),
-                        theme.line,
+                        panel_border_col,
+                        BorderStyle::default(),
+                    ));
+                }
+                for &((x, y, rw, rh), radius, fill_col, bw, border_col) in &w.rounded_fills {
+                    let bounds =
+                        Bounds::new(point(px(ox + x), px(row_top + y)), size(px(rw), px(rh)));
+                    decos.push(quad(
+                        bounds,
+                        Corners::all(px(radius)),
+                        fill_col,
+                        Edges::all(px(bw)),
+                        border_col,
+                        BorderStyle::default(),
+                    ));
+                }
+                if let Some(((x, y, bw, bh), _)) = &w.button {
+                    let bounds =
+                        Bounds::new(point(px(ox + x), px(row_top + y)), size(px(*bw), px(*bh)));
+                    let (btn_bg, btn_edge, btn_radius, btn_border) =
+                        if let Some(fill_col) = w.button_fill {
+                            let border_col = w.button_border_color.unwrap_or(theme.border_default);
+                            let edge = if w.button_border_color.is_some() {
+                                1.0
+                            } else {
+                                0.0
+                            };
+                            (fill_col, edge, w.button_radius.unwrap_or(8.0), border_col)
+                        } else if w.button_borderless {
+                            (theme.hover, 0.0, 6.0, theme.line)
+                        } else {
+                            (theme.sheet, 1.0, 4.0, theme.line)
+                        };
+                    decos.push(quad(
+                        bounds,
+                        Corners::all(px(btn_radius)),
+                        btn_bg,
+                        Edges::all(px(btn_edge)),
+                        btn_border,
                         BorderStyle::default(),
                     ));
                 }
@@ -4492,23 +4661,6 @@ impl Element for TextElement {
                     let bounds =
                         Bounds::new(point(px(ox + x), px(row_top + y)), size(px(fw), px(fh)));
                     decos.push(fill(bounds, color));
-                }
-                if let Some(((x, y, bw, bh), _)) = &w.button {
-                    let bounds =
-                        Bounds::new(point(px(ox + x), px(row_top + y)), size(px(*bw), px(*bh)));
-                    let (btn_bg, btn_edge, btn_radius) = if w.button_borderless {
-                        (theme.hover, 0.0, 6.0)
-                    } else {
-                        (theme.sheet, 1.0, 4.0)
-                    };
-                    decos.push(quad(
-                        bounds,
-                        Corners::all(px(btn_radius)),
-                        btn_bg,
-                        Edges::all(px(btn_edge)),
-                        theme.line,
-                        BorderStyle::default(),
-                    ));
                 }
                 continue;
             }
@@ -4724,8 +4876,16 @@ impl Element for TextElement {
                 .lines
                 .iter()
                 .filter_map(|l| {
-                    let ((x, y, bw, bh), body) = l.widget.as_ref()?.button.clone()?;
-                    Some((x, l.top + y, bw, bh, body))
+                    let w = l.widget.as_ref()?;
+                    let ((bx, by, bw, bh), body) = w.button.clone()?;
+                    let (hx, hy, hw, hh) = if w.card_hit_button
+                        && let Some((px_, py_, pw_, ph_)) = w.panel
+                    {
+                        (px_, py_, pw_, ph_)
+                    } else {
+                        (bx, by, bw, bh)
+                    };
+                    Some((hx, l.top + hy, hw, hh, body))
                 })
                 .collect();
             let mut links: Vec<(f32, f32, f32, f32, String)> = Vec::new();

@@ -7,8 +7,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Focusable, FontWeight, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, Div, Focusable, FontWeight, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, Pixels, ScrollHandle, SharedString, Subscription, Window, div,
+    prelude::*, px,
 };
 use jiyue_core::config::appearance::{
     Appearance, CODE_SIZE_FOLLOW, CODE_SIZE_RANGE, EDITOR_SIZE_DEFAULT, EDITOR_SIZE_RANGE,
@@ -20,10 +21,11 @@ use crate::theme::{ActiveTheme, CONTROL_MD, RADIUS_M, RADIUS_S};
 use crate::ui::ext::ToastKind;
 use crate::ui::fonts::{self, Slot};
 use crate::ui::widgets::controls::{
-    ButtonKind, ButtonSize, IconBtnSize, button_sized, form_row, icon_button_sized,
-    section_title_icon, setting_card, slider, toggle,
+    BadgeKind, ButtonKind, ButtonSize, IconBtnSize, badge, button_sized, callout_banner, form_row,
+    icon_button_sized, option_rail, rail_option, search_bar, section_title_icon, setting_card,
+    slider, toggle,
 };
-use crate::ui::widgets::{LineInput, LineInputEvent};
+use crate::ui::widgets::{LineInput, LineInputEvent, modal};
 
 /// Pause after the last change before the file is written.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
@@ -38,11 +40,22 @@ pub enum NumField {
     LineHeight,
 }
 
-/// The open font picker: which font it changes, and its search field.
+/// Quick category filter inside the font picker modal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum FontFilter {
+    #[default]
+    All,
+    Cjk,
+    Mono,
+}
+
+/// The open font picker modal: which slot it changes, its search input, filter, and keyboard index.
 pub struct Picker {
     pub slot: Slot,
     pub input: gpui::Entity<LineInput>,
     pub scroll: ScrollHandle,
+    pub filter: FontFilter,
+    pub highlight: usize,
     _sub: Subscription,
 }
 
@@ -199,7 +212,7 @@ fn row_reset_btn(
 // Font families
 // ---------------------------------------------------------------------------
 
-/// One font row: the title, the trigger that opens the picker, and the inline picker when open.
+/// One font row: the title and a trigger button that opens the centred font picker modal.
 fn font_row(
     app: &RustdianApp,
     cx: &mut Context<RustdianApp>,
@@ -211,16 +224,19 @@ fn font_row(
 ) -> Div {
     let t = app.theme;
     let open = app.settings.fonts.picker.as_ref().map(|p| p.slot) == Some(slot);
-    let (title, desc) = match slot {
+    let (slot_icon, title, desc) = match slot {
         Slot::Ui => (
+            "layout-sidebar",
             crate::t!("settings-ui-font"),
             crate::t!("settings-ui-font-desc"),
         ),
         Slot::Editor => (
+            "text-size",
             crate::t!("settings-editor-font"),
             crate::t!("settings-editor-font-desc"),
         ),
         Slot::Code => (
+            "code",
             crate::t!("settings-code-font"),
             crate::t!("settings-code-font-desc"),
         ),
@@ -230,51 +246,76 @@ fn font_row(
     } else {
         value.to_string()
     };
-    let mut trigger = div()
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
+    let closed_bg = if is_light { t.elevated } else { t.surface };
+    let trigger = div()
         .flex()
         .flex_none()
         .items_center()
         .justify_between()
         .gap(px(8.0))
-        .w(px(228.0))
+        .w(px(236.0))
         .h(px(CONTROL_MD))
-        .px(px(10.0))
+        .pl(px(6.0))
+        .pr(px(10.0))
         .rounded(px(RADIUS_M))
         .border_1()
-        .border_color(if open { t.ac } else { t.border_default })
-        .bg(t.surface)
-        .hover(|s| s.bg(t.hover))
+        .border_color(if open { t.ac_line } else { t.border_default })
+        .bg(if open { t.ac_soft } else { closed_bg })
+        .when(!open, |d| {
+            d.when(is_light, |d| d.shadow(t.shadow_control()))
+                .hover(|s| s.bg(t.surface).border_color(t.border_hover))
+        })
         .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                open_picker(this, slot, window, cx);
+                cx.notify();
+            }),
+        )
         .child(
             div()
+                .flex()
                 .flex_1()
                 .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .truncate()
-                .font_family(SharedString::from(resolved.to_string()))
-                .text_size(px(13.0))
-                .text_color(t.tx)
-                .child(SharedString::from(shown)),
+                .items_center()
+                .gap(px(7.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(20.0))
+                        .rounded(px(RADIUS_S))
+                        .bg(if open { t.elevated } else { t.ac_soft })
+                        .child(crate::ui::icons::icon(slot_icon, 12.0, t.ac)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .truncate()
+                        .font_family(SharedString::from(resolved.to_string()))
+                        .text_size(px(13.0))
+                        .font_weight(if open {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(if open { t.ac } else { t.tx })
+                        .child(SharedString::from(shown)),
+                ),
         )
         .child(crate::ui::icons::icon(
             "chevron-down",
-            14.0,
+            13.5,
             if open { t.ac } else { t.tx3 },
         ));
-    if !open {
-        trigger = trigger.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                toggle_picker(this, slot, window, cx);
-                cx.notify();
-            }),
-        );
-    }
-    let mut wrap = div().relative().flex_none().w(px(228.0)).child(trigger);
-    if open && let Some(panel) = picker_panel(app, cx, slot, value) {
-        wrap = wrap.child(gpui::deferred(panel).with_priority(10));
-    }
+
     let mut right = div().flex().flex_none().items_center().gap(px(6.0));
     if !value.is_empty() {
         right = right.child(row_reset_btn(
@@ -290,55 +331,320 @@ fn font_row(
             }),
         ));
     }
-    right = right.child(wrap);
+    right = right.child(trigger);
     form_row(&t, &title, &desc, right, last)
 }
 
-/// The searchable list under a font row: the default entry first, then the matches.
-fn picker_panel(
-    app: &RustdianApp,
-    cx: &mut Context<RustdianApp>,
+fn slot_value(cfg: &Appearance, slot: Slot) -> &str {
+    match slot {
+        Slot::Ui => &cfg.ui_font,
+        Slot::Editor => &cfg.editor_font,
+        Slot::Code => &cfg.code_font,
+    }
+}
+
+fn slot_default_label(slot: Slot) -> String {
+    match slot {
+        Slot::Ui => crate::t!("settings-font-default-ui"),
+        Slot::Editor => crate::t!("settings-font-same-as-ui"),
+        Slot::Code => crate::t!("settings-font-default-code"),
+    }
+}
+
+fn slot_modal_title(slot: Slot) -> String {
+    match slot {
+        Slot::Ui => crate::t!("settings-font-modal-title-ui"),
+        Slot::Editor => crate::t!("settings-font-modal-title-editor"),
+        Slot::Code => crate::t!("settings-font-modal-title-code"),
+    }
+}
+
+fn filtered_font_names(filter: FontFilter, query: &str) -> Vec<String> {
+    let list = fonts::installed();
+    fonts::filter_fonts(&list, query)
+        .into_iter()
+        .filter(|name| match filter {
+            FontFilter::All => true,
+            FontFilter::Cjk => fonts::is_cjk_font(name),
+            FontFilter::Mono => fonts::is_mono_font(name),
+        })
+        .collect()
+}
+
+fn apply_font_choice(
+    app: &mut RustdianApp,
     slot: Slot,
-    value: &str,
-) -> Option<AnyElement> {
-    let t = app.theme;
+    value: String,
+    cx: &mut Context<RustdianApp>,
+) {
+    edit(app, cx, |a| match slot {
+        Slot::Ui => a.ui_font = value,
+        Slot::Editor => a.editor_font = value,
+        Slot::Code => a.code_font = value,
+    });
+    app.settings.fonts.picker = None;
+}
+
+fn commit_highlighted_picker(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
+    let Some((slot, filter, query, highlight)) = app.settings.fonts.picker.as_ref().map(|p| {
+        (
+            p.slot,
+            p.filter,
+            p.input.read(cx).text().to_string(),
+            p.highlight,
+        )
+    }) else {
+        return;
+    };
+    let matches = filtered_font_names(filter, &query);
+    let shown_len = matches.len().min(PICKER_MAX_ROWS);
+    let total = 1 + shown_len;
+    let idx = highlight.min(total.saturating_sub(1));
+    let chosen = if idx == 0 {
+        String::new()
+    } else {
+        matches.get(idx - 1).cloned().unwrap_or_default()
+    };
+    apply_font_choice(app, slot, chosen, cx);
+}
+
+/// Capture-phase keyboard handler while the centred font picker modal is open.
+pub fn handle_key(app: &mut RustdianApp, ev: &KeyDownEvent, cx: &mut Context<RustdianApp>) -> bool {
+    if !app.settings.open || app.settings.fonts.picker.is_none() {
+        return false;
+    }
+    let mods = ev.keystroke.modifiers;
+    if mods.control || mods.alt || mods.platform {
+        return false;
+    }
+    let key = ev.keystroke.key.as_str();
+    match key {
+        "escape" => {
+            app.settings.fonts.picker = None;
+            cx.notify();
+            true
+        }
+        "down" | "up" => {
+            let Some((filter, query)) = app
+                .settings
+                .fonts
+                .picker
+                .as_ref()
+                .map(|p| (p.filter, p.input.read(cx).text().to_string()))
+            else {
+                return false;
+            };
+            let total = 1 + filtered_font_names(filter, &query)
+                .len()
+                .min(PICKER_MAX_ROWS);
+            if let Some(picker) = app.settings.fonts.picker.as_mut()
+                && total > 0
+            {
+                let next = if key == "down" {
+                    (picker.highlight + 1) % total
+                } else {
+                    (picker.highlight + total - 1) % total
+                };
+                picker.highlight = next;
+                picker.scroll.scroll_to_item(next);
+            }
+            cx.notify();
+            true
+        }
+        "enter" if !ev.is_held => {
+            commit_highlighted_picker(app, cx);
+            cx.notify();
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Centred SSOT modal for choosing a font family. Rendered over the settings dialog by `settings.rs`.
+pub fn render_picker_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyElement> {
     let picker = app.settings.fonts.picker.as_ref()?;
+    let t = app.theme;
+    let slot = picker.slot;
+    let cfg = fonts::appearance();
+    let snapshot = fonts::current();
+    let current_value = slot_value(&cfg, slot).to_string();
+    let default_label = slot_default_label(slot);
     let query = picker.input.read(cx).text();
     let list = fonts::installed();
-    let matches = fonts::filter_fonts(&list, &query);
+    let matches = filtered_font_names(picker.filter, &query);
+    let shown_count = matches.len().min(PICKER_MAX_ROWS);
+    let total_rows = 1 + shown_count;
+    let hl = picker.highlight.min(total_rows.saturating_sub(1));
+
+    // Preview whichever font is currently highlighted in the list.
+    let preview_family = if hl == 0 {
+        match slot {
+            Slot::Ui => snapshot.ui_family.clone(),
+            Slot::Editor => snapshot.editor_family.clone(),
+            Slot::Code => snapshot.code_family.clone(),
+        }
+    } else {
+        matches
+            .get(hl - 1)
+            .cloned()
+            .unwrap_or_else(|| snapshot.ui_family.clone())
+    };
+    let preview_name = if hl == 0 {
+        default_label.clone()
+    } else {
+        matches
+            .get(hl - 1)
+            .cloned()
+            .unwrap_or_else(|| default_label.clone())
+    };
+
+    let search = search_bar(
+        &t,
+        picker.input.clone(),
+        34.0,
+        !query.trim().is_empty(),
+        None,
+    )
+    .w_full();
+
+    let filters = option_rail(&t)
+        .child(rail_option(
+            &t,
+            None,
+            &crate::t!("settings-font-filter-all"),
+            picker.filter == FontFilter::All,
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                if let Some(p) = this.settings.fonts.picker.as_mut() {
+                    p.filter = FontFilter::All;
+                    p.highlight = 0;
+                    p.scroll.scroll_to_item(0);
+                }
+                cx.notify();
+            }),
+        ))
+        .child(rail_option(
+            &t,
+            None,
+            &crate::t!("settings-font-filter-cjk"),
+            picker.filter == FontFilter::Cjk,
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                if let Some(p) = this.settings.fonts.picker.as_mut() {
+                    p.filter = FontFilter::Cjk;
+                    p.highlight = 0;
+                    p.scroll.scroll_to_item(0);
+                }
+                cx.notify();
+            }),
+        ))
+        .child(rail_option(
+            &t,
+            None,
+            &crate::t!("settings-font-filter-mono"),
+            picker.filter == FontFilter::Mono,
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                if let Some(p) = this.settings.fonts.picker.as_mut() {
+                    p.filter = FontFilter::Mono;
+                    p.highlight = 0;
+                    p.scroll.scroll_to_item(0);
+                }
+                cx.notify();
+            }),
+        ));
+
+    let preview_box = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .px(px(12.0))
+        .py(px(9.0))
+        .rounded(px(RADIUS_M))
+        .bg(t.panel)
+        .border_1()
+        .border_color(t.border_subtle)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.tx3)
+                        .child(SharedString::from(crate::t!("settings-font-preview-title"))),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .text_color(t.ac)
+                        .child(SharedString::from(preview_name)),
+                ),
+        )
+        .child(
+            div()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .truncate()
+                .font_family(SharedString::from(preview_family))
+                .text_size(px(14.5))
+                .text_color(t.tx)
+                .child(SharedString::from(crate::t!("settings-font-modal-preview"))),
+        );
 
     let mut rows = div()
         .id("font_picker_list")
         .flex()
         .flex_col()
-        .gap(px(1.0))
-        .max_h(px(240.0))
+        .gap(px(2.0))
+        .h(px(304.0))
+        .p(px(4.0))
+        .rounded(px(RADIUS_M))
+        .bg(t.surface)
+        .border_1()
+        .border_color(t.border_subtle)
         .overflow_y_scroll()
         .track_scroll(&picker.scroll)
-        .on_scroll(|_, _, cx| {
-            cx.stop_propagation();
-        });
+        .on_scroll(|_, _, cx| cx.stop_propagation());
+
     rows = rows.child(picker_row(
         &t,
         cx,
         slot,
         String::new(),
-        crate::t!("settings-font-system-default"),
-        value.is_empty(),
+        default_label,
+        current_value.is_empty(),
+        hl == 0,
         None,
     ));
-    for name in matches.iter().take(PICKER_MAX_ROWS) {
+    for (i, name) in matches.iter().take(PICKER_MAX_ROWS).enumerate() {
+        let row_idx = i + 1;
         rows = rows.child(picker_row(
             &t,
             cx,
             slot,
             name.clone(),
             name.clone(),
-            value.eq_ignore_ascii_case(name),
+            current_value.eq_ignore_ascii_case(name),
+            hl == row_idx,
             Some(name.clone()),
         ));
     }
-    let footer = if list.is_empty() {
+    if !list.is_empty() && matches.is_empty() {
+        rows = rows.child(
+            div()
+                .flex_none()
+                .py(px(14.0))
+                .px(px(12.0))
+                .text_size(px(12.5))
+                .text_color(t.tx3)
+                .child(SharedString::from(crate::t!("settings-font-no-matches"))),
+        );
+    }
+
+    let count_text = if list.is_empty() {
         crate::t!("settings-font-searching")
     } else if matches.is_empty() {
         crate::t!("settings-font-no-matches")
@@ -351,50 +657,76 @@ fn picker_panel(
         crate::t!("settings-font-count", count = matches.len())
     };
 
-    let search = div()
+    let body = div()
         .flex()
-        .items_center()
-        .px(px(6.0))
-        .py(px(6.0))
-        .border_b_1()
-        .border_color(t.line_soft)
-        .child(picker.input.clone());
+        .flex_col()
+        .gap(px(10.0))
+        .w_full()
+        .child(search)
+        .child(filters)
+        .child(preview_box)
+        .child(rows);
 
-    Some(
-        div()
-            .absolute()
-            .top(px(CONTROL_MD + 4.0))
-            .right_0()
-            .w(px(280.0))
-            .rounded(px(crate::theme::RADIUS_L))
-            .border_1()
-            .border_color(t.border_default)
-            .bg(t.elevated)
-            .shadow(t.shadow_popover())
-            .occlude()
-            .overflow_hidden()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.settings.fonts.picker = None;
+    let mut right_actions = div().flex().items_center().gap(px(8.0));
+    if !current_value.is_empty() {
+        right_actions = right_actions.child(button_sized(
+            &t,
+            &crate::t!("settings-font-reset"),
+            ButtonKind::Ghost,
+            ButtonSize::Small,
+            Some("refresh"),
+            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                apply_font_choice(this, slot, String::new(), cx);
                 cx.notify();
-            }))
-            .child(search)
-            .child(rows)
-            .child(
-                div()
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .border_t_1()
-                    .border_color(t.line_soft)
-                    .text_size(px(11.5))
-                    .text_color(t.tx3)
-                    .child(SharedString::from(footer)),
-            )
-            .into_any_element(),
-    )
+            }),
+        ));
+    }
+    right_actions = right_actions.child(button_sized(
+        &t,
+        &crate::t!("common-close"),
+        ButtonKind::Secondary,
+        ButtonSize::Small,
+        None,
+        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.settings.fonts.picker = None;
+            cx.notify();
+        }),
+    ));
+
+    let footer_bar = div()
+        .flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(12.0))
+                .text_color(t.tx3)
+                .child(crate::ui::icons::icon("text-size", 12.5, t.tx3))
+                .child(SharedString::from(count_text)),
+        )
+        .child(right_actions)
+        .into_any_element();
+
+    Some(modal(
+        &t,
+        &slot_modal_title(slot),
+        body,
+        vec![footer_bar],
+        520.0,
+        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.settings.fonts.picker = None;
+            cx.notify();
+        }),
+    ))
 }
 
 /// One picker row. `family` is the name the row is drawn in (`None`: the interface font).
+#[allow(clippy::too_many_arguments)]
 fn picker_row(
     t: &ActiveTheme,
     cx: &mut Context<RustdianApp>,
@@ -402,6 +734,7 @@ fn picker_row(
     value: String,
     label: String,
     selected: bool,
+    highlighted: bool,
     family: Option<String>,
 ) -> Div {
     let mut name = div()
@@ -409,117 +742,127 @@ fn picker_row(
         .min_w_0()
         .overflow_hidden()
         .whitespace_nowrap()
-        .text_size(px(14.0))
-        .text_color(t.tx)
-        .child(SharedString::from(label.clone()));
+        .truncate()
+        .text_size(px(13.5))
+        .font_weight(if selected || highlighted {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(if selected { t.ac } else { t.tx })
+        .child(SharedString::from(label));
     if let Some(f) = &family {
         name = name.font_family(SharedString::from(f.clone()));
     }
-    let mut right = div().flex().flex_none().items_center().gap(px(6.0));
+    let mut right = div().flex().flex_none().items_center().gap(px(5.0));
     if let Some(f) = &family {
         if fonts::is_cjk_font(f) {
-            right = right.child(tag(t, &crate::t!("settings-font-tag-cjk")));
+            right = right.child(tag(
+                t,
+                &crate::t!("settings-font-tag-cjk"),
+                BadgeKind::Accent,
+            ));
         }
         if fonts::is_mono_font(f) {
-            right = right.child(tag(t, &crate::t!("settings-font-tag-mono")));
+            right = right.child(tag(t, &crate::t!("settings-font-tag-mono"), BadgeKind::Ok));
         }
     }
     if selected {
-        right = right.child(crate::ui::icons::icon("check", 13.0, t.ac));
+        right = right.child(crate::ui::icons::icon("check", 13.5, t.ac));
     }
     let mut row = div()
         .flex()
+        .flex_none()
         .items_center()
         .justify_between()
         .gap(px(8.0))
-        .h(px(32.0))
-        .mx(px(6.0))
+        .h(px(36.0))
         .px(px(10.0))
-        .rounded(px(6.0))
+        .rounded(px(RADIUS_S))
         .cursor_pointer()
         .child(name)
         .child(right);
     if selected {
-        row = row.bg(t.active);
+        row = row.bg(t.ac_soft);
+    } else if highlighted {
+        row = row.bg(t.hover);
     } else {
         row = row.hover(|s| s.bg(t.hover));
     }
     row.on_mouse_down(
         MouseButton::Left,
         cx.listener(move |this, _, _, cx| {
-            let name = value.clone();
-            edit(this, cx, |a| match slot {
-                Slot::Ui => a.ui_font = name,
-                Slot::Editor => a.editor_font = name,
-                Slot::Code => a.code_font = name,
-            });
-            this.settings.fonts.picker = None;
+            apply_font_choice(this, slot, value.clone(), cx);
             cx.notify();
         }),
     )
 }
 
-fn tag(t: &ActiveTheme, text: &str) -> Div {
+fn tag(t: &ActiveTheme, text: &str, kind: BadgeKind) -> Div {
+    let (fg, bg) = match kind {
+        BadgeKind::Ok => (t.ok, t.ok_soft),
+        BadgeKind::Accent => (t.ac, t.ac_soft),
+        BadgeKind::Warn => (t.warn, t.warn_soft),
+        BadgeKind::Danger => (t.danger, t.danger_soft),
+        BadgeKind::Neutral => (t.tx2, t.input_bg),
+    };
     div()
-        .px(px(4.0))
+        .px(px(5.5))
+        .py(px(1.5))
         .rounded(px(4.0))
-        .border_1()
-        .border_color(t.line)
+        .bg(bg)
         .text_size(px(10.5))
-        .text_color(t.tx3)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(fg)
         .child(SharedString::from(text.to_string()))
 }
 
-/// Opens the picker for `slot` (or closes it when it is already open).
-fn toggle_picker(
+/// Opens the centred font picker modal for `slot`.
+fn open_picker(
     app: &mut RustdianApp,
     slot: Slot,
     window: &mut Window,
     cx: &mut Context<RustdianApp>,
 ) {
-    if app.settings.fonts.picker.as_ref().map(|p| p.slot) == Some(slot) {
-        app.settings.fonts.picker = None;
-        return;
-    }
     app.settings.fonts.number = None;
     if fonts::installed().is_empty() {
         // The list is read when the editor first paints; the settings page asks for it too.
         fonts::ensure_installed(|| cx.text_system().all_font_names());
     }
+    let cfg = fonts::appearance();
+    let current_val = slot_value(&cfg, slot).to_string();
+    let initial_filter = FontFilter::All;
+    let initial_matches = filtered_font_names(initial_filter, "");
+    let initial_hl = if current_val.is_empty() {
+        0
+    } else {
+        initial_matches
+            .iter()
+            .take(PICKER_MAX_ROWS)
+            .position(|name| name.eq_ignore_ascii_case(&current_val))
+            .map(|idx| idx + 1)
+            .unwrap_or(0)
+    };
+
     let input = cx.new(|cx| LineInput::new(cx, crate::t!("settings-font-search-placeholder")));
     let theme = app.theme;
-    input.update(cx, |i, cx| i.set_theme(theme, cx));
+    input.update(cx, |i, cx| {
+        i.set_theme(theme, cx);
+        i.set_borderless(true, cx);
+    });
     let sub = cx.subscribe(
         &input,
         |this: &mut RustdianApp, _, ev: &LineInputEvent, cx| {
             match ev {
                 LineInputEvent::Changed(_) => {
-                    if let Some(picker) = this.settings.fonts.picker.as_ref() {
+                    if let Some(picker) = this.settings.fonts.picker.as_mut() {
+                        picker.highlight = 0;
                         picker.scroll.scroll_to_item(0);
                     }
                 }
                 LineInputEvent::Cancel => this.settings.fonts.picker = None,
-                LineInputEvent::Submit(query) => {
-                    let first = this
-                        .settings
-                        .fonts
-                        .picker
-                        .as_ref()
-                        .map(|p| p.slot)
-                        .and_then(|slot| {
-                            fonts::filter_fonts(&fonts::installed(), query)
-                                .into_iter()
-                                .next()
-                                .map(|name| (slot, name))
-                        });
-                    if let Some((slot, name)) = first {
-                        edit(this, cx, |a| match slot {
-                            Slot::Ui => a.ui_font = name,
-                            Slot::Editor => a.editor_font = name,
-                            Slot::Code => a.code_font = name,
-                        });
-                        this.settings.fonts.picker = None;
-                    }
+                LineInputEvent::Submit(_) => {
+                    commit_highlighted_picker(this, cx);
                 }
             }
             cx.notify();
@@ -527,10 +870,15 @@ fn toggle_picker(
     );
     input.update(cx, |i, cx| i.focus(window, cx));
     let scroll = ScrollHandle::default();
+    if initial_hl > 0 {
+        scroll.scroll_to_item(initial_hl);
+    }
     app.settings.fonts.picker = Some(Picker {
         slot,
         input,
         scroll,
+        filter: initial_filter,
+        highlight: initial_hl,
         _sub: sub,
     });
 }
@@ -699,16 +1047,16 @@ fn code_size_control(app: &RustdianApp, cx: &mut Context<RustdianApp>, cfg: &App
                     .flex()
                     .flex_none()
                     .items_center()
-                    .h(px(26.0))
-                    .px(px(9.0))
-                    .rounded(px(RADIUS_S))
-                    .border_1()
-                    .border_color(t.border_subtle)
-                    .bg(t.input_bg)
-                    .text_size(px(12.0))
+                    .gap(px(5.0))
+                    .h(px(24.0))
+                    .px(px(10.0))
+                    .rounded(px(crate::theme::RADIUS_PILL))
+                    .bg(t.ac_soft)
+                    .text_size(px(11.5))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.tx2)
+                    .text_color(t.ac)
                     .whitespace_nowrap()
+                    .child(crate::ui::icons::icon("sparkles", 11.5, t.ac))
                     .child(SharedString::from(crate::t!(
                         "settings-font-code-auto",
                         size = fmt_num(display_size)
@@ -805,30 +1153,38 @@ fn editable_value(
             .bg(t.surface)
             .child(n.input.clone())
             .into_any_element(),
-        None => div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_end()
-            .min_w(px(54.0))
-            .h(px(26.0))
-            .px(px(6.0))
-            .rounded(px(RADIUS_S))
-            .cursor_pointer()
-            .text_size(px(12.5))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(t.tx)
-            .hover(|s| s.bg(t.hover))
-            .whitespace_nowrap()
-            .child(SharedString::from(label))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    open_number(this, field, window, cx);
-                    cx.notify();
-                }),
-            )
-            .into_any_element(),
+        None => {
+            let is_light = t.mode == crate::theme::ThemeMode::Light;
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .min_w(px(58.0))
+                .h(px(26.0))
+                .px(px(8.0))
+                .rounded(px(RADIUS_M))
+                .bg(if is_light { t.elevated } else { t.surface })
+                .border_1()
+                .border_color(t.border_default)
+                .when(is_light, |d| d.shadow(t.shadow_control()))
+                .cursor_pointer()
+                .font_family(SharedString::from(fonts::current().code_family.clone()))
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.tx)
+                .hover(|s| s.bg(t.ac_soft).border_color(t.ac_line).text_color(t.ac))
+                .whitespace_nowrap()
+                .child(SharedString::from(label))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        open_number(this, field, window, cx);
+                        cx.notify();
+                    }),
+                )
+                .into_any_element()
+        }
     }
 }
 
@@ -925,10 +1281,8 @@ fn missing_lines(t: &ActiveTheme, messages: &[String]) -> Vec<Div> {
         .iter()
         .map(|m| {
             div()
-                .pt(px(4.0))
-                .text_size(px(12.0))
-                .text_color(t.danger)
-                .child(SharedString::from(m.clone()))
+                .pt(px(8.0))
+                .child(callout_banner(t, "alert-triangle", m, BadgeKind::Warn))
         })
         .collect()
 }
@@ -953,19 +1307,26 @@ fn preview(t: &ActiveTheme, body: &str, code: &str, cfg: &Appearance, m: &fonts:
                 .items_center()
                 .justify_between()
                 .gap(px(12.0))
+                .pb(px(4.0))
+                .border_b_1()
+                .border_color(t.line_soft)
                 .child(
                     div()
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx3)
-                        .child(SharedString::from(crate::t!("settings-font-preview-title"))),
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(crate::ui::icons::icon("eye", 13.0, t.ac))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.tx2)
+                                .child(SharedString::from(crate::t!(
+                                    "settings-font-preview-title"
+                                ))),
+                        ),
                 )
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(t.tx3)
-                        .child(SharedString::from(meta)),
-                ),
+                .child(badge(t, &meta, BadgeKind::Accent)),
         )
         .child(
             div()
@@ -986,20 +1347,83 @@ fn preview(t: &ActiveTheme, body: &str, code: &str, cfg: &Appearance, m: &fonts:
                 .text_color(t.tx)
                 .child(SharedString::from(crate::t!("settings-font-preview-body"))),
         )
+        .child(preview_code_block(t, code, m))
+}
+
+fn preview_code_block(t: &ActiveTheme, code_family: &str, m: &fonts::Metrics) -> Div {
+    let comment = format!("// {}", crate::t!("settings-font-preview-code-comment"));
+    let hello = format!(
+        "    println!(\"{} ({{count}})\");",
+        crate::t!("settings-font-preview-code-greeting")
+    );
+    let sample = [
+        comment.as_str(),
+        "fn main() {",
+        "    let count: usize = 42;",
+        hello.as_str(),
+        "}",
+    ];
+    let mut code_body = div()
+        .flex()
+        .flex_col()
+        .px(px(12.0))
+        .py(px(10.0))
+        .font_family(SharedString::from(code_family.to_string()))
+        .text_size(px(m.code))
+        .line_height(px(m.code_row))
+        .text_color(t.tx);
+    for styled in crate::ui::highlight::code_block_lines_lang(&sample, "rust", t) {
+        code_body = code_body.child(styled);
+    }
+
+    let header = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .h(px(28.0))
+        .px(px(12.0))
+        .bg(t.panel)
+        .border_b_1()
+        .border_color(t.line_soft)
         .child(
             div()
-                .px(px(10.0))
-                .py(px(6.0))
-                .rounded(px(RADIUS_M))
-                .border_1()
-                .border_color(t.border_subtle)
-                .bg(t.input_bg)
-                .font_family(SharedString::from(code.to_string()))
-                .text_size(px(m.code))
-                .line_height(px(m.code_row))
-                .text_color(t.tx2)
-                .child("fn main() { println!(\"你好，世界 · Jiyue\"); }"),
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(crate::ui::icons::icon("code", 12.5, t.ac))
+                .child(
+                    div()
+                        .font_family(SharedString::from(code_family.to_string()))
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.tx2)
+                        .child("rust"),
+                ),
         )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(11.0))
+                .text_color(t.tx3)
+                .child(SharedString::from(format!(
+                    "{code_family} · {} px",
+                    fmt_num(m.code)
+                ))),
+        );
+
+    div()
+        .flex()
+        .flex_col()
+        .mt(px(4.0))
+        .rounded(px(RADIUS_M))
+        .border_1()
+        .border_color(t.border_subtle)
+        .bg(t.input_bg)
+        .overflow_hidden()
+        .child(header)
+        .child(code_body)
 }
 
 // ---------------------------------------------------------------------------

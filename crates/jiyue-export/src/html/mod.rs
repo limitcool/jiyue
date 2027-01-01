@@ -152,7 +152,8 @@ pub fn export_note_html(note_text: &str, ctx: &ExportCtx<'_>) -> ExportedPage {
 pub fn wrap_document(title: &str, body: &str) -> String {
     format!(
         "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n\
-<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n\
+<meta name=\"color-scheme\" content=\"light dark\">\n\
 <meta name=\"generator\" content=\"jiyue-export\">\n<title>{}</title>\n<style>{}</style>\n\
 </head>\n<body>\n<main class=\"page\">\n{}\n</main>\n</body>\n</html>\n",
         esc(title),
@@ -712,6 +713,22 @@ mod tests {
             "{}",
             p2.body
         );
+    }
+
+    #[test]
+    fn encrypted_block_exports_as_placeholder_without_secret_or_ciphertext() {
+        let block = jiyue_core::enc::encrypt_block("绝密导出内容98765", "pw").unwrap();
+        let md = format!("可见段落\n\n{block}\n\n尾段\n");
+        let p = render(&md);
+        assert!(p.body.contains("可见段落"));
+        assert!(p.body.contains("jiyue-enc-placeholder"));
+        assert!(!p.body.contains("绝密导出内容98765"));
+        assert!(!p.body.contains("salt:"));
+        assert!(!p.body.contains("nonce:"));
+        assert!(!p.body.contains("data:"));
+        assert!(!p.plain_text.contains("绝密导出内容98765"));
+        assert!(!p.plain_text.contains("salt:"));
+        assert!(!p.plain_text.contains("data:"));
     }
 
     #[test]

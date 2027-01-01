@@ -30,9 +30,9 @@ use crate::ui::ext::{ExtEvent, ToastKind};
 use crate::ui::files_ui;
 use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{
-    BadgeKind, ButtonKind, IconBtnSize, badge, button, choice_chip, empty_state, form_block,
-    icon_button_sized, icon_toggle_button, section_title_icon, segmented_full, setting_card,
-    toggle,
+    BadgeKind, ButtonKind, IconBtnSize, badge, button, choice_chip_icon, empty_state, form_block,
+    icon_badge_box, icon_button_sized, icon_toggle_button, section_title_icon, segmented,
+    segmented_full, setting_card, status_banner, toggle,
 };
 use crate::ui::widgets::form_row;
 use crate::ui::widgets::line_input::{LineInput, LineInputEvent};
@@ -1035,13 +1035,14 @@ pub fn render_sidebar_panel(
     let (memos_cfg, inbox_cfg, _) = cached_settings(app);
     let memos_active = memos_cfg.enabled && !memos_cfg.base_url.trim().is_empty();
 
-    let mut top_left = div().flex().items_center().gap(px(4.0)).min_w_0();
+    let mut top_left = div().flex().items_center().gap(px(5.0)).min_w_0();
     if app.ext.memos.tab == Tab::Todos {
         let core_on = inbox_cfg.todo_scope == TodoScope::CoreFolders;
         let show_done = app.ext.memos.show_completed_todos;
         top_left = top_left
-            .child(choice_chip(
+            .child(choice_chip_icon(
                 &t,
+                "folder",
                 &if core_on {
                     crate::t!("memos-scope-core")
                 } else {
@@ -1072,8 +1073,9 @@ pub fn render_sidebar_panel(
                 }),
             ));
     } else {
-        top_left = top_left.child(choice_chip(
+        top_left = top_left.child(choice_chip_icon(
             &t,
+            "file-text",
             &crate::t!("memos-btn-open-capture"),
             false,
             cx.listener(|this, _, _, cx| {
@@ -1209,43 +1211,80 @@ fn render_memos_body(app: &RustdianApp, full_panel: bool, cx: &mut Context<Rustd
 
     if !tag_set.is_empty() {
         let is_all_sel = app.ext.memos.selected_tag.is_none();
+        type TagClick = Box<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App)>;
+        let compact_tag = |label: String, selected: bool, on_click: TagClick| {
+            let mut el = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(px(22.0))
+                .px(px(7.5))
+                .rounded(px(RADIUS_S))
+                .text_size(px(11.0))
+                .cursor_pointer()
+                .whitespace_nowrap()
+                .child(SharedString::from(label))
+                .on_mouse_down(MouseButton::Left, move |ev, w, cx| on_click(ev, w, cx));
+            if selected {
+                el = el
+                    .bg(t.ac_soft)
+                    .border_1()
+                    .border_color(t.ac_line)
+                    .text_color(t.ac)
+                    .font_weight(FontWeight::MEDIUM);
+            } else {
+                el = el
+                    .bg(t.input_bg)
+                    .border_1()
+                    .border_color(t.border_subtle)
+                    .text_color(t.tx2)
+                    .hover(|s| s.bg(t.hover).text_color(t.tx));
+            }
+            el
+        };
         let mut tag_bar = div()
+            .id("memos_tag_strip")
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(5.0))
-            .py(px(4.0))
-            .child(choice_chip(
-                &t,
-                &crate::t!("memos-tab-all"),
+            .gap(px(4.0))
+            .max_h(px(62.0))
+            .overflow_y_scroll()
+            .p(px(5.0))
+            .my(px(4.0))
+            .rounded(px(RADIUS_M))
+            .bg(t.elevated)
+            .border_1()
+            .border_color(t.border_subtle)
+            .child(compact_tag(
+                crate::t!("memos-tab-all"),
                 is_all_sel,
-                cx.listener(|this, _, _, cx| {
+                Box::new(cx.listener(|this, _, _, cx| {
                     this.ext.memos.selected_tag = None;
                     cx.notify();
-                }),
+                })),
             ));
 
         for tag in tag_set.iter().take(12) {
             let is_sel = app.ext.memos.selected_tag.as_deref() == Some(tag.as_str());
             let t_clone = tag.clone();
-            tag_bar = tag_bar.child(choice_chip(
-                &t,
-                &format!("#{tag}"),
+            tag_bar = tag_bar.child(compact_tag(
+                format!("#{tag}"),
                 is_sel,
-                cx.listener(move |this, _, _, cx| {
+                Box::new(cx.listener(move |this, _, _, cx| {
                     if this.ext.memos.selected_tag.as_deref() == Some(&t_clone) {
                         this.ext.memos.selected_tag = None;
                     } else {
                         this.ext.memos.selected_tag = Some(t_clone.clone());
                     }
                     cx.notify();
-                }),
+                })),
             ));
         }
         body = body.child(tag_bar);
     }
 
-    // Fast Input Box with Todo-mode Toggle
+    // Fast Input Card (two-row layout so placeholder never collides with the action button)
     let as_todo = app.ext.memos.as_todo;
     let placeholder_text = match (as_todo, inbox_cfg.capture_mode) {
         (true, CaptureMode::DailyNote) => crate::t!("memos-placeholder-todo-daily"),
@@ -1260,65 +1299,94 @@ fn render_memos_body(app: &RustdianApp, full_panel: bool, cx: &mut Context<Rustd
             i.set_borderless(true, cx);
             i.set_placeholder(placeholder_text, cx);
         });
-        div()
+        let mode_pill = div()
             .flex()
             .items_center()
+            .gap(px(4.0))
+            .h(px(22.0))
+            .px(px(7.0))
+            .rounded(px(RADIUS_S))
+            .cursor_pointer()
+            .text_size(px(11.0))
+            .when(as_todo, |d| {
+                d.bg(t.ac_soft)
+                    .border_1()
+                    .border_color(t.ac_line)
+                    .text_color(t.ac)
+                    .font_weight(FontWeight::MEDIUM)
+            })
+            .when(!as_todo, |d| {
+                d.bg(t.input_bg)
+                    .border_1()
+                    .border_color(t.border_subtle)
+                    .text_color(t.tx2)
+                    .hover(|h| h.bg(t.hover).text_color(t.tx))
+            })
+            .child(icon(
+                if as_todo { "checkbox" } else { "pencil" },
+                12.0,
+                if as_todo { t.ac } else { t.tx3 },
+            ))
+            .child(SharedString::from(if as_todo {
+                crate::t!("memos-tab-todos")
+            } else {
+                crate::t!("memos-tab-all")
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.ext.memos.as_todo = !this.ext.memos.as_todo;
+                    cx.notify();
+                }),
+            );
+        div()
+            .flex()
+            .flex_col()
             .flex_none()
-            .h(px(32.0))
-            .pl(px(4.0))
-            .pr(px(3.0))
+            .gap(px(6.0))
+            .p(px(7.0))
             .my(px(4.0))
             .bg(t.elevated)
             .border_1()
             .border_color(t.border_default)
             .rounded(px(RADIUS_M))
-            .overflow_hidden()
-            .hover(|d| d.border_color(t.border_focus))
+            .shadow(t.shadow_control())
+            .hover(|d| d.border_color(t.border_hover))
+            .child(div().w_full().h(px(26.0)).child(inp.clone()))
             .child(
                 div()
-                    .size(px(24.0))
-                    .rounded(px(RADIUS_S))
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .when(as_todo, |d| d.bg(t.ac_soft))
-                    .when(!as_todo, |d| d.hover(|h| h.bg(t.hover)))
-                    .child(icon(
-                        if as_todo { "checkbox" } else { "pencil" },
-                        14.0,
-                        if as_todo { t.ac } else { t.tx3 },
-                    ))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.ext.memos.as_todo = !this.ext.memos.as_todo;
-                            cx.notify();
-                        }),
-                    ),
-            )
-            .child(div().flex_1().min_w_0().h_full().child(inp.clone()))
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(24.0))
-                    .px(px(10.0))
-                    .rounded(px(RADIUS_S))
-                    .bg(t.ac)
-                    .text_color(t.ac_on)
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(|h| h.bg(t.ac_hover))
-                    .child(crate::t!("memos-tab-log"))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            submit_new_memo(this, cx);
-                        }),
+                    .justify_between()
+                    .gap(px(6.0))
+                    .pt(px(4.0))
+                    .border_t_1()
+                    .border_color(t.line_soft)
+                    .child(mode_pill)
+                    .child(
+                        div()
+                            .flex_none()
+                            .h(px(22.0))
+                            .px(px(9.0))
+                            .rounded(px(RADIUS_S))
+                            .bg(t.ac)
+                            .text_color(t.ac_on)
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|h| h.bg(t.ac_hover))
+                            .child(icon("corner-down-left", 11.0, t.ac_on))
+                            .child(crate::t!("memos-tab-log"))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    submit_new_memo(this, cx);
+                                }),
+                            ),
                     ),
             )
     } else {
@@ -1809,83 +1877,163 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         inp.update(cx, |i, cx| i.set_theme(t, cx));
     }
 
-    // 1. Local capture & todo rules card
-    let mode_chips = div()
+    let mode_name = match inbox_cfg.capture_mode {
+        CaptureMode::StreamFile => crate::t!("memos-capture-stream-file"),
+        CaptureMode::DailyNote => crate::t!("memos-capture-daily-block"),
+        CaptureMode::CardNote => crate::t!("memos-capture-card"),
+    };
+    let scope_name = match inbox_cfg.todo_scope {
+        TodoScope::CoreFolders => crate::t!("memos-stream-scope-core"),
+        TodoScope::AllNotes => crate::t!("memos-stream-scope-vault"),
+    };
+    let top_banner = status_banner(
+        &t,
+        if memos_cfg.enabled {
+            "cloud"
+        } else {
+            "checkbox"
+        },
+        &crate::t!(if memos_cfg.enabled {
+            "memos-status-remote-title"
+        } else {
+            "memos-status-local-title"
+        }),
+        Some(&crate::t!(
+            "memos-status-sub",
+            mode = mode_name.as_str(),
+            scope = scope_name.as_str()
+        )),
+        if memos_cfg.enabled {
+            BadgeKind::Ok
+        } else {
+            BadgeKind::Accent
+        },
+        if memos_cfg.enabled {
+            badge(&t, &crate::t!("memos-badge-enabled"), BadgeKind::Ok)
+        } else {
+            badge(&t, &crate::t!("memos-badge-local-only"), BadgeKind::Neutral)
+        },
+    );
+
+    // 1. Local capture mode as 3 semantic tile cards
+    let capture_tile = |id: &'static str,
+                        mode: CaptureMode,
+                        ic: &'static str,
+                        tint_kind: BadgeKind,
+                        title_key: &'static str,
+                        desc_key: &'static str,
+                        cx: &mut Context<RustdianApp>| {
+        let selected = inbox_cfg.capture_mode == mode;
+        div()
+            .id(id)
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .flex_col()
+            .gap(px(8.0))
+            .p(px(11.0))
+            .rounded(px(10.0))
+            .bg(if selected { t.ac_soft } else { t.elevated })
+            .border_1()
+            .border_color(if selected { t.ac } else { t.border_default })
+            .shadow(t.shadow_control())
+            .cursor_pointer()
+            .hover(|s| s.border_color(t.ac_line))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    let root = this.vault.root_dir.clone();
+                    let mut c = InboxSettings::load(&root);
+                    c.capture_mode = mode;
+                    let _ = c.save(&root);
+                    invalidate_cache(this);
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(icon_badge_box(&t, ic, tint_kind, 30.0))
+                    .when(selected, |d| d.child(icon("check", 14.0, t.ac))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if selected { t.ac } else { t.tx })
+                            .child(SharedString::from(crate::t!(title_key))),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .line_height(px(15.5))
+                            .text_color(t.tx3)
+                            .child(SharedString::from(crate::t!(desc_key))),
+                    ),
+            )
+    };
+
+    let mode_tiles = div()
         .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(6.0))
-        .child(choice_chip(
-            &t,
-            &crate::t!("memos-capture-stream-file"),
-            inbox_cfg.capture_mode == CaptureMode::StreamFile,
-            cx.listener(|this, _, _, cx| {
-                let root = this.vault.root_dir.clone();
-                let mut c = InboxSettings::load(&root);
-                c.capture_mode = CaptureMode::StreamFile;
-                let _ = c.save(&root);
-                invalidate_cache(this);
-                cx.notify();
-            }),
+        .gap(px(8.0))
+        .w_full()
+        .child(capture_tile(
+            "memos-mode-stream",
+            CaptureMode::StreamFile,
+            "list",
+            BadgeKind::Accent,
+            "memos-capture-stream-file",
+            "memos-capture-stream-desc",
+            cx,
         ))
-        .child(choice_chip(
-            &t,
-            &crate::t!("memos-capture-daily-block"),
-            inbox_cfg.capture_mode == CaptureMode::DailyNote,
-            cx.listener(|this, _, _, cx| {
-                let root = this.vault.root_dir.clone();
-                let mut c = InboxSettings::load(&root);
-                c.capture_mode = CaptureMode::DailyNote;
-                let _ = c.save(&root);
-                invalidate_cache(this);
-                cx.notify();
-            }),
+        .child(capture_tile(
+            "memos-mode-daily",
+            CaptureMode::DailyNote,
+            "calendar",
+            BadgeKind::Ok,
+            "memos-capture-daily-block",
+            "memos-capture-daily-desc",
+            cx,
         ))
-        .child(choice_chip(
-            &t,
-            &crate::t!("memos-capture-card"),
-            inbox_cfg.capture_mode == CaptureMode::CardNote,
-            cx.listener(|this, _, _, cx| {
-                let root = this.vault.root_dir.clone();
-                let mut c = InboxSettings::load(&root);
-                c.capture_mode = CaptureMode::CardNote;
-                let _ = c.save(&root);
-                invalidate_cache(this);
-                cx.notify();
-            }),
+        .child(capture_tile(
+            "memos-mode-card",
+            CaptureMode::CardNote,
+            "file-plus",
+            BadgeKind::Warn,
+            "memos-capture-card",
+            "memos-capture-card-desc",
+            cx,
         ));
 
-    let scope_chips = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(6.0))
-        .child(choice_chip(
-            &t,
-            &crate::t!("memos-stream-scope-core"),
-            inbox_cfg.todo_scope == TodoScope::CoreFolders,
-            cx.listener(|this, _, _, cx| {
-                let root = this.vault.root_dir.clone();
-                let mut c = InboxSettings::load(&root);
-                c.todo_scope = TodoScope::CoreFolders;
-                let _ = c.save(&root);
-                invalidate_cache(this);
-                cx.notify();
-            }),
-        ))
-        .child(choice_chip(
-            &t,
-            &crate::t!("memos-stream-scope-vault"),
-            inbox_cfg.todo_scope == TodoScope::AllNotes,
-            cx.listener(|this, _, _, cx| {
-                let root = this.vault.root_dir.clone();
-                let mut c = InboxSettings::load(&root);
-                c.todo_scope = TodoScope::AllNotes;
-                let _ = c.save(&root);
-                invalidate_cache(this);
-                cx.notify();
-            }),
-        ));
+    let scope_labels = [
+        crate::t!("memos-stream-scope-core"),
+        crate::t!("memos-stream-scope-vault"),
+    ];
+    let scope_idx = usize::from(inbox_cfg.todo_scope == TodoScope::AllNotes);
+    let scope_seg = segmented(
+        &t,
+        &scope_labels,
+        scope_idx,
+        Rc::new(cx.listener(|this, idx: &usize, _, cx| {
+            let root = this.vault.root_dir.clone();
+            let mut c = InboxSettings::load(&root);
+            c.todo_scope = if *idx == 1 {
+                TodoScope::AllNotes
+            } else {
+                TodoScope::CoreFolders
+            };
+            let _ = c.save(&root);
+            invalidate_cache(this);
+            cx.notify();
+        })),
+    );
 
     let is_stream = inbox_cfg.capture_mode == CaptureMode::StreamFile;
     let mut local_card = setting_card(&t).child(form_block(
@@ -1893,7 +2041,7 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         &crate::t!("memos-capture-mode"),
         &crate::t!("memos-capture-mode-desc"),
         Some("checkbox"),
-        mode_chips,
+        mode_tiles,
         false,
     ));
 
@@ -1901,48 +2049,52 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         let preview = inbox_cfg.stream_rel_path(Date::today());
         // Pattern and its localized label; the pattern is the value, `i18n-allow-cjk` marks it
         // because it is written to the settings file, never shown as-is.
-        let stream_presets = [
+        let stream_patterns = [
             // i18n-allow-cjk: stored value, not display text
-            ("随手记", crate::t!("memos-stream-name-single")),
-            ("YYYY-MM", crate::t!("memos-stream-name-monthly")),
-            ("YYYY", crate::t!("memos-stream-name-yearly")),
+            "随手记",
+            "YYYY-MM",
+            "YYYY",
         ];
-        let mut chips = div().flex().flex_wrap().items_center().gap(px(6.0));
-        for (pattern, label) in stream_presets {
-            let on = inbox_cfg.stream_file == pattern;
-            chips = chips.child(choice_chip(
-                &t,
-                &label,
-                on,
-                cx.listener(move |this, _, _, cx| {
-                    let root = this.vault.root_dir.clone();
-                    let mut c = InboxSettings::load(&root);
-                    c.stream_file = pattern.to_string();
-                    let _ = c.save(&root);
-                    invalidate_cache(this);
-                    if let Some(inp) = &this.ext.memos.stream_file_input {
-                        inp.update(cx, |i, cx| i.set_text(pattern, cx));
-                    }
-                    cx.notify();
-                }),
-            ));
-        }
+        let stream_labels = [
+            crate::t!("memos-stream-name-single"),
+            crate::t!("memos-stream-name-monthly"),
+            crate::t!("memos-stream-name-yearly"),
+        ];
+        let stream_idx = stream_patterns
+            .iter()
+            .position(|&p| p == inbox_cfg.stream_file)
+            .unwrap_or(usize::MAX);
+        let stream_seg = segmented(
+            &t,
+            &stream_labels,
+            stream_idx,
+            Rc::new(cx.listener(move |this, idx: &usize, _, cx| {
+                let Some(&pattern) = stream_patterns.get(*idx) else {
+                    return;
+                };
+                let root = this.vault.root_dir.clone();
+                let mut c = InboxSettings::load(&root);
+                c.stream_file = pattern.to_string();
+                let _ = c.save(&root);
+                invalidate_cache(this);
+                if let Some(inp) = &this.ext.memos.stream_file_input {
+                    inp.update(cx, |i, cx| i.set_text(pattern, cx));
+                }
+                cx.notify();
+            })),
+        );
         let preset_row = div()
             .flex()
             .flex_wrap()
             .items_center()
             .justify_between()
             .gap(px(8.0))
-            .child(chips)
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(t.tx3)
-                    .child(SharedString::from(crate::t!(
-                        "memos-stream-current-target",
-                        preview = preview
-                    ))),
-            );
+            .child(stream_seg)
+            .child(badge(
+                &t,
+                &crate::t!("memos-stream-current-target", preview = preview),
+                BadgeKind::Accent,
+            ));
 
         let stream_input_box = div()
             .w(px(180.0))
@@ -1959,12 +2111,11 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
         ));
     }
 
-    local_card = local_card.child(form_block(
+    local_card = local_card.child(form_row(
         &t,
         &crate::t!("memos-todo-scope"),
         &crate::t!("memos-todo-scope-desc"),
-        Some("list"),
-        scope_chips,
+        scope_seg,
         true,
     ));
 
@@ -2019,10 +2170,14 @@ pub fn render_settings_section(app: &RustdianApp, cx: &mut Context<RustdianApp>)
     let mut root_col = div()
         .flex()
         .flex_col()
-        .child(
-            section_title_icon(&t, Some("checkbox"), &crate::t!("memos-local-workflow"))
-                .pt(px(4.0)),
-        )
+        .w_full()
+        .pb(px(16.0))
+        .child(top_banner)
+        .child(section_title_icon(
+            &t,
+            Some("checkbox"),
+            &crate::t!("memos-local-workflow"),
+        ))
         .child(local_card)
         .child(
             div()

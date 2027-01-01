@@ -13,9 +13,10 @@ use crate::daily::{self, DailySettings, Date};
 use crate::theme::{ActiveTheme, RADIUS_M, RADIUS_XL, ThemeKind, ThemeMode};
 use crate::ui::icons::icon;
 use crate::ui::widgets::controls::{
-    BadgeKind, ButtonKind, ButtonSize, button, button_sized, callout_banner, choice_chip,
-    form_block, form_row, form_row_with_extra, icon_button, section_title_icon, select,
-    setting_card, toggle_view,
+    BadgeKind, ButtonKind, ButtonSize, IconBtnSize, badge, button, button_sized, callout_banner,
+    form_block, form_row, form_row_with_extra, icon_badge_box, icon_button, icon_button_sized,
+    option_rail, rail_option, search_bar, section_title_icon, segmented, setting_card,
+    status_banner, toggle_view,
 };
 #[cfg(not(feature = "no-self-update"))]
 use crate::ui::widgets::controls::{progress_bar, spinner};
@@ -32,11 +33,15 @@ pub const CAT_SYNC: usize = 3;
 pub const CAT_AI: usize = 4;
 /// Index of the Memos category (rendered by `memos_ui`).
 pub const CAT_MEMOS: usize = 5;
+/// Index of the 快捷键 category (rendered by `keymap_ui`).
+pub const CAT_KEYMAP: usize = 6;
 /// Index of the 笔记库 category (rendered by `vaults_ui`).
 pub const CAT_LIBRARY: usize = 7;
+/// Index of the 安全与隐私 category (rendered by `security_ui`).
+pub const CAT_SECURITY: usize = 8;
 
 /// Category rows: (label, icon name).
-const CATEGORIES: [(&str, &str); 9] = [
+const CATEGORIES: [(&str, &str); 10] = [
     ("编辑器", "pencil"),
     ("外观", "palette"),
     ("目录与模板", "folder-open"),
@@ -45,6 +50,7 @@ const CATEGORIES: [(&str, &str); 9] = [
     ("随手记与待办", "checkbox"),
     ("快捷键", "keyboard"),
     ("笔记库", "book-2"),
+    ("安全与隐私", "shield"), // i18n-allow-cjk: category key; rendered via category_label()
     ("关于", "info-circle"),
 ];
 
@@ -58,7 +64,8 @@ fn category_subtitle(idx: usize) -> String {
         5 => crate::t!("settings-cat-desc-memos"),
         6 => crate::t!("settings-cat-desc-keymap"),
         7 => crate::t!("settings-cat-desc-vaults"),
-        8 => crate::t!("settings-cat-desc-about"),
+        8 => crate::t!("settings-cat-desc-security"),
+        9 => crate::t!("settings-cat-desc-about"),
         _ => String::new(),
     }
 }
@@ -74,6 +81,7 @@ pub fn category_label(idx: usize) -> String {
         5 => "settings-cat-memos",
         6 => "settings-cat-keymap",
         7 => "settings-cat-vaults",
+        8 => "settings-cat-security",
         _ => "settings-cat-about",
     };
     crate::t!(key)
@@ -114,14 +122,17 @@ pub struct SettingsState {
     pub template_folder_input: Option<Entity<crate::ui::widgets::LineInput>>,
     /// Input entity for attachment folder name.
     pub attach_folder_input: Option<Entity<crate::ui::widgets::LineInput>>,
-    /// Whether the daily date-format dropdown is open.
-    pub daily_format_open: bool,
-    /// Whether the daily note template dropdown is open.
-    pub daily_template_open: bool,
-    /// Whether the todo checklist template dropdown is open.
-    pub todo_template_open: bool,
-    /// Whether the inbox card template dropdown is open.
-    pub inbox_template_open: bool,
+    /// Open template picker modal for daily / todo / inbox template selection.
+    pub template_picker: Option<crate::ui::template_ui::TemplatePickerModal>,
+    /// Global search input in the settings sidebar.
+    pub search_input: Option<Entity<crate::ui::widgets::LineInput>>,
+    /// Current settings search query.
+    pub search_query: String,
+    /// Currently highlighted index in the settings search results list.
+    pub search_highlight: usize,
+    /// Scroll position of the settings search results list.
+    pub search_scroll: ScrollHandle,
+    pub _search_sub: Option<gpui::Subscription>,
     pub _daily_sub: Option<gpui::Subscription>,
     pub _inbox_sub: Option<gpui::Subscription>,
     pub _todo_sub: Option<gpui::Subscription>,
@@ -148,10 +159,12 @@ impl Default for SettingsState {
             todo_folder_input: None,
             template_folder_input: None,
             attach_folder_input: None,
-            daily_format_open: false,
-            daily_template_open: false,
-            todo_template_open: false,
-            inbox_template_open: false,
+            template_picker: None,
+            search_input: None,
+            search_query: String::new(),
+            search_highlight: 0,
+            search_scroll: ScrollHandle::default(),
+            _search_sub: None,
             _daily_sub: None,
             _inbox_sub: None,
             _todo_sub: None,
@@ -363,6 +376,53 @@ pub fn install(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
         },
     );
 
+    let search_input = cx.new(|cx| {
+        let mut input =
+            crate::ui::widgets::LineInput::new(cx, crate::t!("settings-search-placeholder"));
+        input.set_theme(t, cx);
+        input.set_borderless(true, cx);
+        input
+    });
+    let sub_search = cx.subscribe(
+        &search_input,
+        |this: &mut RustdianApp, _, ev: &crate::ui::widgets::LineInputEvent, cx| match ev {
+            crate::ui::widgets::LineInputEvent::Changed(text) => {
+                this.settings.search_query = text.clone();
+                this.settings.search_highlight = 0;
+                this.settings
+                    .search_scroll
+                    .set_offset(gpui::point(px(0.0), px(0.0)));
+                cx.notify();
+            }
+            crate::ui::widgets::LineInputEvent::Submit(_) => {
+                if crate::ui::settings_search::has_query(this) {
+                    let hits = crate::ui::settings_search::search(&this.settings.search_query);
+                    if let Some(hit) = hits
+                        .get(
+                            this.settings
+                                .search_highlight
+                                .min(hits.len().saturating_sub(1)),
+                        )
+                        .cloned()
+                    {
+                        crate::ui::settings_search::activate_hit(this, hit, cx);
+                    }
+                }
+            }
+            crate::ui::widgets::LineInputEvent::Cancel => {
+                if crate::ui::settings_search::has_query(this) {
+                    crate::ui::settings_search::clear_search(this, cx);
+                } else {
+                    this.settings.open = false;
+                    close_submodals(this);
+                }
+                cx.notify();
+            }
+        },
+    );
+
+    app.settings.search_input = Some(search_input);
+    app.settings._search_sub = Some(sub_search);
     app.settings.daily_folder_input = Some(daily_input);
     app.settings.inbox_folder_input = Some(inbox_input);
     app.settings.todo_folder_input = Some(todo_input);
@@ -375,24 +435,51 @@ pub fn install(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     app.settings._attach_sub = Some(sub_attach);
 }
 
+/// Closes every secondary modal owned by the settings dialog (font picker, template picker,
+/// keymap capture/confirm, AI provider editor, security enrollment wizard, QR export).
+pub fn close_submodals(app: &mut RustdianApp) {
+    app.settings.fonts.picker = None;
+    app.settings.fonts.number = None;
+    app.settings.template_picker = None;
+    app.settings.export_qr_open = false;
+    app.settings.search_query.clear();
+    app.settings.search_highlight = 0;
+    app.ext.security.settings.wizard = None;
+    app.ext.ai.settings.editing = None;
+    app.ext.ai.settings.test = crate::ui::ai_ui::settings::TestState::Idle;
+    crate::ui::keymap_ui::close_modals(app);
+}
+
 /// Keyboard handling while the dialog is open. Return true when the key was consumed.
 pub fn handle_key(app: &mut RustdianApp, ev: &KeyDownEvent) -> bool {
     if app.settings.open && ev.keystroke.key == "escape" {
         if crate::ui::fonts_ui::handle_escape(app) {
             return true;
         }
-        if app.settings.daily_format_open
-            || app.settings.daily_template_open
-            || app.settings.todo_template_open
-            || app.settings.inbox_template_open
-        {
-            app.settings.daily_format_open = false;
-            app.settings.daily_template_open = false;
-            app.settings.todo_template_open = false;
-            app.settings.inbox_template_open = false;
+        if app.settings.template_picker.is_some() {
+            app.settings.template_picker = None;
+            return true;
+        }
+        if app.ext.security.settings.wizard.is_some() {
+            app.ext.security.settings.wizard = None;
+            return true;
+        }
+        if app.ext.ai.settings.editing.is_some() {
+            app.ext.ai.settings.editing = None;
+            app.ext.ai.settings.test = crate::ui::ai_ui::settings::TestState::Idle;
+            return true;
+        }
+        if app.settings.export_qr_open {
+            app.settings.export_qr_open = false;
+            return true;
+        }
+        if !app.settings.search_query.trim().is_empty() {
+            app.settings.search_query.clear();
+            app.settings.search_highlight = 0;
             return true;
         }
         app.settings.open = false;
+        close_submodals(app);
         return true;
     }
     false
@@ -614,36 +701,108 @@ impl RustdianApp {
         let t = self.theme;
         let category = self.settings.category.min(CATEGORIES.len() - 1);
         let scrim = t.scrim;
+        let searching = crate::ui::settings_search::has_query(self);
+        let search_hits = if searching {
+            crate::ui::settings_search::search(&self.settings.search_query)
+        } else {
+            Vec::new()
+        };
+        let hit_counts = crate::ui::settings_search::category_hit_counts(&search_hits);
+
+        let search_widget = match &self.settings.search_input {
+            Some(inp) => {
+                let query_empty = self.settings.search_query.is_empty();
+                let placeholder = crate::t!("settings-search-placeholder");
+                inp.update(cx, |i, cx| {
+                    i.set_theme(t, cx);
+                    i.set_borderless(true, cx);
+                    i.set_placeholder(placeholder, cx);
+                    if query_empty && !i.text().is_empty() {
+                        i.set_text("", cx);
+                    }
+                });
+                let trailing = if searching {
+                    Some(
+                        icon_button_sized(
+                            &t,
+                            "x",
+                            IconBtnSize::Xs,
+                            cx.listener(|this, _, _, cx| {
+                                crate::ui::settings_search::clear_search(this, cx);
+                                cx.notify();
+                            }),
+                        )
+                        .into_any_element(),
+                    )
+                } else {
+                    None
+                };
+                search_bar(&t, inp.clone(), 32.0, searching, trailing)
+                    .w_full()
+                    .into_any_element()
+            }
+            None => div().into_any_element(),
+        };
 
         let mut nav = div()
             .flex()
             .flex_col()
             .gap(px(3.0))
-            .w(px(204.0))
+            .w(px(216.0))
             .flex_none()
             .h_full()
             .bg(t.panel)
             .border_r_1()
             .border_color(t.border_subtle)
             .px(px(12.0))
-            .py(px(14.0));
+            .py(px(12.0))
+            .child(div().w_full().pb(px(8.0)).child(search_widget));
         for (idx, (_name, ic)) in CATEGORIES.iter().enumerate() {
             let label = category_label(idx);
-            nav = nav.child(nav_row(&t, idx, &label, ic, idx == category, cx));
+            let count = searching.then(|| hit_counts.get(idx).copied().unwrap_or(0));
+            nav = nav.child(nav_row(
+                &t,
+                idx,
+                &label,
+                ic,
+                !searching && idx == category,
+                count,
+                cx,
+            ));
         }
 
-        let body: AnyElement = match category {
-            0 => editor_section(self, cx).into_any_element(),
-            1 => appearance_section(self, cx).into_any_element(),
-            2 => daily_section(self, cx).into_any_element(),
-            3 => crate::ui::sync_ui::render_settings_section(self, cx),
-            4 => crate::ui::ai_ui::render_settings_section(self, cx),
-            5 => crate::ui::memos_ui::render_settings_section(self, cx),
-            6 => crate::ui::keymap_ui::render_section(self, cx),
-            7 => crate::ui::vaults_ui::render_library_section(self, cx),
-            _ => about_section(self, cx).into_any_element(),
+        let (title, subtitle, content_area) = if searching {
+            let title = crate::t!("settings-search-title");
+            let subtitle = crate::t!("settings-search-subtitle", count = search_hits.len());
+            let area = crate::ui::settings_search::render_results(self, &search_hits, cx);
+            (title, subtitle, area)
+        } else {
+            let body: AnyElement = match category {
+                0 => editor_section(self, cx).into_any_element(),
+                1 => appearance_section(self, cx).into_any_element(),
+                2 => daily_section(self, cx).into_any_element(),
+                3 => crate::ui::sync_ui::render_settings_section(self, cx),
+                4 => crate::ui::ai_ui::render_settings_section(self, cx),
+                5 => crate::ui::memos_ui::render_settings_section(self, cx),
+                6 => crate::ui::keymap_ui::render_section(self, cx),
+                7 => crate::ui::vaults_ui::render_library_section(self, cx),
+                8 => crate::ui::security_ui::render_settings_section(self, cx),
+                _ => about_section(self, cx).into_any_element(),
+            };
+            let area = div()
+                .id("settings_body")
+                .flex_1()
+                .w_full()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.settings.scroll)
+                .pt(px(2.0))
+                .pb(px(24.0))
+                .pr(px(8.0))
+                .child(body)
+                .into_any_element();
+            (category_label(category), category_subtitle(category), area)
         };
-        let title = category_label(category);
 
         let close_btn = icon_button(
             &t,
@@ -682,7 +841,6 @@ impl RustdianApp {
             )
             .child(close_btn);
 
-        let subtitle = category_subtitle(category);
         let heading_row = div()
             .flex()
             .flex_col()
@@ -696,18 +854,7 @@ impl RustdianApp {
                 el.child(div().text_size(px(12.5)).text_color(t.tx3).child(subtitle))
             });
 
-        // The heading stays put; the section scrolls when it is taller than the pane.
-        let scroll_body = div()
-            .id("settings_body")
-            .flex_1()
-            .w_full()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.settings.scroll)
-            .pt(px(2.0))
-            .pb(px(24.0))
-            .pr(px(8.0))
-            .child(body);
+        // The heading stays put; the section (or search results) scrolls when taller than the pane.
         let main = div()
             .flex_1()
             .min_w_0()
@@ -719,7 +866,7 @@ impl RustdianApp {
             .overflow_hidden()
             .children(crate::ui::config_ui::banner(self, cx))
             .child(heading_row)
-            .child(scroll_body);
+            .child(content_area);
 
         let middle = div()
             .flex()
@@ -819,6 +966,14 @@ impl RustdianApp {
             .when(self.settings.export_qr_open, |d| {
                 d.child(crate::ui::export_config::render_modal(self, cx))
             })
+            .children(crate::ui::fonts_ui::render_picker_modal(self, cx))
+            .children(crate::ui::template_ui::render_settings_picker_modal(
+                self, cx,
+            ))
+            .children(crate::ui::ai_ui::settings::render_edit_modal(self, cx))
+            .children(crate::ui::security_ui::settings::render_wizard_modal(
+                self, cx,
+            ))
             .into_any_element()
     }
 }
@@ -842,6 +997,7 @@ fn nav_row(
     name: &str,
     ic: &str,
     on: bool,
+    match_count: Option<usize>,
     cx: &mut Context<RustdianApp>,
 ) -> Div {
     let is_light = t.mode == ThemeMode::Light;
@@ -871,13 +1027,20 @@ fn nav_row(
         } else {
             FontWeight::NORMAL
         })
+        .when(match_count == Some(0), |d| d.opacity(0.48))
         .child(icon(ic, 16.0, icon_color))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
+                .truncate()
                 .child(SharedString::from(name.to_string())),
         );
+    if let Some(count) = match_count
+        && count > 0
+    {
+        row = row.child(badge(t, &count.to_string(), BadgeKind::Accent));
+    }
     if on {
         row = row.bg(if is_light { t.ac } else { t.elevated });
         if !is_light {
@@ -889,11 +1052,9 @@ fn nav_row(
     row.on_mouse_down(
         MouseButton::Left,
         cx.listener(move |this, _, _, cx| {
+            crate::ui::settings_search::clear_search(this, cx);
             this.settings.category = idx;
-            this.settings.daily_format_open = false;
-            this.settings.daily_template_open = false;
-            this.settings.todo_template_open = false;
-            this.settings.inbox_template_open = false;
+            close_submodals(this);
             if idx == CAT_DAILY
                 && let Some(inp) = &this.settings.attach_folder_input
             {
@@ -918,15 +1079,6 @@ pub(crate) fn setting_row(
     last: bool,
 ) -> Div {
     form_row(t, title, desc, control, last)
-}
-
-/// Muted explanatory line.
-fn note(t: &ActiveTheme, text: &str) -> Div {
-    div()
-        .pt(px(10.0))
-        .text_size(px(12.0))
-        .text_color(t.tx3)
-        .child(SharedString::from(text.to_string()))
 }
 
 /// One theme preview card: a mini layout drawn with the theme's own colours.
@@ -1048,35 +1200,217 @@ fn theme_card(
 
 fn editor_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let t = app.theme;
-    let card = setting_card(&t)
-        .child(setting_row(
-            &t,
-            &crate::t!("settings-live-preview"),
-            &crate::t!("settings-live-preview-desc"),
-            toggle_view(&t, app.live_preview).on_mouse_down(
+    let live = app.live_preview;
+    let autoname_on =
+        crate::ui::files_ui::autoname::load(&app.vault.root_dir).auto_name_from_heading;
+
+    let (bn_title, bn_kind) = if live {
+        (crate::t!("settings-editor-status-live"), BadgeKind::Ok)
+    } else {
+        (
+            crate::t!("settings-editor-status-source"),
+            BadgeKind::Accent,
+        )
+    };
+    let bn_sub = if autoname_on {
+        crate::t!("settings-editor-status-sub-auto")
+    } else {
+        crate::t!("settings-editor-status-sub-manual")
+    };
+    let mode_opts = [
+        crate::t!("settings-editor-mode-live"),
+        crate::t!("settings-editor-mode-source"),
+    ];
+    let mode_seg = segmented(
+        &t,
+        &mode_opts,
+        usize::from(!live),
+        Rc::new(cx.listener(|this, idx: &usize, _, cx| {
+            this.live_preview = *idx == 0;
+            cx.notify();
+        })),
+    );
+    let banner = status_banner(
+        &t,
+        if live { "eye" } else { "code" },
+        &bn_title,
+        Some(&bn_sub),
+        bn_kind,
+        mode_seg,
+    );
+
+    // Visual preview cards for Live Preview vs Source Mode
+    let editor_mode_card = |id: &'static str,
+                            is_live_card: bool,
+                            title: String,
+                            desc: String,
+                            selected: bool,
+                            cx: &mut Context<RustdianApp>| {
+        let preview = if is_live_card {
+            div()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(5.0))
+                .w_full()
+                .h(px(62.0))
+                .px(px(12.0))
+                .rounded(px(6.0))
+                .bg(t.input_bg)
+                .child(div().w(px(86.0)).h(px(6.0)).rounded(px(3.0)).bg(t.ac))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(div().w(px(2.5)).h(px(16.0)).rounded_full().bg(t.ac_line))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.0))
+                                .child(div().w(px(116.0)).h(px(3.5)).rounded(px(2.0)).bg(t.tx3))
+                                .child(
+                                    div()
+                                        .w(px(78.0))
+                                        .h(px(3.5))
+                                        .rounded(px(2.0))
+                                        .bg(t.border_default),
+                                ),
+                        ),
+                )
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(2.0))
+                .w_full()
+                .h(px(62.0))
+                .px(px(12.0))
+                .rounded(px(6.0))
+                .bg(t.input_bg)
+                .font_family(SharedString::from(fonts::current().code_family.clone()))
+                .text_size(px(10.5))
+                .line_height(px(14.0))
+                .child(div().text_color(t.ac).child("# Heading"))
+                .child(div().text_color(t.tx2).child("> **quote** text"))
+                .child(div().text_color(t.tx3).child("- [x] markdown"))
+        };
+
+        div()
+            .id(id)
+            .flex()
+            .flex_1()
+            .flex_col()
+            .gap(px(8.0))
+            .p(px(10.0))
+            .rounded(px(10.0))
+            .bg(if selected { t.ac_soft } else { t.elevated })
+            .border_1()
+            .border_color(if selected { t.ac } else { t.border_default })
+            .cursor_pointer()
+            .hover(|s| s.border_color(t.ac_line))
+            .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.live_preview = !this.live_preview;
+                cx.listener(move |this, _, _, cx| {
+                    this.live_preview = is_live_card;
                     cx.notify();
                 }),
-            ),
-            false,
-        ))
+            )
+            .child(preview)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(icon(
+                                        if is_live_card { "eye" } else { "code" },
+                                        13.5,
+                                        if selected { t.ac } else { t.tx3 },
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(if selected { t.ac } else { t.tx })
+                                            .child(SharedString::from(title)),
+                                    ),
+                            )
+                            .when(selected, |d| d.child(icon("check", 13.5, t.ac))),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .line_height(px(16.0))
+                            .text_color(t.tx3)
+                            .child(SharedString::from(desc)),
+                    ),
+            )
+    };
+
+    let mode_card = setting_card(&t).py(px(12.0)).child(
+        div()
+            .flex()
+            .gap(px(10.0))
+            .w_full()
+            .child(editor_mode_card(
+                "editor-mode-live",
+                true,
+                crate::t!("settings-editor-mode-live"),
+                crate::t!("settings-editor-mode-live-desc"),
+                live,
+                cx,
+            ))
+            .child(editor_mode_card(
+                "editor-mode-source",
+                false,
+                crate::t!("settings-editor-mode-source"),
+                crate::t!("settings-editor-mode-source-desc"),
+                !live,
+                cx,
+            )),
+    );
+
+    let behavior_card = setting_card(&t)
         .child(setting_row(
             &t,
             &crate::t!("settings-autoname"),
             &crate::t!("settings-autoname-desc"),
-            toggle_view(
-                &t,
-                crate::ui::files_ui::autoname::load(&app.vault.root_dir).auto_name_from_heading,
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    crate::ui::files_ui::autoname::toggle(this);
-                    cx.notify();
-                }),
-            ),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(badge(
+                    &t,
+                    &crate::t!(if autoname_on {
+                        "settings-state-on"
+                    } else {
+                        "settings-state-off"
+                    }),
+                    if autoname_on {
+                        BadgeKind::Ok
+                    } else {
+                        BadgeKind::Neutral
+                    },
+                ))
+                .child(toggle_view(&t, autoname_on).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        crate::ui::files_ui::autoname::toggle(this);
+                        cx.notify();
+                    }),
+                )),
             false,
         ))
         .child(setting_row(
@@ -1100,12 +1434,95 @@ fn editor_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     div()
         .flex()
         .flex_col()
-        .child(card)
-        .child(note(&t, &crate::t!("settings-editor-shortcuts-hint")))
+        .w_full()
+        .pb(px(16.0))
+        .child(banner)
+        .child(section_title_icon(
+            &t,
+            Some("eye"),
+            &crate::t!("settings-editor-mode-section"),
+        ))
+        .child(mode_card)
+        .child(section_title_icon(
+            &t,
+            Some("pencil"),
+            &crate::t!("settings-editor-behavior-section"),
+        ))
+        .child(behavior_card)
+        .child(div().pt(px(12.0)).child(callout_banner(
+            &t,
+            "keyboard",
+            &crate::t!("settings-editor-shortcuts-hint"),
+            BadgeKind::Accent,
+        )))
 }
 
 fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let t = app.theme;
+    let cur_locale = crate::i18n::configured_locale();
+    let lang_label = crate::i18n::SUPPORTED_LOCALES
+        .iter()
+        .find(|(code, _)| *code == cur_locale)
+        .map(|(_, label)| *label)
+        .unwrap_or(&cur_locale);
+    let font_cfg = fonts::appearance();
+    let size_txt = if font_cfg.editor_font_size.fract() == 0.0 {
+        format!("{:.0}", font_cfg.editor_font_size)
+    } else {
+        format!("{:.1}", font_cfg.editor_font_size)
+    };
+    let lh_txt = format!("{:.2}", font_cfg.line_height)
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_string();
+
+    let banner = status_banner(
+        &t,
+        "palette",
+        &crate::t!(
+            "settings-appearance-status-title",
+            style = app.ui_style.localized_name(),
+            theme = t.kind.localized_name()
+        ),
+        Some(&crate::t!(
+            "settings-appearance-status-sub",
+            size = size_txt,
+            lh = lh_txt,
+            lang = lang_label
+        )),
+        BadgeKind::Accent,
+        button_sized(
+            &t,
+            &crate::t!("settings-open-style-guide"),
+            ButtonKind::Secondary,
+            ButtonSize::Small,
+            Some("sparkles"),
+            cx.listener(|this, _, _, cx| {
+                this.run_command(AppCommand::OpenStyleOnboarding);
+                cx.notify();
+            }),
+        ),
+    );
+
+    let mut style_cards = div().flex().w_full().gap(px(10.0));
+    for style in crate::theme::UiStyle::all() {
+        style_cards = style_cards.child(crate::ui::style_onboarding::style_preview_card(
+            &t,
+            style,
+            app.ui_style == style,
+            true,
+            cx,
+        ));
+    }
+    let style_block = form_block(
+        &t,
+        &crate::t!("settings-ui-style"),
+        &crate::t!("settings-ui-style-desc"),
+        Some("sparkles"),
+        style_cards,
+        false,
+    );
+
     let mut cards = div().flex().w_full().gap(px(10.0));
     for kind in ThemeKind::all() {
         cards = cards.child(theme_card(&t, kind, t.kind, cx));
@@ -1116,7 +1533,7 @@ fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         &crate::t!("settings-theme-desc"),
         Some("palette"),
         cards,
-        false,
+        true,
     );
 
     let left_toggle = toggle_view(&t, app.left_sidebar_open).on_mouse_down(
@@ -1134,65 +1551,37 @@ fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         }),
     );
 
-    let cur_locale = crate::i18n::configured_locale();
-    let mut lang_buttons = div().flex().flex_wrap().items_center().gap(px(6.0));
-    for (code, label) in crate::i18n::SUPPORTED_LOCALES {
-        let is_selected = cur_locale == code;
-        let btn = choice_chip(
-            &t,
-            label,
-            is_selected,
-            cx.listener(move |this, _, _, cx| {
+    let locale_labels: Vec<&str> = crate::i18n::SUPPORTED_LOCALES
+        .iter()
+        .map(|(_, label)| *label)
+        .collect();
+    let locale_idx = crate::i18n::SUPPORTED_LOCALES
+        .iter()
+        .position(|(code, _)| *code == cur_locale)
+        .unwrap_or(0);
+    let lang_seg = segmented(
+        &t,
+        &locale_labels,
+        locale_idx,
+        Rc::new(cx.listener(|this, idx: &usize, _, cx| {
+            if let Some((code, _)) = crate::i18n::SUPPORTED_LOCALES.get(*idx) {
                 crate::i18n::set_locale(code);
                 crate::config_store::sync_ui(this);
                 cx.notify();
-            }),
-        );
-        lang_buttons = lang_buttons.child(btn);
-    }
-
-    let lang_row = form_block(
-        &t,
-        &crate::t!("settings-language"),
-        &crate::t!("settings-language-desc"),
-        Some("globe"),
-        lang_buttons,
-        false,
+            }
+        })),
     );
 
-    let mut style_cards = div().flex().w_full().gap(px(10.0));
-    for style in crate::theme::UiStyle::all() {
-        style_cards = style_cards.child(crate::ui::style_onboarding::style_preview_card(
-            &t,
-            style,
-            app.ui_style == style,
-            true,
-            cx,
-        ));
-    }
-    let style_block = form_row_with_extra(
-        &t,
-        &crate::t!("settings-ui-style"),
-        &crate::t!("settings-ui-style-desc"),
-        button_sized(
-            &t,
-            &crate::t!("settings-open-style-guide"),
-            ButtonKind::Secondary,
-            ButtonSize::Small,
-            Some("sparkles"),
-            cx.listener(|this, _, _, cx| {
-                this.run_command(AppCommand::OpenStyleOnboarding);
-                cx.notify();
-            }),
-        ),
-        style_cards,
-        false,
-    );
+    let theme_card_group = setting_card(&t).child(style_block).child(theme_block);
 
-    let theme_card_group = setting_card(&t)
-        .child(style_block)
-        .child(theme_block)
-        .child(lang_row)
+    let layout_card = setting_card(&t)
+        .child(setting_row(
+            &t,
+            &crate::t!("settings-language"),
+            &crate::t!("settings-language-desc"),
+            lang_seg,
+            false,
+        ))
         .child(setting_row(
             &t,
             &crate::t!("settings-show-left-sidebar"),
@@ -1212,11 +1601,20 @@ fn appearance_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .flex()
         .flex_col()
         .w_full()
-        .child(
-            section_title_icon(&t, Some("palette"), &crate::t!("settings-theme-section"))
-                .pt(px(4.0)),
-        )
+        .pb(px(16.0))
+        .child(banner)
+        .child(section_title_icon(
+            &t,
+            Some("palette"),
+            &crate::t!("settings-theme-section"),
+        ))
         .child(theme_card_group)
+        .child(section_title_icon(
+            &t,
+            Some("layout-sidebar"),
+            &crate::t!("settings-layout-section"),
+        ))
+        .child(layout_card)
         .child(crate::ui::fonts_ui::render_section(app, cx))
 }
 
@@ -1245,7 +1643,7 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     }
 
     // 1. Daily folder row
-    let mut folder_presets = div().flex().flex_wrap().items_center().gap(px(6.0));
+    let mut folder_presets = option_rail(&t);
     let mut daily_candidates: Vec<String> =
         FOLDER_PRESETS.iter().map(|s| (*s).to_string()).collect();
     for f in &top_folders {
@@ -1259,8 +1657,9 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     for name in daily_candidates {
         let on = name == daily.folder;
         let name_click = name.clone();
-        folder_presets = folder_presets.child(choice_chip(
+        folder_presets = folder_presets.child(rail_option(
             &t,
+            Some("folder"),
             &name,
             on,
             cx.listener(move |this, _, _, cx| {
@@ -1291,12 +1690,13 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             inbox_candidates.push(f.clone());
         }
     }
-    let mut inbox_presets = div().flex().flex_wrap().items_center().gap(px(6.0));
+    let mut inbox_presets = option_rail(&t);
     for name in inbox_candidates {
         let on = name == inbox_cfg.folder;
         let name_click = name.clone();
-        inbox_presets = inbox_presets.child(choice_chip(
+        inbox_presets = inbox_presets.child(rail_option(
             &t,
+            Some("folder"),
             &name,
             on,
             cx.listener(move |this, _, _, cx| {
@@ -1329,12 +1729,13 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             todo_candidates.push(f.clone());
         }
     }
-    let mut todo_presets = div().flex().flex_wrap().items_center().gap(px(6.0));
+    let mut todo_presets = option_rail(&t);
     for name in todo_candidates {
         let on = name == inbox_cfg.todo_folder;
         let name_click = name.clone();
-        todo_presets = todo_presets.child(choice_chip(
+        todo_presets = todo_presets.child(rail_option(
             &t,
+            Some("folder"),
             &name,
             on,
             cx.listener(move |this, _, _, cx| {
@@ -1363,53 +1764,49 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let attach_uses_name = attach_mode == 1 || attach_mode == 3;
     let attach_cur_name = crate::ui::attach_ui::settings::folder_name(&attach_settings.folder);
 
-    let mut attach_extra = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap(px(8.0));
-    let mut mode_chips = div().flex().flex_wrap().items_center().gap(px(6.0));
-    for (idx, label) in [
-        (1usize, "固定目录"),
-        (2usize, "同目录"),
-        (3usize, "笔记子目录"),
-        (0usize, "根目录"),
-    ] {
-        let on = attach_mode == idx;
-        mode_chips = mode_chips.child(choice_chip(
-            &t,
-            label,
-            on,
-            cx.listener(move |this, _, _, cx| {
-                let current_name = this
-                    .settings
-                    .attach_folder_input
-                    .as_ref()
-                    .map(|i| i.read(cx).text())
-                    .unwrap_or_else(|| {
-                        crate::ui::attach_ui::settings::folder_name(
-                            &this.ext.attach.settings.folder,
-                        )
-                    });
-                let next = crate::ui::attach_ui::settings::folder_for(idx, &current_name);
-                this.ext.attach.settings.folder = next.clone();
-                let _ = crate::ui::attach_ui::settings::save(
-                    &this.vault.root_dir,
-                    &this.ext.attach.settings,
-                );
-                let display = crate::ui::attach_ui::settings::folder_name(&next);
-                if let Some(inp) = &this.settings.attach_folder_input {
-                    inp.update(cx, |i, cx| i.set_text(&display, cx));
-                }
-                cx.notify();
-            }),
-        ));
-    }
-    attach_extra = attach_extra.child(mode_chips);
+    let mode_order = [1usize, 2usize, 3usize, 0usize];
+    let mode_labels = [
+        crate::t!("settings-attach-mode-fixed"),
+        crate::t!("settings-attach-mode-same"),
+        crate::t!("settings-attach-mode-sub"),
+        crate::t!("settings-attach-mode-root"),
+    ];
+    let mode_selected = mode_order
+        .iter()
+        .position(|&m| m == attach_mode)
+        .unwrap_or(0);
+    let mode_seg = segmented(
+        &t,
+        &mode_labels,
+        mode_selected,
+        Rc::new(cx.listener(move |this, pos: &usize, _, cx| {
+            let idx = mode_order.get(*pos).copied().unwrap_or(1);
+            let current_name = this
+                .settings
+                .attach_folder_input
+                .as_ref()
+                .map(|i| i.read(cx).text())
+                .unwrap_or_else(|| {
+                    crate::ui::attach_ui::settings::folder_name(&this.ext.attach.settings.folder)
+                });
+            let next = crate::ui::attach_ui::settings::folder_for(idx, &current_name);
+            this.ext.attach.settings.folder = next.clone();
+            let _ = crate::ui::attach_ui::settings::save(
+                &this.vault.root_dir,
+                &this.ext.attach.settings,
+            );
+            let display = crate::ui::attach_ui::settings::folder_name(&next);
+            if let Some(inp) = &this.settings.attach_folder_input {
+                inp.update(cx, |i, cx| i.set_text(&display, cx));
+            }
+            cx.notify();
+        })),
+    );
+
+    let mut attach_extra = div().flex().flex_col().gap(px(8.0)).child(mode_seg);
 
     if attach_uses_name {
-        let mut attach_name_chips = div().flex().flex_wrap().items_center().gap(px(6.0));
+        let mut attach_name_chips = option_rail(&t);
         let mut attach_candidates: Vec<String> =
             ATTACH_PRESETS.iter().map(|s| (*s).to_string()).collect();
         for f in &top_folders {
@@ -1423,8 +1820,9 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         for name in attach_candidates {
             let on = name == attach_cur_name;
             let name_click = name.clone();
-            attach_name_chips = attach_name_chips.child(choice_chip(
+            attach_name_chips = attach_name_chips.child(rail_option(
                 &t,
+                Some("folder"),
                 &name,
                 on,
                 cx.listener(move |this, _, _, cx| {
@@ -1458,15 +1856,16 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             })
             .into_any_element()
     } else {
-        div()
-            .text_size(px(12.0))
-            .text_color(t.tx3)
-            .child(if attach_mode == 0 {
-                "直接存放在笔记库根目录"
+        badge(
+            &t,
+            &crate::t!(if attach_mode == 0 {
+                "settings-attach-mode-root-hint"
             } else {
-                "与当前笔记放在同一目录"
-            })
-            .into_any_element()
+                "settings-attach-mode-same-hint"
+            }),
+            BadgeKind::Neutral,
+        )
+        .into_any_element()
     };
 
     let dirs_card = setting_card(&t)
@@ -1504,49 +1903,34 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             true,
         ));
 
-    // Date format select + templates card
-    let mut format_options: Vec<&str> = DATE_FORMAT_PRESETS.to_vec();
-    if !format_options.contains(&daily.date_format.as_str()) {
-        format_options.push(daily.date_format.as_str());
-    }
-    let fmt_selected = format_options
+    // Date format preset rail + templates card
+    let mut format_options: Vec<String> = DATE_FORMAT_PRESETS
         .iter()
-        .position(|f| *f == daily.date_format)
-        .unwrap_or(0);
-    let owned_formats: Vec<String> = format_options.iter().map(|s| (*s).to_string()).collect();
-    let on_pick_format = Rc::new(cx.listener(move |this, idx: &usize, _, cx| {
-        if let Some(fmt) = owned_formats.get(*idx).cloned() {
-            this.update_daily(|d| d.date_format = fmt);
-        }
-        this.settings.daily_format_open = false;
-        cx.notify();
-    }));
-
-    let format_select = select(
-        &t,
-        &format_options,
-        fmt_selected,
-        app.settings.daily_format_open,
-        fmt_selected,
-        220.0,
-        cx.listener(|this, _, _, cx| {
-            this.settings.daily_format_open = true;
-            this.settings.daily_template_open = false;
-            this.settings.todo_template_open = false;
-            this.settings.inbox_template_open = false;
-            cx.notify();
-        }),
-        cx.listener(|this, _, _, cx| {
-            this.settings.daily_format_open = false;
-            cx.notify();
-        }),
-        on_pick_format,
-    );
+        .map(|s| (*s).to_string())
+        .collect();
+    if !format_options.iter().any(|f| f == &daily.date_format) {
+        format_options.push(daily.date_format.clone());
+    }
+    let mut format_rail = option_rail(&t);
+    for fmt in format_options {
+        let on = fmt == daily.date_format;
+        let pick_fmt = fmt.clone();
+        format_rail = format_rail.child(rail_option(
+            &t,
+            Some("calendar"),
+            &fmt,
+            on,
+            cx.listener(move |this, _, _, cx| {
+                this.update_daily(|d| d.date_format = pick_fmt.clone());
+                cx.notify();
+            }),
+        ));
+    }
     let example = date_format_example(Date::today(), &daily.date_format);
-    let format_desc = format!(
-        "{} · {}",
-        crate::t!("settings-daily-format-desc"),
-        crate::t!("settings-daily-format-example", example = example.as_str())
+    let format_badge = badge(
+        &t,
+        &crate::t!("settings-daily-format-example", example = example.as_str()),
+        BadgeKind::Accent,
     );
 
     let init_templates_btn = button_sized(
@@ -1565,11 +1949,12 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     );
 
     let templates_card = setting_card(&t)
-        .child(setting_row(
+        .child(form_row_with_extra(
             &t,
             &crate::t!("settings-daily-format"),
-            &format_desc,
-            format_select,
+            &crate::t!("settings-daily-format-desc"),
+            format_badge,
+            format_rail,
             false,
         ))
         .child(crate::ui::template_ui::daily_template_row(app, cx))
@@ -1583,17 +1968,44 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             true,
         ));
 
+    let daily_banner = status_banner(
+        &t,
+        "folder-open",
+        &crate::t!("settings-daily-status-title"),
+        Some(&crate::t!(
+            "settings-daily-status-sub",
+            daily = daily.folder.as_str(),
+            inbox = inbox_cfg.folder.as_str(),
+            todo = inbox_cfg.todo_folder.as_str()
+        )),
+        BadgeKind::Accent,
+        button_sized(
+            &t,
+            &crate::t!("settings-daily-init-templates-btn"),
+            ButtonKind::Secondary,
+            ButtonSize::Small,
+            Some("sparkles"),
+            cx.listener(|this, _, _, cx| {
+                crate::ui::template_ui::run(
+                    this,
+                    crate::ui::template_ui::Command::InitStandardTemplates,
+                    cx,
+                );
+            }),
+        ),
+    );
+
     div()
         .flex()
         .flex_col()
-        .child(
-            section_title_icon(
-                &t,
-                Some("folder-open"),
-                &crate::t!("settings-daily-section-dirs"),
-            )
-            .pt(px(4.0)),
-        )
+        .w_full()
+        .pb(px(16.0))
+        .child(daily_banner)
+        .child(section_title_icon(
+            &t,
+            Some("folder-open"),
+            &crate::t!("settings-daily-section-dirs"),
+        ))
         .child(dirs_card)
         .child(section_title_icon(
             &t,
@@ -1611,56 +2023,144 @@ fn daily_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
 
 fn about_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let t = app.theme;
-    let brand_card = setting_card(&t).py(px(16.0)).gap(px(10.0)).child(
+    let brand_card = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(16.0))
+        .w_full()
+        .px(px(18.0))
+        .py(px(16.0))
+        .rounded(px(crate::theme::RADIUS_L))
+        .bg(t.ac_soft)
+        .border_1()
+        .border_color(t.ac_line)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(14.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(58.0))
+                        .rounded(px(14.0))
+                        .bg(t.elevated)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .shadow(t.shadow_control())
+                        .child(img("logo/icon-64.png").size(px(46.0)).flex_none()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(
+                                    div()
+                                        .font_family(display_family(&t))
+                                        .text_size(px(20.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(t.tx)
+                                        .child(SharedString::from(crate::t!(
+                                            "settings-about-brand"
+                                        ))),
+                                )
+                                .child(badge(
+                                    &t,
+                                    &format!("v{}", env!("CARGO_PKG_VERSION")),
+                                    BadgeKind::Accent,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(t.tx2)
+                                .child(SharedString::from(crate::t!("settings-about-subtitle"))),
+                        ),
+                ),
+        )
+        .child(badge(
+            &t,
+            &crate::t!("settings-about-offline-badge"),
+            BadgeKind::Ok,
+        ));
+
+    let pillar_card = |ic: &str, kind: BadgeKind, title_key: &str, desc_key: &str| {
         div()
             .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(14.0))
+            .flex_1()
+            .min_w_0()
+            .flex_col()
+            .gap(px(8.0))
+            .p(px(12.0))
+            .rounded(px(10.0))
+            .bg(t.elevated)
+            .border_1()
+            .border_color(t.border_subtle)
+            .child(icon_badge_box(&t, ic, kind, 30.0))
             .child(
                 div()
                     .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(14.0))
-                    .child(img("logo/icon-64.png").size(px(56.0)).flex_none())
+                    .flex_col()
+                    .gap(px(2.0))
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.0))
-                            .child(
-                                div()
-                                    .font_family(display_family(&t))
-                                    .text_size(px(20.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(t.tx)
-                                    .child(SharedString::from(crate::t!("settings-about-brand"))),
-                            )
-                            .child(
-                                div().text_size(px(12.5)).text_color(t.tx3).child(
-                                    SharedString::from(crate::t!("settings-about-subtitle")),
-                                ),
-                            ),
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(t.tx)
+                            .child(SharedString::from(crate::t!(title_key))),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .line_height(px(16.0))
+                            .text_color(t.tx3)
+                            .child(SharedString::from(crate::t!(desc_key))),
                     ),
             )
-            .child(
-                div()
-                    .text_size(px(12.5))
-                    .text_color(t.tx2)
-                    .child(SharedString::from(format!(
-                        "{} v{}",
-                        crate::t!("update-current-version"),
-                        env!("CARGO_PKG_VERSION")
-                    ))),
-            ),
-    );
+    };
+    let pillars = div()
+        .flex()
+        .gap(px(10.0))
+        .w_full()
+        .pt(px(12.0))
+        .child(pillar_card(
+            "file-text",
+            BadgeKind::Accent,
+            "settings-about-pill-md-title",
+            "settings-about-pill-md-desc",
+        ))
+        .child(pillar_card(
+            "shield",
+            BadgeKind::Ok,
+            "settings-about-pill-privacy-title",
+            "settings-about-pill-privacy-desc",
+        ))
+        .child(pillar_card(
+            "sparkles",
+            BadgeKind::Warn,
+            "settings-about-pill-crypto-title",
+            "settings-about-pill-crypto-desc",
+        ));
 
     div()
         .flex()
         .flex_col()
+        .w_full()
+        .pb(px(16.0))
         .child(brand_card)
+        .child(pillars)
         .child(section_title_icon(
             &t,
             Some("refresh"),
@@ -1677,27 +2177,32 @@ fn about_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
 
 fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
     let t = app.theme;
-    let managed_card = || {
-        setting_card(&t).py(px(14.0)).gap(px(10.0)).child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx)
-                        .child(SharedString::from(crate::t!("update-managed-by-pkg"))),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(t.tx3)
-                        .child(SharedString::from(crate::t!("update-managed-by-pkg-desc"))),
-                ),
-        )
-    };
+    let managed_card =
+        || {
+            setting_card(&t).py(px(14.0)).gap(px(10.0)).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(icon_badge_box(&t, "info-circle", BadgeKind::Neutral, 32.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(t.tx)
+                                    .child(SharedString::from(crate::t!("update-managed-by-pkg"))),
+                            )
+                            .child(div().text_size(px(12.0)).text_color(t.tx3).child(
+                                SharedString::from(crate::t!("update-managed-by-pkg-desc")),
+                            )),
+                    ),
+            )
+        };
 
     #[cfg(feature = "no-self-update")]
     {
@@ -1731,19 +2236,26 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                         .child(
                             div()
                                 .flex()
-                                .flex_col()
-                                .gap(px(2.0))
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(icon_badge_box(&t, "refresh", BadgeKind::Accent, 32.0))
                                 .child(
                                     div()
-                                        .text_size(px(13.5))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(t.tx)
-                                        .child(SharedString::from(crate::t!("update-channel"))),
-                                )
-                                .child(
-                                    div().text_size(px(12.0)).text_color(t.tx3).child(
-                                        SharedString::from(crate::t!("update-channel-desc")),
-                                    ),
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.0))
+                                        .child(
+                                            div()
+                                                .text_size(px(13.5))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(t.tx)
+                                                .child(SharedString::from(crate::t!(
+                                                    "update-channel"
+                                                ))),
+                                        )
+                                        .child(div().text_size(px(12.0)).text_color(t.tx3).child(
+                                            SharedString::from(crate::t!("update-channel-desc")),
+                                        )),
                                 ),
                         )
                         .child(btn),
@@ -1754,7 +2266,17 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .child(spinner(&t, 16.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(32.0))
+                            .rounded(px(RADIUS_M))
+                            .bg(t.ac_soft)
+                            .child(spinner(&t, 16.0)),
+                    )
                     .child(
                         div()
                             .text_size(px(13.0))
@@ -1777,17 +2299,32 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap(px(12.0))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(8.0))
-                                .child(icon("check", 16.0, t.ac))
+                                .gap(px(10.0))
+                                .child(icon_badge_box(&t, "check", BadgeKind::Ok, 32.0))
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
-                                        .text_color(t.tx)
-                                        .child(SharedString::from(crate::t!("update-up-to-date"))),
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        .child(
+                                            div()
+                                                .text_size(px(13.0))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(t.tx)
+                                                .child(SharedString::from(crate::t!(
+                                                    "update-up-to-date"
+                                                ))),
+                                        )
+                                        .child(badge(
+                                            &t,
+                                            &crate::t!("settings-about-status-latest"),
+                                            BadgeKind::Ok,
+                                        )),
                                 ),
                         )
                         .child(recheck),
@@ -1816,30 +2353,42 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap(px(12.0))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(8.0))
-                                .child(icon("arrow-up", 18.0, t.ac))
+                                .gap(px(10.0))
+                                .child(icon_badge_box(&t, "arrow-up", BadgeKind::Accent, 32.0))
                                 .child(
                                     div()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_size(px(14.0))
-                                        .text_color(t.tx)
-                                        .child(SharedString::from(format!(
-                                            "发现新版本 v{}",
-                                            info.version
-                                        ))),
-                                )
-                                .when(!size_text.is_empty(), |d| {
-                                    d.child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(t.tx3)
-                                            .child(SharedString::from(size_text)),
-                                    )
-                                }),
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_size(px(14.0))
+                                                .text_color(t.tx)
+                                                .child(SharedString::from(format!(
+                                                    "发现新版本 v{}",
+                                                    info.version
+                                                ))),
+                                        )
+                                        .child(badge(
+                                            &t,
+                                            &crate::t!("settings-about-status-available"),
+                                            BadgeKind::Accent,
+                                        ))
+                                        .when(!size_text.is_empty(), |d| {
+                                            d.child(
+                                                div()
+                                                    .text_size(px(12.0))
+                                                    .text_color(t.tx3)
+                                                    .child(SharedString::from(size_text)),
+                                            )
+                                        }),
+                                ),
                         )
                         .child(dl_btn),
                 );
@@ -1884,13 +2433,25 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                                 .justify_between()
                                 .child(
                                     div()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_size(px(13.5))
-                                        .text_color(t.tx)
-                                        .child(SharedString::from(format!(
-                                            "正在下载更新 v{}…",
-                                            version
-                                        ))),
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(10.0))
+                                        .child(icon_badge_box(
+                                            &t,
+                                            "download",
+                                            BadgeKind::Accent,
+                                            30.0,
+                                        ))
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_size(px(13.5))
+                                                .text_color(t.tx)
+                                                .child(SharedString::from(format!(
+                                                    "正在下载更新 v{}…",
+                                                    version
+                                                ))),
+                                        ),
                                 )
                                 .child(div().text_size(px(12.0)).text_color(t.tx2).child(
                                     SharedString::from(format!(
@@ -1922,30 +2483,39 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap(px(12.0))
                         .child(
                             div()
                                 .flex()
-                                .flex_col()
-                                .gap(px(2.0))
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(icon_badge_box(&t, "check", BadgeKind::Ok, 32.0))
                                 .child(
                                     div()
                                         .flex()
-                                        .items_center()
-                                        .gap(px(6.0))
-                                        .child(icon("check", 16.0, t.ac))
+                                        .flex_col()
+                                        .gap(px(2.0))
                                         .child(
                                             div()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_size(px(13.5))
-                                                .text_color(t.tx)
-                                                .child(SharedString::from(ready_title)),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .text_color(t.tx3)
-                                        .child(SharedString::from(crate::t!("update-ready-desc"))),
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(8.0))
+                                                .child(
+                                                    div()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_size(px(13.5))
+                                                        .text_color(t.tx)
+                                                        .child(SharedString::from(ready_title)),
+                                                )
+                                                .child(badge(
+                                                    &t,
+                                                    &crate::t!("settings-about-status-ready"),
+                                                    BadgeKind::Ok,
+                                                )),
+                                        )
+                                        .child(div().text_size(px(12.0)).text_color(t.tx3).child(
+                                            SharedString::from(crate::t!("update-ready-desc")),
+                                        )),
                                 ),
                         )
                         .child(restart_btn),
@@ -1967,16 +2537,31 @@ fn update_block(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap(px(12.0))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(8.0))
-                                .child(icon("alert-triangle", 16.0, t.danger))
+                                .gap(px(10.0))
+                                .child(icon_badge_box(
+                                    &t,
+                                    "alert-triangle",
+                                    BadgeKind::Danger,
+                                    32.0,
+                                ))
                                 .child(
-                                    div().text_size(px(12.5)).text_color(t.tx2).child(
-                                        SharedString::from(format!("更新出错: {err_clone}")),
-                                    ),
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.0))
+                                        .child(badge(
+                                            &t,
+                                            &crate::t!("settings-about-status-failed"),
+                                            BadgeKind::Danger,
+                                        ))
+                                        .child(div().text_size(px(12.5)).text_color(t.tx2).child(
+                                            SharedString::from(format!("更新出错: {err_clone}")),
+                                        )),
                                 ),
                         )
                         .child(retry_btn),
@@ -2045,6 +2630,7 @@ mod tests {
         assert_eq!(CAT_AI, CAT_SYNC + 1);
         assert_eq!(CAT_MEMOS, CAT_AI + 1);
         assert_eq!(CATEGORIES[CAT_MEMOS + 1].0, "快捷键");
-        assert_eq!(CATEGORIES.len(), 9);
+        assert_eq!(CATEGORIES[CAT_SECURITY].0, "安全与隐私");
+        assert_eq!(CATEGORIES.len(), 10);
     }
 }

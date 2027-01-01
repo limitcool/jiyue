@@ -20,10 +20,11 @@ use crate::RustdianApp;
 use crate::theme::ActiveTheme;
 use crate::ui::ext::ToastKind;
 use crate::ui::icons::icon;
-use crate::ui::widgets::controls::{PickIndex, choice_chip};
+use crate::ui::widgets::controls::{PickIndex, option_rail, rail_option};
 use crate::ui::widgets::{
-    BadgeKind, ButtonKind, LineInput, badge, button, callout_banner, form_block, form_row,
-    icon_button, removable_tag_chip, section_title_icon, segmented, setting_card, toggle,
+    BadgeKind, ButtonKind, LineInput, badge, button, callout_banner, form_block, icon_badge_box,
+    icon_button, modal, removable_tag_chip, section_title_icon, segmented, setting_card,
+    status_banner, toggle,
 };
 
 /// Outcome of the connection test shown next to its button.
@@ -577,35 +578,57 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     let t = app.theme;
     let s = &app.ext.ai;
     let cfg = &s.config;
-    let mut col = div().flex().flex_col().gap(px(2.0)).pb(px(14.0));
+    let eff = effective_config(s);
+    let mut col = div().flex().flex_col().gap(px(2.0)).w_full().pb(px(16.0));
 
-    col = col.child(setting_card(&t).child(form_row(
+    let master_toggle = toggle(
         &t,
-        &crate::t!("ai-enable"),
-        &crate::t!("ai-enable-desc"),
-        toggle(
-            &t,
-            cfg.enabled,
-            cx.listener(|this, _: &MouseDownEvent, _, cx| toggle_enabled(this, cx)),
-        ),
-        true,
-    )));
+        cfg.enabled,
+        cx.listener(|this, _: &MouseDownEvent, _, cx| toggle_enabled(this, cx)),
+    );
+    let active_chat_name = eff.chat_provider().map(|p| p.name.clone());
+    let provider_count = eff.providers.len();
+    let (bn_title, bn_sub, bn_kind) = if !cfg.enabled {
+        (
+            crate::t!("ai-status-off-title"),
+            crate::t!("ai-status-off-sub"),
+            BadgeKind::Neutral,
+        )
+    } else if let Some(name) = active_chat_name {
+        (
+            crate::t!("ai-status-ready-title", provider = name),
+            crate::t!("ai-status-ready-sub", count = provider_count),
+            BadgeKind::Ok,
+        )
+    } else {
+        (
+            crate::t!("ai-status-no-provider-title"),
+            crate::t!("ai-status-ready-sub", count = provider_count),
+            BadgeKind::Warn,
+        )
+    };
+    col = col.child(status_banner(
+        &t,
+        "sparkles",
+        &bn_title,
+        Some(&bn_sub),
+        bn_kind,
+        master_toggle,
+    ));
+
     if let Some(err) = &s.config_error {
-        col = col.child(
-            div()
-                .py(px(6.0))
-                .text_size(px(12.0))
-                .text_color(t.danger)
-                .child(format!("AI 设置文件无法读取，已使用默认设置：{err}")),
-        );
+        col = col.child(div().pt(px(8.0)).child(callout_banner(
+            &t,
+            "alert-triangle",
+            &format!("AI 设置文件无法读取，已使用默认设置：{err}"),
+            BadgeKind::Danger,
+        )));
     }
     if let Some(n) = &s.settings.notice {
         col = col.child(
             div()
-                .py(px(4.0))
-                .text_size(px(12.0))
-                .text_color(t.ok)
-                .child(n.clone()),
+                .pt(px(8.0))
+                .child(callout_banner(&t, "check", n, BadgeKind::Ok)),
         );
     }
 
@@ -650,21 +673,20 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         Some("plus"),
         cx.listener(|this, _: &MouseDownEvent, _, cx| begin_edit(this, None, cx)),
     )));
-    if s.settings.editing.is_some() {
-        col = col.child(render_form(app, cx));
-    }
 
     // Active providers.
-    let chat_options: Vec<(String, String)> = effective_config(s)
+    let chat_options: Vec<(String, String)> = eff
         .providers
         .iter()
         .map(|p| (p.id.clone(), p.name.clone()))
         .collect();
-    let active_chat = effective_config(s).active_chat;
-    let mut chat_row = div().flex().flex_wrap().gap(px(6.0));
+    let active_chat = eff.active_chat.clone();
+    let mut chat_row = option_rail(&t).w_full();
     if chat_options.is_empty() {
         chat_row = chat_row.child(
             div()
+                .px(px(6.0))
+                .py(px(2.0))
                 .text_size(px(12.5))
                 .text_color(t.tx3)
                 .child(SharedString::from(crate::t!("ai-add-service-first"))),
@@ -673,8 +695,9 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     for (id, name) in &chat_options {
         let on = active_chat.as_deref() == Some(id.as_str());
         let pick = id.clone();
-        chat_row = chat_row.child(choice_chip(
+        chat_row = chat_row.child(rail_option(
             &t,
+            Some("sparkles"),
             name,
             on,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -683,16 +706,17 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         ));
     }
 
-    let embed_options: Vec<(String, String)> = effective_config(s)
+    let embed_options: Vec<(String, String)> = eff
         .providers
         .iter()
         .filter(|p| p.embedding_config().is_some())
         .map(|p| (p.id.clone(), p.name.clone()))
         .collect();
-    let active_embed = effective_config(s).active_embedding;
-    let mut embed_row = div().flex().flex_wrap().gap(px(6.0));
-    embed_row = embed_row.child(choice_chip(
+    let active_embed = eff.active_embedding.clone();
+    let mut embed_row = option_rail(&t).w_full();
+    embed_row = embed_row.child(rail_option(
         &t,
+        Some("minus"),
         &crate::t!("ai-do-not-use"),
         active_embed.is_none(),
         cx.listener(|this, _: &MouseDownEvent, _, cx| set_active_embedding(this, None, cx)),
@@ -700,8 +724,9 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     for (id, name) in &embed_options {
         let on = active_embed.as_deref() == Some(id.as_str());
         let pick = id.clone();
-        embed_row = embed_row.child(choice_chip(
+        embed_row = embed_row.child(rail_option(
             &t,
+            Some("database"),
             name,
             on,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -769,6 +794,15 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
 
     // Index & Privacy.
     let (status, is_error) = status_text(app);
+    let idx_kind = if is_error {
+        BadgeKind::Danger
+    } else if s.index.running.is_some() {
+        BadgeKind::Warn
+    } else if s.index.stats.is_some() && cfg.enabled {
+        BadgeKind::Ok
+    } else {
+        BadgeKind::Neutral
+    };
     let index_card = setting_card(&t).child(
         div()
             .flex()
@@ -781,21 +815,30 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                     .flex()
                     .flex_1()
                     .min_w_0()
-                    .flex_col()
-                    .gap(px(3.0))
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(icon_badge_box(&t, "database", idx_kind, 32.0))
                     .child(
                         div()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if is_error { t.danger } else { t.tx })
-                            .child(status),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .line_height(px(17.0))
-                            .text_color(t.tx3)
-                            .child(SharedString::from(crate::t!("ai-index-desc"))),
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_col()
+                            .gap(px(3.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(if is_error { t.danger } else { t.tx })
+                                    .child(status),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .line_height(px(17.0))
+                                    .text_color(t.tx3)
+                                    .child(SharedString::from(crate::t!("ai-index-desc"))),
+                            ),
                     ),
             )
             .child(button(
@@ -843,9 +886,9 @@ fn provider_row(app: &RustdianApp, p: &ProviderEntry, cx: &mut Context<RustdianA
         .unwrap_or(false);
     let is_quick_testing = app.ext.ai.settings.quick_testing.as_deref() == Some(&p.id);
 
-    let (kind_label, kind_badge) = match p.kind {
-        ProviderKind::OpenAiCompatible => ("OpenAI", BadgeKind::Ok),
-        ProviderKind::Anthropic => ("Anthropic", BadgeKind::Accent),
+    let (kind_label, kind_badge, kind_icon) = match p.kind {
+        ProviderKind::OpenAiCompatible => ("OpenAI", BadgeKind::Ok, "sparkles"),
+        ProviderKind::Anthropic => ("Anthropic", BadgeKind::Accent, "cpu"),
     };
 
     let edit_id = p.id.clone();
@@ -855,42 +898,52 @@ fn provider_row(app: &RustdianApp, p: &ProviderEntry, cx: &mut Context<RustdianA
     div()
         .flex()
         .flex_col()
-        .gap(px(6.0))
+        .gap(px(8.0))
         .p(px(14.0))
         .mb(px(8.0))
         .rounded(px(10.0))
         .bg(t.elevated)
         .border_1()
         .border_color(if is_active_chat {
-            t.ac
+            t.ac_line
         } else {
             t.border_subtle
         })
+        .shadow(t.shadow_control())
         .child(
-            // Header: 名称 + 协议徽章 + 激活状态 + 右侧快捷按钮
+            // Header: 图标块 + 名称 + 协议徽章 + 激活状态 + 右侧快捷按钮
             div()
                 .flex()
                 .items_center()
                 .justify_between()
+                .gap(px(10.0))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.0))
+                        .gap(px(10.0))
+                        .child(icon_badge_box(&t, kind_icon, kind_badge, 32.0))
                         .child(
                             div()
-                                .font_weight(FontWeight::BOLD)
-                                .text_size(px(13.5))
-                                .text_color(t.tx)
-                                .child(p.name.clone()),
-                        )
-                        .child(badge(&t, kind_label, kind_badge))
-                        .when(is_active_chat, |el| {
-                            el.child(badge(&t, "当前对话", BadgeKind::Accent))
-                        })
-                        .when(is_active_embed, |el| {
-                            el.child(badge(&t, "当前嵌入", BadgeKind::Accent))
-                        }),
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_size(px(13.5))
+                                        .text_color(t.tx)
+                                        .child(p.name.clone()),
+                                )
+                                .child(badge(&t, kind_label, kind_badge))
+                                .when(is_active_chat, |el| {
+                                    el.child(badge(&t, "当前对话", BadgeKind::Accent))
+                                })
+                                .when(is_active_embed, |el| {
+                                    el.child(badge(&t, "当前嵌入", BadgeKind::Accent))
+                                }),
+                        ),
                 )
                 .child(
                     div()
@@ -975,12 +1028,12 @@ fn provider_row(app: &RustdianApp, p: &ProviderEntry, cx: &mut Context<RustdianA
         )
 }
 
-fn render_form(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
+/// Centred SSOT modal for adding or editing an AI provider (with live connection test).
+/// Rendered over the settings dialog by `settings.rs`.
+pub fn render_edit_modal(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyElement> {
     let t = app.theme;
     let s = &app.ext.ai;
-    let Some(editing) = s.settings.editing.as_ref() else {
-        return div();
-    };
+    let editing = s.settings.editing.as_ref()?;
     let inputs = &s.inputs;
     let kind_index = match editing.kind {
         ProviderKind::OpenAiCompatible => 0,
@@ -1021,6 +1074,7 @@ fn render_form(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
 
     let test_box = div()
         .flex()
+        .flex_none()
         .flex_col()
         .gap(px(8.0))
         .p(px(10.0))
@@ -1114,26 +1168,20 @@ fn render_form(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
             |el, status_widget| el.child(status_widget),
         );
 
-    let mut col = div()
+    let mut body = div()
+        .id("ai-provider-edit-scroll")
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .mt(px(10.0))
-        .p(px(16.0))
-        .rounded(px(10.0))
-        .bg(t.elevated)
-        .border_1()
-        .border_color(t.border_default)
-        .child(
-            div()
-                .font_weight(FontWeight::BOLD)
-                .text_size(px(14.0))
-                .child(SharedString::from(form_title)),
-        )
-        .child(text_field(&t, &crate::t!("ai-name"), inputs.name.clone()))
+        .max_h(px(456.0))
+        .pr(px(6.0))
+        .overflow_y_scroll()
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+        .child(text_field(&t, &crate::t!("ai-name"), inputs.name.clone()).flex_none())
         .child(
             div()
                 .flex()
+                .flex_none()
                 .flex_col()
                 .gap(px(4.0))
                 .child(
@@ -1149,32 +1197,30 @@ fn render_form(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
                     kind_pick,
                 )),
         )
-        .child(text_field(
-            &t,
-            &crate::t!("ai-base-url"),
-            inputs.url.clone(),
-        ))
-        .child(text_field(
-            &t,
-            &crate::t!("ai-chat-model"),
-            inputs.chat_model.clone(),
-        ))
-        .child(text_field(
-            &t,
-            &crate::t!("ai-embed-model"),
-            inputs.embed_model.clone(),
-        ))
-        .child(crate::ui::config_ui::secret_control(
-            &t,
-            &key_display,
-            text_field(&t, &crate::t!("ai-api-key"), inputs.api_key.clone()).into_any_element(),
-            cx.listener(move |this, _: &gpui::MouseDownEvent, _, cx| {
-                clear_key(this, &clear_id, cx)
-            }),
-        ))
-        .child(crate::ui::config_ui::credentials_help(&t))
+        .child(text_field(&t, &crate::t!("ai-base-url"), inputs.url.clone()).flex_none())
+        .child(text_field(&t, &crate::t!("ai-chat-model"), inputs.chat_model.clone()).flex_none())
+        .child(text_field(&t, &crate::t!("ai-embed-model"), inputs.embed_model.clone()).flex_none())
         .child(
             div()
+                .flex_none()
+                .child(crate::ui::config_ui::secret_control(
+                    &t,
+                    &key_display,
+                    text_field(&t, &crate::t!("ai-api-key"), inputs.api_key.clone())
+                        .into_any_element(),
+                    cx.listener(move |this, _: &gpui::MouseDownEvent, _, cx| {
+                        clear_key(this, &clear_id, cx)
+                    }),
+                )),
+        )
+        .child(
+            div()
+                .flex_none()
+                .child(crate::ui::config_ui::credentials_help(&t)),
+        )
+        .child(
+            div()
+                .flex_none()
                 .text_size(px(11.5))
                 .text_color(t.tx3)
                 .child(SharedString::from(key_hint)),
@@ -1182,42 +1228,52 @@ fn render_form(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .child(test_box);
 
     if let Some(err) = &editing.error {
-        col = col.child(
-            div()
-                .text_size(px(12.5))
-                .text_color(t.danger)
-                .child(err.clone()),
-        );
+        body = body.child(callout_banner(&t, "alert-triangle", err, BadgeKind::Danger).flex_none());
     }
-    col.child(
-        div()
-            .flex()
-            .flex_wrap()
-            .justify_end()
-            .gap(px(8.0))
-            .pt(px(4.0))
-            .child(button(
-                &t,
-                &crate::t!("ai-cancel-btn"),
-                ButtonKind::Ghost,
-                None,
-                cx.listener(|this, _: &MouseDownEvent, _, cx| cancel_edit(this, cx)),
-            ))
-            .child(button(
-                &t,
-                &crate::t!("ai-test-btn"),
-                ButtonKind::Secondary,
-                Some("bulb"),
-                cx.listener(|this, _: &MouseDownEvent, _, cx| test_connection(this, cx)),
-            ))
-            .child(button(
-                &t,
-                &crate::t!("ai-save-btn"),
-                ButtonKind::Primary,
-                Some("check"),
-                cx.listener(|this, _: &MouseDownEvent, _, cx| save_edit(this, cx)),
-            )),
-    )
+
+    let footer_bar = div()
+        .flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .child(button(
+            &t,
+            &crate::t!("ai-test-btn"),
+            ButtonKind::Secondary,
+            Some("bulb"),
+            cx.listener(|this, _: &MouseDownEvent, _, cx| test_connection(this, cx)),
+        ))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(button(
+                    &t,
+                    &crate::t!("ai-cancel-btn"),
+                    ButtonKind::Secondary,
+                    None,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| cancel_edit(this, cx)),
+                ))
+                .child(button(
+                    &t,
+                    &crate::t!("ai-save-btn"),
+                    ButtonKind::Primary,
+                    Some("check"),
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| save_edit(this, cx)),
+                )),
+        )
+        .into_any_element();
+
+    Some(modal(
+        &t,
+        &form_title,
+        body,
+        vec![footer_bar],
+        560.0,
+        cx.listener(|this, _: &MouseDownEvent, _, cx| cancel_edit(this, cx)),
+    ))
 }
 
 fn exclusion_list(app: &RustdianApp, kind: ListKind, cx: &mut Context<RustdianApp>) -> Div {
@@ -1235,10 +1291,21 @@ fn exclusion_list(app: &RustdianApp, kind: ListKind, cx: &mut Context<RustdianAp
             crate::t!("ai-example-tag"),
         ),
     };
-    let mut chips = div().flex().flex_wrap().gap(px(6.0));
+    let mut chips = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(6.0))
+        .w_full()
+        .p(px(6.0))
+        .rounded(px(crate::theme::RADIUS_M))
+        .bg(t.input_bg)
+        .border_1()
+        .border_color(t.border_subtle);
     if items.is_empty() {
         chips = chips.child(
             div()
+                .px(px(4.0))
+                .py(px(2.0))
                 .text_size(px(12.0))
                 .text_color(t.tx3)
                 .child(SharedString::from(crate::t!("ai-none"))),

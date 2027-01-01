@@ -176,8 +176,21 @@ fn merge_text(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
 }
 
 fn collect_plain(events: &[Event<'_>], st: &mut State) {
+    let mut in_enc_block = false;
     for ev in events {
         match ev {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang)))
+                if lang
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|tok| tok.eq_ignore_ascii_case("jiyue-enc")) =>
+            {
+                in_enc_block = true;
+            }
+            Event::End(TagEnd::CodeBlock) if in_enc_block => {
+                in_enc_block = false;
+            }
+            _ if in_enc_block => {}
             Event::Text(t) | Event::Code(t) => st.plain.push_str(t),
             Event::End(_) | Event::SoftBreak | Event::HardBreak => st.plain.push(' '),
             _ => {}
@@ -449,6 +462,18 @@ fn label_for(class: &str) -> &'static str {
 }
 
 fn code_block_html(lang: &str, code: &str, cx: &Cx<'_, '_>) -> String {
+    if lang.eq_ignore_ascii_case("jiyue-enc") {
+        let _ = code;
+        return "<div class=\"jiyue-enc-placeholder\" data-encrypted=\"1\">\
+<span class=\"jiyue-enc-icon\" aria-hidden=\"true\">\
+<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3\"/></svg>\
+</span>\
+<div class=\"jiyue-enc-copy\">\
+<div class=\"jiyue-enc-title\">已加密内容块 · Encrypted block</div>\
+<div class=\"jiyue-enc-sub\">导出为静态 HTML 时已自动隐藏密文，请在霁月客户端解锁查看</div>\
+</div>\
+</div>\n".to_string();
+    }
     if lang == "mermaid" {
         if let Some(render) = cx.ctx.render_mermaid
             && let Some(svg) = render(code)

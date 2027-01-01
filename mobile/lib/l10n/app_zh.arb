@@ -881,5 +881,55 @@
       "path": {"type": "String"}
     }
   },
-  "vaultCreateFailed": "无法创建笔记（可能已存在同名笔记）"
+  "vaultCreateFailed": "无法创建笔记（可能已存在同名笔记）",
+
+  "encCardTitle": "已加密内容块",
+  "encCardSubtitle": "Argon2id + XChaCha20 · 点击解锁查看或编辑",
+  "encCardUnlockBtn": "解锁查看",
+  "encUnlockTitle": "解锁加密内容块",
+  "encUnlockPassHint": "输入加密口令",
+  "encUnlockVerifying": "正在验证…",
+  "encUnlockFailed": "解锁失败：{error}",
+  "@encUnlockFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "encViewTitle": "已解密内容（仅保存在内存中）",
+  "encViewSubtitle": "切换后台将自动关闭并擦除明文",
+  "encViewSaveBtn": "保存并重新加密",
+  "encViewDecryptPermBtn": "永久解密为明文",
+  "encViewCopyBtn": "复制明文",
+  "encViewCopied": "已复制解密内容",
+  "encViewSaved": "已保存并重新加密",
+  "encViewDecrypted": "已永久解密为明文",
+  "encCreateTitle": "加密内容块",
+  "encCreateTextLabel": "要加密的内容",
+  "encCreateTextHint": "输入需要加密保护的文字…",
+  "encCreatePassHint": "输入加密口令",
+  "encCreateConfirmHint": "再次输入确认口令",
+  "encCreatePassEmpty": "口令不能为空",
+  "encCreatePassMismatch": "两次输入的口令不一致",
+  "encCreateTextEmpty": "请输入要加密的内容",
+  "encCreateBtn": "加密并插入",
+  "encCreateSuccess": "已加密内容块",
+  "encEditorToolLabel": "加密",
+  "encEditorMenuLabel": "加密选中内容",
+
+  "lanUnlockTitle": "确认解锁桌面端霁月？",
+  "lanUnlockSubtitle": "局域网一次性令牌，确认后将立即解锁电脑端并作废。",
+  "lanUnlockHost": "目标地址：{host}",
+  "@lanUnlockHost": {
+    "placeholders": {
+      "host": {"type": "String"}
+    }
+  },
+  "lanUnlockConfirmBtn": "确认解锁",
+  "lanUnlockSuccess": "已发送解锁确认，电脑端正在解锁",
+  "lanUnlockFailed": "解锁请求失败：{error}",
+  "@lanUnlockFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  }
 }

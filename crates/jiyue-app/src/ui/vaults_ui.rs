@@ -24,12 +24,12 @@ use crate::RustdianApp;
 use crate::theme::ActiveTheme;
 use crate::ui::ext::{ExtCommand, PaletteCommand, ToastKind, reveal_in_explorer};
 use crate::ui::icons::icon;
-use crate::ui::settings::{CAT_LIBRARY, setting_row};
+use crate::ui::settings::CAT_LIBRARY;
 use crate::ui::widgets::controls::PickIndex;
 use crate::ui::widgets::{
     BadgeKind, ButtonKind, ButtonSize, LineInput, LineInputEvent, MenuItem, badge, button,
-    button_sized, confirm_dialog, context_menu, is_escape, modal, section_title_icon, setting_card,
-    tooltip,
+    button_sized, callout_banner, confirm_dialog, context_menu, icon_badge_box, is_escape, modal,
+    section_title_icon, setting_card, tooltip,
 };
 use crate::vaults::{self, Action, Facts, Mode, RecentRow, RecentStore};
 use jiyue_core::platform;
@@ -527,79 +527,226 @@ pub fn render_library_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) 
     let root = app.vault.root_dir.display().to_string();
     let store = vaults::load_store(&vaults::store_path()).0;
     let rows = vaults::recent_rows(&store, Some(&root), |p| Path::new(p).is_dir());
+    let note_count = app.vault.notes.len();
+    let tag_count = app.vault.all_tags().len();
 
-    let path_block = div()
-        .id("vaults-root-path")
-        .max_w(px(380.0))
-        .overflow_hidden()
-        .text_size(px(12.5))
-        .text_color(t.tx2)
-        .tooltip(tooltip(t, root.clone()))
-        .child(SharedString::from(vaults::middle_truncate(&root, 46)));
-    let count = div()
-        .text_size(px(13.0))
-        .text_color(t.tx)
-        .child(SharedString::from(app.vault.notes.len().to_string()));
-    let tags = div()
-        .text_size(px(13.0))
-        .text_color(t.tx)
-        .child(SharedString::from(app.vault.all_tags().len().to_string()));
-
-    let actions = div()
+    let hero = div()
         .flex()
-        .flex_wrap()
-        .gap(px(6.0))
-        .py(px(12.0))
-        .child(app_button_small(
-            &me,
-            &t,
-            &crate::t!("settings-vault-reveal"),
-            ButtonKind::Secondary,
-            "folder-open",
-            |app, _| {
-                reveal_in_explorer(&app.vault.root_dir);
-            },
+        .items_center()
+        .justify_between()
+        .gap(px(14.0))
+        .w_full()
+        .px(px(16.0))
+        .py(px(14.0))
+        .rounded(px(crate::theme::RADIUS_L))
+        .bg(t.ac_soft)
+        .border_1()
+        .border_color(t.ac_line)
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(38.0))
+                        .rounded(px(10.0))
+                        .bg(t.elevated)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .shadow(t.shadow_control())
+                        .child(icon("book-2", 18.0, t.ac)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(
+                                    div()
+                                        .max_w(px(260.0))
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .truncate()
+                                        .text_size(px(15.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(t.tx)
+                                        .child(SharedString::from(app.configs.vault_title())),
+                                )
+                                .child(badge(
+                                    &t,
+                                    &crate::t!("settings-vault-badge-current"),
+                                    BadgeKind::Ok,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("vaults-root-path")
+                                .max_w(px(360.0))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .truncate()
+                                .text_size(px(12.0))
+                                .text_color(t.tx2)
+                                .tooltip(tooltip(t, root.clone()))
+                                .child(SharedString::from(vaults::middle_truncate(&root, 48))),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.0))
+                .child(app_button_small(
+                    &me,
+                    &t,
+                    &crate::t!("settings-vault-reveal"),
+                    ButtonKind::Secondary,
+                    "folder-open",
+                    |app, _| {
+                        reveal_in_explorer(&app.vault.root_dir);
+                    },
+                ))
+                .child(app_button_small(
+                    &me,
+                    &t,
+                    &crate::t!("settings-vault-copy-path"),
+                    ButtonKind::Secondary,
+                    "copy",
+                    |app, cx| {
+                        run(app, Command::CopyPath, cx);
+                    },
+                )),
+        );
+
+    let metric_card = |ic: &str, kind: BadgeKind, value: usize, label: String, sub: String| {
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(12.0))
+            .p(px(13.0))
+            .rounded(px(10.0))
+            .bg(t.elevated)
+            .border_1()
+            .border_color(t.border_subtle)
+            .child(icon_badge_box(&t, ic, kind, 36.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .text_size(px(18.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(t.tx)
+                                    .child(SharedString::from(value.to_string())),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(t.tx2)
+                                    .child(SharedString::from(label)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.tx3)
+                            .child(SharedString::from(sub)),
+                    ),
+            )
+    };
+
+    let metrics = div()
+        .flex()
+        .gap(px(10.0))
+        .w_full()
+        .pt(px(10.0))
+        .child(metric_card(
+            "file-text",
+            BadgeKind::Accent,
+            note_count,
+            crate::t!("settings-vault-metric-notes"),
+            crate::t!("settings-vault-note-count-desc"),
         ))
-        .child(app_button_small(
-            &me,
-            &t,
-            &crate::t!("settings-vault-copy-path"),
-            ButtonKind::Secondary,
-            "copy",
-            |app, cx| {
-                run(app, Command::CopyPath, cx);
-            },
-        ))
-        .child(app_button_small(
-            &me,
-            &t,
-            &crate::t!("settings-vault-open-other"),
-            ButtonKind::Secondary,
-            "book-2",
-            |app, cx| {
-                run(app, Command::OpenPicker, cx);
-            },
-        ))
-        .child(app_button_small(
-            &me,
-            &t,
-            &crate::t!("settings-vault-new"),
-            ButtonKind::Secondary,
-            "folder-plus",
-            |app, cx| {
-                run(app, Command::NewPicker, cx);
-            },
-        ))
-        .child(app_button_small(
-            &me,
-            &t,
-            &crate::t!("settings-vault-rename-folder"),
-            ButtonKind::Secondary,
-            "pencil",
-            |app, cx| {
-                run(app, Command::RenameFolder, cx);
-            },
+        .child(metric_card(
+            "tag",
+            BadgeKind::Ok,
+            tag_count,
+            crate::t!("settings-vault-metric-tags"),
+            crate::t!("settings-vault-tag-count-desc"),
         ));
+
+    let actions_card = setting_card(&t).py(px(12.0)).child(
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.0))
+            .child(app_button_small(
+                &me,
+                &t,
+                &crate::t!("settings-vault-rename"),
+                ButtonKind::Secondary,
+                "pencil",
+                |app, cx| {
+                    run(app, Command::RenameName, cx);
+                },
+            ))
+            .child(app_button_small(
+                &me,
+                &t,
+                &crate::t!("settings-vault-rename-folder"),
+                ButtonKind::Secondary,
+                "folder",
+                |app, cx| {
+                    run(app, Command::RenameFolder, cx);
+                },
+            ))
+            .child(app_button_small(
+                &me,
+                &t,
+                &crate::t!("settings-vault-open-other"),
+                ButtonKind::Secondary,
+                "book-2",
+                |app, cx| {
+                    run(app, Command::OpenPicker, cx);
+                },
+            ))
+            .child(app_button_small(
+                &me,
+                &t,
+                &crate::t!("settings-vault-new"),
+                ButtonKind::Primary,
+                "folder-plus",
+                |app, cx| {
+                    run(app, Command::NewPicker, cx);
+                },
+            )),
+    );
 
     let mut list_card = setting_card(&t);
     if rows.is_empty() {
@@ -617,70 +764,19 @@ pub fn render_library_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) 
         }
     }
 
-    let info_card = setting_card(&t)
-        .child(setting_row(
-            &t,
-            &crate::t!("settings-vault-name"),
-            &crate::t!("settings-vault-name-desc"),
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .max_w(px(200.0))
-                        .overflow_hidden()
-                        .text_size(px(13.0))
-                        .text_color(t.tx)
-                        .child(SharedString::from(app.configs.vault_title())),
-                )
-                .child(app_button(
-                    &me,
-                    &t,
-                    &crate::t!("settings-vault-rename"),
-                    ButtonKind::Secondary,
-                    "pencil",
-                    |app, cx| {
-                        run(app, Command::RenameName, cx);
-                    },
-                )),
-            false,
-        ))
-        .child(setting_row(
-            &t,
-            &crate::t!("settings-vault-path"),
-            &crate::t!("settings-vault-path-desc"),
-            path_block,
-            false,
-        ))
-        .child(setting_row(
-            &t,
-            &crate::t!("settings-vault-note-count"),
-            &crate::t!("settings-vault-note-count-desc"),
-            count,
-            false,
-        ))
-        .child(setting_row(
-            &t,
-            &crate::t!("settings-vault-tag-count"),
-            &crate::t!("settings-vault-tag-count-desc"),
-            tags,
-            true,
-        ));
-
     div()
         .flex()
         .flex_col()
-        .child(
-            section_title_icon(
-                &t,
-                Some("book-2"),
-                &crate::t!("settings-vault-current-title"),
-            )
-            .pt(px(4.0)),
-        )
-        .child(info_card)
-        .child(actions)
+        .w_full()
+        .pb(px(16.0))
+        .child(hero)
+        .child(metrics)
+        .child(section_title_icon(
+            &t,
+            Some("sliders"),
+            &crate::t!("settings-vault-quick-actions"),
+        ))
+        .child(actions_card)
         .child(section_title_icon(
             &t,
             Some("clock"),
@@ -690,7 +786,7 @@ pub fn render_library_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) 
         .into_any_element()
 }
 
-/// One row of the recent list: name and path, the state, and 打开 / 移除.
+/// One row of the recent list: icon badge, name and path, the state, and 打开 / 移除.
 fn recent_row(
     me: &Entity<RustdianApp>,
     t: &ActiveTheme,
@@ -699,6 +795,13 @@ fn recent_row(
     last: bool,
 ) -> gpui::Stateful<Div> {
     let path = row.path.clone();
+    let (row_ic, row_kind) = if row.current {
+        ("book-2", BadgeKind::Accent)
+    } else if row.missing {
+        ("alert-triangle", BadgeKind::Warn)
+    } else {
+        ("folder", BadgeKind::Neutral)
+    };
     let mut name_line = div().flex().items_center().gap(px(8.0)).child(
         div()
             .text_size(px(13.5))
@@ -710,7 +813,7 @@ fn recent_row(
         name_line = name_line.child(badge(
             t,
             &crate::t!("settings-vault-badge-current"),
-            BadgeKind::Accent,
+            BadgeKind::Ok,
         ));
     }
     if row.missing {
@@ -722,19 +825,28 @@ fn recent_row(
     }
     let left = div()
         .flex()
-        .flex_col()
-        .gap(px(2.0))
+        .items_center()
+        .gap(px(10.0))
         .min_w_0()
         .flex_1()
-        .child(name_line)
+        .child(icon_badge_box(t, row_ic, row_kind, 30.0))
         .child(
             div()
-                .id(("vaults-recent-path", index))
-                .overflow_hidden()
-                .text_size(px(12.0))
-                .text_color(t.tx3)
-                .tooltip(tooltip(*t, path.clone()))
-                .child(SharedString::from(vaults::middle_truncate(&row.path, 60))),
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .min_w_0()
+                .flex_1()
+                .child(name_line)
+                .child(
+                    div()
+                        .id(("vaults-recent-path", index))
+                        .overflow_hidden()
+                        .text_size(px(12.0))
+                        .text_color(t.tx3)
+                        .tooltip(tooltip(*t, path.clone()))
+                        .child(SharedString::from(vaults::middle_truncate(&row.path, 56))),
+                ),
         );
     let mut actions = div().flex().items_center().gap(px(6.0)).flex_none();
     if !row.current {
@@ -1013,6 +1125,8 @@ pub fn missing_banner(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Optio
     }
     let t = app.theme;
     let me = cx.entity();
+    let mut border = t.danger;
+    border.a = 0.42;
     Some(
         div()
             .flex()
@@ -1023,9 +1137,9 @@ pub fn missing_banner(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Optio
             .py(px(8.0))
             .rounded(px(8.0))
             .border_1()
-            .border_color(t.st)
-            .bg(t.hover)
-            .child(icon("alert-triangle", 15.0, t.st))
+            .border_color(border)
+            .bg(t.danger_soft)
+            .child(icon("alert-triangle", 15.0, t.danger))
             .child(
                 div()
                     .flex_1()
@@ -1124,7 +1238,8 @@ impl Render for VaultChooser {
         let me = cx.entity();
         let rows = vaults::recent_rows(&self.store, None, |p| Path::new(p).is_dir());
 
-        let mut list = div().flex().flex_col();
+        let mut list = setting_card(&t);
+        let row_count = rows.len();
         for (i, row) in rows.iter().enumerate() {
             let open_path = row.path.clone();
             let remove_path = row.path.clone();
@@ -1165,39 +1280,62 @@ impl Render for VaultChooser {
             }
             let left = div()
                 .flex()
-                .flex_col()
-                .gap(px(2.0))
+                .items_center()
+                .gap(px(10.0))
                 .min_w_0()
                 .flex_1()
-                .child(name)
+                .child(icon_badge_box(
+                    &t,
+                    if row.missing {
+                        "alert-triangle"
+                    } else {
+                        "folder"
+                    },
+                    if row.missing {
+                        BadgeKind::Warn
+                    } else {
+                        BadgeKind::Accent
+                    },
+                    32.0,
+                ))
                 .child(
                     div()
-                        .id(("chooser-recent-path", i))
-                        .overflow_hidden()
-                        .text_size(px(12.0))
-                        .text_color(t.tx3)
-                        .tooltip(tooltip(t, row.path.clone()))
-                        .child(SharedString::from(vaults::middle_truncate(&row.path, 58))),
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .min_w_0()
+                        .flex_1()
+                        .child(name)
+                        .child(
+                            div()
+                                .id(("chooser-recent-path", i))
+                                .overflow_hidden()
+                                .text_size(px(12.0))
+                                .text_color(t.tx3)
+                                .tooltip(tooltip(t, row.path.clone()))
+                                .child(SharedString::from(vaults::middle_truncate(&row.path, 58))),
+                        ),
                 );
             let mut item = div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap(px(12.0))
-                .py(px(8.0))
-                .border_b_1()
-                .border_color(t.line_soft)
+                .py(px(10.0))
+                .when(i + 1 < row_count, |d| {
+                    d.border_b_1().border_color(t.border_subtle)
+                })
                 .child(left)
                 .child(actions);
             if row.missing {
-                item = item.opacity(0.5);
+                item = item.opacity(0.6);
             }
             list = list.child(item);
         }
         if rows.is_empty() {
             list = list.child(
                 div()
-                    .py(px(10.0))
+                    .py(px(12.0))
                     .text_size(px(12.5))
                     .text_color(t.tx3)
                     .child(SharedString::from(crate::t!("settings-vault-recent-empty"))),
@@ -1213,7 +1351,7 @@ impl Render for VaultChooser {
             .px(px(40.0))
             .pt(px(36.0))
             .pb(px(24.0))
-            .bg(t.raised)
+            .bg(t.surface)
             .font_family(crate::ui::fonts::ui_name())
             .text_size(px(13.0))
             .text_color(t.tx)
@@ -1280,12 +1418,12 @@ impl Render for VaultChooser {
             );
 
         if let Some(message) = self.message.clone() {
-            root = root.child(
-                div()
-                    .text_size(px(12.5))
-                    .text_color(t.st)
-                    .child(SharedString::from(message)),
-            );
+            root = root.child(callout_banner(
+                &t,
+                "alert-triangle",
+                &message,
+                BadgeKind::Danger,
+            ));
         }
         if let Some(pending) = self.pending.clone() {
             let yes = me.clone();

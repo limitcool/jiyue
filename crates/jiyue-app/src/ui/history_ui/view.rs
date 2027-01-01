@@ -24,12 +24,12 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
 
     let body: AnyElement = match &h.backend {
         Backend::Opening => text(&t, t.tx3, "正在打开历史库…").into_any_element(),
-        Backend::Unavailable(message) => text(&t, t.st, message).into_any_element(),
+        Backend::Unavailable(message) => text(&t, t.danger, message).into_any_element(),
         Backend::Ready(_) if h.loading_list => {
             text(&t, t.tx3, "正在读取历史版本…").into_any_element()
         }
         Backend::Ready(_) => match &h.list_error {
-            Some(e) => text(&t, t.st, &format!("无法读取历史版本：{e}")).into_any_element(),
+            Some(e) => text(&t, t.danger, &format!("无法读取历史版本：{e}")).into_any_element(),
             None if h.rows.is_empty() => {
                 text(&t, t.tx3, "这篇笔记还没有历史版本。保存一次后就会出现。").into_any_element()
             }
@@ -97,12 +97,13 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
 fn ready_body(t: &ActiveTheme, app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
     let h = &app.ext.history;
     let mut list = div()
+        .id("history-versions-list")
         .flex()
         .flex_col()
         .w(px(300.0))
         .flex_none()
         .max_h(px(420.0))
-        .overflow_hidden()
+        .overflow_y_scroll()
         .gap(px(2.0));
     for (i, row) in h.rows.iter().enumerate() {
         list = list.child(version_row(t, row, h.selected == Some(i), i, cx));
@@ -128,7 +129,7 @@ fn ready_body(t: &ActiveTheme, app: &RustdianApp, cx: &mut Context<RustdianApp>)
                 }),
         );
     if !h.note.is_empty() {
-        pane = pane.child(text(t, t.st, &h.note));
+        pane = pane.child(text(t, t.danger, &h.note));
     }
     if let Some(loaded) = &h.loaded {
         // Dimmed while a newer pick loads. The same element stays, so the scroll position is kept.
@@ -170,20 +171,22 @@ fn version_row(
                 .child(SharedString::from(pure::kind_label(row.kind))),
         );
     }
-    div()
+    crate::ui::widgets::selectable_row(t, selected)
         .flex()
+        .flex_none()
         .flex_col()
         .gap(px(3.0))
         .px(px(10.0))
         .py(px(8.0))
-        .rounded(px(RADIUS_M))
-        .cursor_pointer()
-        .bg(if selected { t.active } else { t.sheet })
-        .hover(|s| s.bg(t.hover))
         .child(
             div()
                 .text_size(px(13.0))
-                .text_color(t.tx)
+                .font_weight(if selected {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if selected { t.ac } else { t.tx })
                 .child(SharedString::from(when)),
         )
         .child(
@@ -221,7 +224,8 @@ fn diff_view(t: &ActiveTheme, loaded: &Loaded) -> AnyElement {
         .p(px(8.0))
         .rounded(px(RADIUS_M))
         .border_1()
-        .border_color(t.line_soft)
+        .border_color(t.border_subtle)
+        .bg(t.surface)
         .font_family(crate::ui::MONO_FONT)
         .text_size(px(12.0));
     if loaded.diff.iter().all(|l| l.tag == DiffTag::Equal) {
@@ -241,6 +245,7 @@ fn diff_view(t: &ActiveTheme, loaded: &Loaded) -> AnyElement {
         lines = lines.child(
             div()
                 .flex()
+                .flex_none()
                 .gap(px(8.0))
                 .text_color(color)
                 .child(SharedString::from(mark.to_owned()))

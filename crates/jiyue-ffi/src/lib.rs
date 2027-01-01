@@ -191,6 +191,14 @@ pub struct InboxSummaryDto {
     pub daily_path: String,
 }
 
+/// Result of encrypting or decrypting a `jiyue-enc` content block via FFI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EncOpResult {
+    pub ok: bool,
+    pub data: String,
+    pub error: String,
+}
+
 /// Result of importing a shared file into vault attachments + inbox capture
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportFileResultDto {
@@ -571,8 +579,8 @@ impl VaultBridge {
                 })
                 .unwrap_or(0);
 
-            let content = note.content();
-            let preview: String = content
+            let stripped = jiyue_core::enc::strip_enc_blocks(note.content());
+            let preview: String = stripped
                 .lines()
                 .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
                 .take(3)
@@ -906,9 +914,9 @@ impl VaultBridge {
                 continue;
             }
 
-            let content = note.content();
+            let content = jiyue_core::enc::strip_enc_blocks(note.content());
             if let Some(pos) = content.to_lowercase().find(&q) {
-                let snippet = snippet_at_offset(content, pos.min(content.len()));
+                let snippet = snippet_at_offset(&content, pos.min(content.len()));
                 results.push(SearchResultItem {
                     path: note.path.replace('\\', "/"),
                     title: note.title.clone(),
@@ -1631,6 +1639,48 @@ pub extern "C" fn jiyue_sync_run_path(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn jiyue_enc_encrypt(
+    plaintext: *const c_char,
+    passphrase: *const c_char,
+) -> *mut c_char {
+    let plain = c_str_to_str(plaintext);
+    let pass = c_str_to_str(passphrase);
+    match jiyue_core::enc::encrypt_block(plain, pass) {
+        Ok(block) => to_json_c_string(&EncOpResult {
+            ok: true,
+            data: block,
+            error: String::new(),
+        }),
+        Err(err) => to_json_c_string(&EncOpResult {
+            ok: false,
+            data: String::new(),
+            error: err.to_string(),
+        }),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn jiyue_enc_decrypt(
+    block_text: *const c_char,
+    passphrase: *const c_char,
+) -> *mut c_char {
+    let block = c_str_to_str(block_text);
+    let pass = c_str_to_str(passphrase);
+    match jiyue_core::enc::decrypt_block(block, pass) {
+        Ok((plain, _)) => to_json_c_string(&EncOpResult {
+            ok: true,
+            data: (*plain).clone(),
+            error: String::new(),
+        }),
+        Err(err) => to_json_c_string(&EncOpResult {
+            ok: false,
+            data: String::new(),
+            error: err.to_string(),
+        }),
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn jiyue_string_free(ptr: *mut c_char) {
     if !ptr.is_null() {
         unsafe { drop(CString::from_raw(ptr)) };
@@ -1972,5 +2022,45 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn enc_block_c_abi_roundtrip_and_preview_stripping() {
+        let plain_c = CString::new("移动端私密备忘录 12345").unwrap();
+        let pass_c = CString::new("test-pass-888").unwrap();
+        let enc_ptr = jiyue_enc_encrypt(plain_c.as_ptr(), pass_c.as_ptr());
+        let enc_json = c_str_to_str(enc_ptr).to_string();
+        jiyue_string_free(enc_ptr);
+        let enc_res: EncOpResult = serde_json::from_str(&enc_json).unwrap();
+        assert!(enc_res.ok, "{}", enc_res.error);
+        assert!(enc_res.data.contains("```jiyue-enc"));
+
+        // Wrong password fails cleanly
+        let block_c = CString::new(enc_res.data.as_str()).unwrap();
+        let wrong_c = CString::new("wrong-pass").unwrap();
+        let bad_ptr = jiyue_enc_decrypt(block_c.as_ptr(), wrong_c.as_ptr());
+        let bad_json = c_str_to_str(bad_ptr).to_string();
+        jiyue_string_free(bad_ptr);
+        let bad_res: EncOpResult = serde_json::from_str(&bad_json).unwrap();
+        assert!(!bad_res.ok);
+
+        // Right password roundtrips plaintext
+        let dec_ptr = jiyue_enc_decrypt(block_c.as_ptr(), pass_c.as_ptr());
+        let dec_json = c_str_to_str(dec_ptr).to_string();
+        jiyue_string_free(dec_ptr);
+        let dec_res: EncOpResult = serde_json::from_str(&dec_json).unwrap();
+        assert!(dec_res.ok, "{}", dec_res.error);
+        assert_eq!(dec_res.data, "移动端私密备忘录 12345");
+
+        // Vault list preview & search never leak ciphertext fields
+        let dir = tempdir().unwrap();
+        let bridge = VaultBridge::open_or_create(dir.path());
+        let doc = format!("# Secret\n\n可见摘要\n\n{}\n", enc_res.data);
+        bridge.create_note("Secret", &doc).unwrap();
+        let list = bridge.list_notes();
+        assert!(!list[0].preview.contains("salt:"));
+        assert!(!list[0].preview.contains("jiyue-enc"));
+        assert!(bridge.search("jiyue-enc").is_empty());
+        assert!(bridge.search("salt:").is_empty());
     }
 }

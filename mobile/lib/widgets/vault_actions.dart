@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../bridge/vault_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/exported_config.dart';
+import '../services/enc_block_helper.dart';
 import '../services/platform_bridge.dart';
 import '../theme/jiyue_theme.dart';
 import '../views/qr_scan_page.dart';
@@ -255,6 +257,16 @@ class VaultActions {
       return false;
     }
 
+    final lanUnlockUri = EncBlockHelper.parseLanUnlockUrl(rawPayload);
+    if (lanUnlockUri != null) {
+      await _showLanUnlockConfirmDialog(
+        context,
+        uri: lanUnlockUri,
+        colors: colors,
+      );
+      return false;
+    }
+
     ExportedConfig config;
     try {
       final json = jsonDecode(rawPayload.trim()) as Map<String, dynamic>;
@@ -282,6 +294,124 @@ class VaultActions {
       vaultService: vaultService,
       colors: colors,
       allowUpdateCurrent: allowUpdateCurrent && vaultService.hasActiveVault,
+    );
+  }
+
+  static Future<void> _showLanUnlockConfirmDialog(
+    BuildContext context, {
+    required Uri uri,
+    required JiyueThemeColors colors,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    var sending = false;
+    String? errMsg;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return JiyueDialog(
+              colors: colors,
+              icon: 'shield',
+              title: l10n.lanUnlockTitle,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.lanUnlockSubtitle,
+                    style: TextStyle(
+                      fontSize: JiyueTokens.fontBase,
+                      color: colors.textSecondary,
+                      height: 1.45,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  JiyueBanner(
+                    colors: colors,
+                    tone: JiyueBadgeTone.accent,
+                    icon: 'qrcode',
+                    message: l10n.lanUnlockHost('${uri.host}:${uri.port}'),
+                  ),
+                  if (errMsg != null) ...[
+                    const SizedBox(height: 10),
+                    JiyueBanner(
+                      colors: colors,
+                      tone: JiyueBadgeTone.danger,
+                      message: errMsg!,
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                JiyueButton(
+                  colors: colors,
+                  label: l10n.commonCancel,
+                  kind: JiyueButtonKind.ghost,
+                  size: JiyueControlSize.sm,
+                  onPressed: sending ? null : () => Navigator.of(ctx).pop(),
+                ),
+                const SizedBox(width: 8),
+                JiyueButton(
+                  colors: colors,
+                  label: l10n.lanUnlockConfirmBtn,
+                  icon: 'check',
+                  kind: JiyueButtonKind.primary,
+                  size: JiyueControlSize.sm,
+                  loading: sending,
+                  onPressed: sending
+                      ? null
+                      : () async {
+                          setDialogState(() {
+                            sending = true;
+                            errMsg = null;
+                          });
+                          final client = HttpClient()
+                            ..connectionTimeout = const Duration(seconds: 4);
+                          try {
+                            final req = await client.postUrl(uri);
+                            req.headers.set(
+                              HttpHeaders.contentTypeHeader,
+                              'application/x-www-form-urlencoded',
+                            );
+                            final token = uri.queryParameters['t'] ?? '';
+                            req.write('t=${Uri.encodeQueryComponent(token)}');
+                            final resp = await req.close().timeout(
+                              const Duration(seconds: 4),
+                            );
+                            await resp.drain<void>();
+                            if (resp.statusCode == 200) {
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(l10n.lanUnlockSuccess)),
+                                );
+                              }
+                            } else {
+                              setDialogState(() {
+                                sending = false;
+                                errMsg = l10n.lanUnlockFailed(
+                                  'HTTP ${resp.statusCode}',
+                                );
+                              });
+                            }
+                          } catch (e) {
+                            setDialogState(() {
+                              sending = false;
+                              errMsg = l10n.lanUnlockFailed(e.toString());
+                            });
+                          } finally {
+                            client.close(force: true);
+                          }
+                        },
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 

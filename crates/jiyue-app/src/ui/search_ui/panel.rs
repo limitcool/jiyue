@@ -17,7 +17,7 @@ use super::logic::{self, MatchOpts, Scope};
 use super::{focus_soon, index};
 use crate::jobs::spawn_blocking;
 use crate::session::Debounce;
-use crate::theme::{ActiveTheme, RADIUS_S};
+use crate::theme::ActiveTheme;
 use crate::ui::ext::ToastKind;
 use crate::ui::icons::icon;
 use crate::ui::widgets::{LineInput, LineInputEvent, controls};
@@ -454,16 +454,13 @@ fn result_row(
         &t,
         selected,
     ));
-    div()
+    controls::selectable_row(&t, selected)
         .flex()
+        .flex_none()
         .flex_col()
         .gap(px(3.0))
         .px(px(12.0))
         .py(px(8.0))
-        .rounded(px(8.0))
-        .cursor_pointer()
-        .when(selected, |d| d.bg(t.ac_soft))
-        .when(!selected, |d| d.hover(|s| s.bg(t.hover)))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
@@ -516,6 +513,7 @@ fn history_row(t: &ActiveTheme, cx: &mut Context<RustdianApp>, query: &str) -> A
     let text = query.to_string();
     div()
         .flex()
+        .flex_none()
         .items_center()
         .gap(px(10.0))
         .px(px(12.0))
@@ -598,6 +596,10 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                 }),
         );
 
+    input.update(cx, |i, cx| {
+        i.set_theme(t, cx);
+        i.set_borderless(true, cx);
+    });
     let header = div()
         .flex()
         .items_center()
@@ -605,7 +607,11 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         .px(px(16.0))
         .pt(px(14.0))
         .pb(px(10.0))
-        .child(div().flex_1().min_w_0().child(input))
+        .child(
+            controls::search_bar(&t, input, 34.0, has_query, None)
+                .flex_1()
+                .min_w_0(),
+        )
         .child(controls::kbd(&t, "Esc"));
 
     let mut list = div()
@@ -678,8 +684,8 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
         .h(px(36.0))
         .px(px(16.0))
         .border_t_1()
-        .border_color(t.line_soft)
-        .bg(t.hover)
+        .border_color(t.border_subtle)
+        .bg(t.panel)
         .text_size(px(11.5))
         .text_color(t.tx3)
         .child(hint(
@@ -763,16 +769,13 @@ fn sidebar_result_row(
         &t,
         selected,
     ));
-    let mut row = div()
+    let mut row = controls::selectable_row(&t, selected)
         .flex()
+        .flex_none()
         .flex_col()
         .gap(px(2.0))
         .px(px(8.0))
         .py(px(6.0))
-        .rounded(px(RADIUS_S))
-        .cursor_pointer()
-        .when(selected, |d| d.bg(t.selected))
-        .when(!selected, |d| d.hover(|s| s.bg(t.hover)))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
@@ -867,6 +870,40 @@ pub fn render_sidebar_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
     });
     let labels: Vec<&str> = Scope::ALL.iter().map(|s| s.label()).collect();
 
+    input.update(cx, |i, cx| {
+        i.set_theme(t, cx);
+        i.set_borderless(true, cx);
+    });
+    let trailing = if has_query {
+        let save_query = query_now.clone();
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(2.0))
+                .child(controls::icon_button_sized(
+                    &t,
+                    "bookmark",
+                    controls::IconBtnSize::Xs,
+                    cx.listener(move |this, _, _, cx| {
+                        crate::ui::ext::bookmarks::add_search(this, &save_query);
+                        cx.notify();
+                    }),
+                ))
+                .child(controls::icon_button_sized(
+                    &t,
+                    "x",
+                    controls::IconBtnSize::Xs,
+                    cx.listener(|this, _, _, cx| {
+                        set_query(this, "", cx);
+                    }),
+                ))
+                .into_any_element(),
+        )
+    } else {
+        None
+    };
     let top = div()
         .flex()
         .flex_col()
@@ -875,33 +912,7 @@ pub fn render_sidebar_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
         .p(px(10.0))
         .border_b_1()
         .border_color(t.border_subtle)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(div().flex_1().min_w_0().child(input))
-                .when(has_query, |d| {
-                    let save_query = query_now.clone();
-                    d.child(controls::icon_button_sized(
-                        &t,
-                        "bookmark",
-                        controls::IconBtnSize::Small,
-                        cx.listener(move |this, _, _, cx| {
-                            crate::ui::ext::bookmarks::add_search(this, &save_query);
-                            cx.notify();
-                        }),
-                    ))
-                    .child(controls::icon_button_sized(
-                        &t,
-                        "x",
-                        controls::IconBtnSize::Small,
-                        cx.listener(|this, _, _, cx| {
-                            set_query(this, "", cx);
-                        }),
-                    ))
-                }),
-        )
+        .child(controls::search_bar(&t, input, 32.0, has_query, trailing))
         .child(controls::segmented_full(
             &t,
             &labels,
@@ -909,15 +920,15 @@ pub fn render_sidebar_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
             on_scope,
         ))
         .when(has_query && st.searched, |d| {
-            d.child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(t.tx3)
-                    .child(SharedString::from(crate::t!(
-                        "search-results-count",
-                        count = st.results.len()
-                    ))),
-            )
+            d.child(controls::badge(
+                &t,
+                &crate::t!("search-results-count", count = st.results.len()),
+                if st.results.is_empty() {
+                    controls::BadgeKind::Neutral
+                } else {
+                    controls::BadgeKind::Accent
+                },
+            ))
         });
 
     let mut list = div()
@@ -927,17 +938,11 @@ pub fn render_sidebar_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
         .flex()
         .flex_col()
         .gap(px(2.0))
-        .p(px(6.0))
+        .p(px(8.0))
         .overflow_y_scroll();
 
     if !has_query {
-        list = list.child(section_label(&crate::t!("search-syntax"), &t));
-        let mut chips = div()
-            .flex()
-            .flex_wrap()
-            .gap(px(5.0))
-            .px(px(8.0))
-            .pb(px(8.0));
+        let mut chips = div().flex().flex_wrap().gap(px(5.0));
         for (label, insert) in SYNTAX_CHIPS {
             let insert = insert.to_string();
             chips = chips.child(controls::action_chip(
@@ -947,7 +952,29 @@ pub fn render_sidebar_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
                 cx.listener(move |this, _, _, cx| append_query(this, &insert, cx)),
             ));
         }
-        list = list.child(chips);
+        let syntax_card = div()
+            .flex()
+            .flex_col()
+            .gap(px(7.0))
+            .p(px(9.0))
+            .mb(px(8.0))
+            .rounded(px(crate::theme::RADIUS_M))
+            .bg(t.elevated)
+            .border_1()
+            .border_color(t.border_subtle)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.tx2)
+                    .child(icon("code", 12.5, t.ac))
+                    .child(SharedString::from(crate::t!("search-syntax"))),
+            )
+            .child(chips);
+        list = list.child(syntax_card);
         if !st.history.is_empty() {
             list = list.child(section_label(&crate::t!("search-recent"), &t));
             for query in &st.history {

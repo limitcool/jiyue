@@ -355,14 +355,14 @@ pub fn render_crumb(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl In
             .items_center()
             .justify_center()
             .size(px(26.0))
-            .rounded(px(RADIUS_S))
+            .rounded(px(RADIUS_M))
             .text_color(color)
             .cursor_pointer()
             .hover(|s| s.bg(t.hover));
         if on {
-            el = el.bg(t.ac_soft);
+            el = el.bg(t.ac_soft).border_1().border_color(t.ac_line);
         }
-        el.child(icon(name, 16.0, color)).on_mouse_down(
+        el.child(icon(name, 15.5, color)).on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
                 listener(this, cx);
@@ -372,6 +372,7 @@ pub fn render_crumb(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl In
     };
 
     let m = app.ui_style.metrics();
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
     let mode_control: AnyElement = if m.header_mode_segment {
         let cur = app.view_mode;
         let seg_btn = |ic: &'static str, label: String, mode: crate::session::ViewMode| {
@@ -382,7 +383,7 @@ pub fn render_crumb(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl In
                 .items_center()
                 .gap(px(4.0))
                 .h_full()
-                .px(px(7.0))
+                .px(px(8.0))
                 .rounded(px(RADIUS_S))
                 .text_size(px(11.5))
                 .font_weight(if on {
@@ -392,7 +393,10 @@ pub fn render_crumb(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl In
                 })
                 .text_color(fg)
                 .cursor_pointer()
-                .when(on, |d| d.bg(t.control_bg).shadow(t.shadow_control()))
+                .when(on, |d| {
+                    d.bg(if is_light { t.elevated } else { t.control_bg })
+                        .shadow(t.shadow_control())
+                })
                 .when(!on, |d| d.hover(|s| s.bg(t.hover).text_color(t.tx2)))
                 .child(icon(ic, 12.5, fg))
                 .child(SharedString::from(label))
@@ -409,7 +413,6 @@ pub fn render_crumb(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl In
             .items_center()
             .h(px(26.0))
             .p(px(2.0))
-            .mr(px(4.0))
             .gap(px(2.0))
             .rounded(px(RADIUS_M))
             .bg(t.input_bg)
@@ -452,8 +455,9 @@ pub fn render_crumb(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> impl In
         div()
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(px(3.0))
             .child(mode_control)
+            .child(div().w(px(1.0)).h(px(14.0)).mx(px(4.0)).bg(t.border_subtle))
             .child(action(
                 "bulb",
                 app.ext.ai.panel_open,
@@ -536,16 +540,16 @@ fn star_button(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .items_center()
         .justify_center()
         .size(px(26.0))
-        .rounded(px(RADIUS_S))
+        .rounded(px(RADIUS_M))
         .text_color(color)
         .cursor_pointer()
         .hover(|s| s.bg(t.hover));
     if on {
-        el = el.bg(t.ac_soft);
+        el = el.bg(t.ac_soft).border_1().border_color(t.ac_line);
     }
     el.child(icon(
         if on { "bookmark-filled" } else { "bookmark" },
-        16.0,
+        15.5,
         color,
     ))
     .on_mouse_down(
@@ -569,14 +573,14 @@ fn dots_button(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         .items_center()
         .justify_center()
         .size(px(26.0))
-        .rounded(px(RADIUS_S))
+        .rounded(px(RADIUS_M))
         .text_color(color)
         .cursor_pointer()
         .hover(|s| s.bg(t.hover));
     if open {
-        el = el.bg(t.ac_soft);
+        el = el.bg(t.ac_soft).border_1().border_color(t.ac_line);
     }
-    el.child(icon("dots", 16.0, color)).on_mouse_down(
+    el.child(icon("dots", 15.5, color)).on_mouse_down(
         MouseButton::Left,
         cx.listener(|this, ev: &MouseDownEvent, window, cx| {
             open_menu(

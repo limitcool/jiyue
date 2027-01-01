@@ -5,6 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../theme/jiyue_theme.dart';
 import '../theme/theme_provider.dart';
 import '../widgets/ai_polish_sheet.dart';
+import '../widgets/enc_block_sheets.dart';
 import '../widgets/jiyue_controls.dart';
 import '../widgets/jiyue_icon.dart';
 
@@ -337,6 +338,57 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _openEncryptBlock() async {
+    if (widget.readOnly) return;
+    final l10n = AppLocalizations.of(context);
+    final colors = widget.themeProvider.colors;
+    final text = _controller.text;
+    final selection = _controller.selection;
+    final bool hasSelection =
+        selection.isValid &&
+        !selection.isCollapsed &&
+        selection.start >= 0 &&
+        selection.end <= text.length;
+    final selectedText =
+        hasSelection ? text.substring(selection.start, selection.end) : '';
+
+    final encrypted = await EncBlockSheets.showEncryptDialog(
+      context: context,
+      colors: colors,
+      vaultService: widget.vaultService,
+      initialText: selectedText,
+    );
+    if (encrypted == null || !mounted) return;
+
+    final cur = _controller.text;
+    final sel = _controller.selection;
+    if (hasSelection &&
+        sel.isValid &&
+        sel.start >= 0 &&
+        sel.end <= cur.length &&
+        !sel.isCollapsed) {
+      final replaced = cur.replaceRange(sel.start, sel.end, encrypted);
+      _controller.text = replaced;
+      _controller.selection = TextSelection.collapsed(
+        offset: sel.start + encrypted.length,
+      );
+    } else {
+      final offset = sel.isValid && sel.start >= 0 && sel.start <= cur.length
+          ? sel.start
+          : cur.length;
+      final prefix = offset > 0 && cur[offset - 1] != '\n' ? '\n\n' : '';
+      final suffix = offset < cur.length && cur[offset] != '\n' ? '\n\n' : '\n';
+      final inserted = '$prefix$encrypted$suffix';
+      _controller.text = cur.replaceRange(offset, offset, inserted);
+      _controller.selection = TextSelection.collapsed(
+        offset: offset + inserted.length,
+      );
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.encCreateSuccess)),
+    );
+  }
+
   void _openAiPolish([String? customText]) {
     final text = _controller.text;
     final selection = _controller.selection;
@@ -489,6 +541,11 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               scrollDirection: Axis.horizontal,
               children: [
                 _aiToolButton(colors, l10n.editorAiPolish, () => _openAiPolish()),
+                _encryptToolButton(
+                  colors,
+                  l10n.encEditorToolLabel,
+                  widget.readOnly ? null : _openEncryptBlock,
+                ),
                 _toolButton(
                   '[[ ]]',
                   l10n.editorToolWikilink,
@@ -548,6 +605,18 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                       },
                     ),
                   );
+                  if (!widget.readOnly) {
+                    buttonItems.insert(
+                      1,
+                      ContextMenuButtonItem(
+                        label: l10n.encEditorMenuLabel,
+                        onPressed: () {
+                          editableTextState.hideToolbar();
+                          _openEncryptBlock();
+                        },
+                      ),
+                    );
+                  }
                   return AdaptiveTextSelectionToolbar.buttonItems(
                     anchors: editableTextState.contextMenuAnchors,
                     buttonItems: buttonItems,
@@ -613,6 +682,56 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                     fontSize: JiyueTokens.fontSm,
                     fontWeight: FontWeight.w600,
                     color: colors.accent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _encryptToolButton(
+    JiyueThemeColors colors,
+    String label,
+    VoidCallback? onTap,
+  ) {
+    final radius = BorderRadius.circular(JiyueTokens.radiusSm);
+    final fg = onTap == null ? colors.textDisabled : colors.accent;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          splashColor: colors.active,
+          highlightColor: colors.hover,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.elevated,
+              border: Border.all(
+                color: onTap == null
+                    ? colors.borderSubtle
+                    : colors.accent.withAlpha(80),
+                width: 1,
+              ),
+              borderRadius: radius,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                JiyueIcon('shield', color: fg, size: 12),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: JiyueTokens.fontSm,
+                    fontWeight: FontWeight.w500,
+                    color: fg,
                   ),
                 ),
               ],

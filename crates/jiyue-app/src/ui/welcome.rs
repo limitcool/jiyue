@@ -11,7 +11,9 @@ use gpui::{
 use crate::daily::{Date, weekday_name_zh};
 use crate::theme::{ActiveTheme, RADIUS_M};
 use crate::ui::icons::icon;
-use crate::ui::widgets::controls::{ButtonKind, ButtonSize, button_sized};
+use crate::ui::widgets::controls::{
+    BadgeKind, ButtonKind, ButtonSize, button_sized, icon_badge_box, kbd,
+};
 use crate::ui::widgets::overlay;
 use crate::ui::{display_family, folder_key};
 use crate::{AppCommand, RustdianApp, ViewportMode, t};
@@ -105,33 +107,26 @@ fn render_left_column(app: &RustdianApp, t: &ActiveTheme, cx: &mut Context<Rustd
     let today_title = crate::daily::format_date(today_date, &daily_settings.date_format);
     let today_exists = app.vault.notes.iter().any(|n| n.title == today_title);
 
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
     let today_card = div()
         .flex()
         .items_center()
         .justify_between()
         .p(px(10.0))
-        .rounded(px(8.0))
-        .bg(t.raised)
+        .rounded(px(RADIUS_M))
+        .bg(if is_light { t.elevated } else { t.surface })
         .border_1()
-        .border_color(t.line_soft)
+        .border_color(t.border_subtle)
+        .when(is_light, |d| d.shadow(t.shadow_control()))
         .cursor_pointer()
-        .hover(|s| s.bg(t.hover).border_color(t.ac))
+        .hover(|s| s.bg(t.hover).border_color(t.ac_line))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(10.0))
                 .min_w_0()
-                .child(
-                    div()
-                        .size(px(34.0))
-                        .rounded(px(6.0))
-                        .bg(t.ac_soft)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(icon("calendar-event", 18.0, t.ac)),
-                )
+                .child(icon_badge_box(t, "calendar-event", BadgeKind::Accent, 34.0))
                 .child(
                     div()
                         .flex()
@@ -387,6 +382,7 @@ fn action_button(
     badge: &str,
     listener: impl Fn(&MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> Div {
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
     div()
         .flex()
         .items_center()
@@ -395,10 +391,11 @@ fn action_button(
         .h(px(34.0))
         .rounded(px(RADIUS_M))
         .cursor_pointer()
-        .bg(t.raised)
+        .bg(if is_light { t.elevated } else { t.surface })
         .border_1()
-        .border_color(t.line_soft)
-        .hover(|s| s.bg(t.hover).border_color(t.line))
+        .border_color(t.border_subtle)
+        .when(is_light, |d| d.shadow(t.shadow_control()))
+        .hover(|s| s.bg(t.hover).border_color(t.border_hover))
         .on_mouse_down(MouseButton::Left, listener)
         .child(
             div()
@@ -414,16 +411,7 @@ fn action_button(
                         .child(SharedString::from(label.to_string())),
                 ),
         )
-        .child(
-            div()
-                .px(px(6.0))
-                .py(px(1.5))
-                .rounded(px(4.0))
-                .bg(t.chrome)
-                .text_size(px(11.0))
-                .text_color(t.tx3)
-                .child(SharedString::from(badge.to_string())),
-        )
+        .child(kbd(t, badge))
 }
 
 fn shortcut_item(t: &ActiveTheme, name: &str, chord: &str) -> Div {
@@ -438,19 +426,7 @@ fn shortcut_item(t: &ActiveTheme, name: &str, chord: &str) -> Div {
                 .text_color(t.tx2)
                 .child(SharedString::from(name.to_string())),
         )
-        .child(
-            div()
-                .px(px(6.0))
-                .py(px(1.0))
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(t.line)
-                .bg(t.raised)
-                .text_size(px(11.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.tx2)
-                .child(SharedString::from(chord.to_string())),
-        )
+        .child(kbd(t, chord))
 }
 
 fn recent_row_labels(title: &str, path: &str, untitled: &str) -> (String, String) {
@@ -463,16 +439,18 @@ fn recent_row_labels(title: &str, path: &str, untitled: &str) -> (String, String
 }
 
 fn tip_card(t: &ActiveTheme, ic: &str, content: &str) -> Div {
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
     div()
         .flex()
         .items_start()
         .gap(px(10.0))
         .p(px(10.0))
-        .rounded(px(6.0))
-        .bg(t.raised)
+        .rounded(px(RADIUS_M))
+        .bg(if is_light { t.elevated } else { t.surface })
         .border_1()
-        .border_color(t.line)
-        .child(div().pt(px(2.0)).child(icon(ic, 15.0, t.ac)))
+        .border_color(t.border_subtle)
+        .when(is_light, |d| d.shadow(t.shadow_control()))
+        .child(icon_badge_box(t, ic, BadgeKind::Accent, 26.0))
         .child(
             div()
                 .flex_1()

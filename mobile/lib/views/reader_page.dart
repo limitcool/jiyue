@@ -6,10 +6,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../bridge/vault_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/note.dart';
+import '../services/enc_block_helper.dart';
 import '../services/platform_bridge.dart';
 import '../theme/jiyue_theme.dart';
 import '../theme/theme_provider.dart';
 import '../widgets/ai_polish_sheet.dart';
+import '../widgets/enc_block_sheets.dart';
 import '../widgets/jiyue_controls.dart';
 import '../widgets/jiyue_icon.dart';
 import 'editor_page.dart';
@@ -986,6 +988,114 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _openEncryptedBlock(
+    JiyueThemeColors colors,
+    EncBlockSpan span,
+  ) async {
+    final note = _note;
+    if (note == null) return;
+    await EncBlockSheets.showUnlockAndView(
+      context: context,
+      colors: colors,
+      vaultService: widget.vaultService,
+      span: span,
+      readOnly: note.nonUtf8,
+      onReplaceBlock: (replacement) async {
+        final updated = EncBlockHelper.replaceSpan(
+          note.content,
+          span,
+          replacement,
+        );
+        final ok = await widget.vaultService.saveNote(note.path, updated);
+        if (ok && mounted) {
+          await _loadNote();
+        }
+        return ok;
+      },
+    );
+  }
+
+  Widget _buildMarkdownBlock(
+    String markdown,
+    JiyueThemeColors colors,
+  ) {
+    return MarkdownBody(
+      data: _preprocessMarkdownEmbeds(markdown),
+      selectable: true,
+      onTapLink: (_, href, _) {
+        if (href != null && href.isNotEmpty) {
+          _openLinkedTarget(href);
+        }
+      },
+      checkboxBuilder: (checked) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: Container(
+          width: 16,
+          height: 16,
+          decoration: BoxDecoration(
+            color: checked ? colors.accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(JiyueTokens.radiusSm),
+            border: Border.all(
+              color: checked ? colors.accent : colors.textSecondary,
+              width: 1.5,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: checked
+              ? JiyueIcon('check', color: colors.onAccent, size: 11)
+              : null,
+        ),
+      ),
+      sizedImageBuilder: (config) => _buildMarkdownImage(
+        colors,
+        config.uri,
+        config.title,
+        config.alt,
+      ),
+      styleSheet: MarkdownStyleSheet(
+        p: TextStyle(
+          fontSize: JiyueTokens.fontMd,
+          height: 1.65,
+          color: colors.textPrimary,
+        ),
+        h1: TextStyle(
+          fontSize: JiyueTokens.fontXl,
+          fontWeight: FontWeight.w700,
+          color: colors.textPrimary,
+        ),
+        h2: TextStyle(
+          fontSize: JiyueTokens.fontLg,
+          fontWeight: FontWeight.w600,
+          color: colors.textPrimary,
+        ),
+        h3: TextStyle(
+          fontSize: JiyueTokens.fontMd,
+          fontWeight: FontWeight.w600,
+          color: colors.textPrimary,
+        ),
+        code: TextStyle(
+          fontSize: JiyueTokens.fontSm,
+          fontFamily: 'monospace',
+          backgroundColor: colors.elevated,
+          color: colors.accent,
+        ),
+        codeblockDecoration: BoxDecoration(
+          color: colors.elevated,
+          borderRadius: BorderRadius.circular(JiyueTokens.radiusMd),
+          border: Border.all(color: colors.borderSubtle, width: 1),
+        ),
+        blockquoteDecoration: BoxDecoration(
+          color: colors.panel,
+          borderRadius: BorderRadius.circular(JiyueTokens.radiusSm),
+          border: Border(
+            left: BorderSide(color: colors.accent, width: 3),
+          ),
+        ),
+        listBullet: TextStyle(color: colors.accent),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -1081,9 +1191,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             iconSize: 17,
             tooltip: l10n.readerThemeTooltip,
             onPressed: () {
-              final next = widget.themeProvider.themeId == JiyueThemeId.ink
-                  ? JiyueThemeId.fog
-                  : JiyueThemeId.ink;
+              const all = JiyueThemeId.values;
+              final cur = all.indexOf(widget.themeProvider.themeId);
+              final next = all[(cur + 1) % all.length];
               widget.themeProvider.setTheme(next);
             },
           ),
@@ -1187,82 +1297,20 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               const SizedBox(height: 12),
             ],
 
-            // Markdown 正文渲染（支持库内路径、外链、图片嵌入与高对比度任务复选框）
-            MarkdownBody(
-              data: _preprocessMarkdownEmbeds(_note!.content),
-              selectable: true,
-              onTapLink: (_, href, _) {
-                if (href != null && href.isNotEmpty) {
-                  _openLinkedTarget(href);
-                }
-              },
-              checkboxBuilder: (checked) => Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Container(
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: checked ? colors.accent : Colors.transparent,
-                    borderRadius: BorderRadius.circular(JiyueTokens.radiusSm),
-                    border: Border.all(
-                      color: checked ? colors.accent : colors.textSecondary,
-                      width: 1.5,
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: checked
-                      ? JiyueIcon('check', color: colors.onAccent, size: 11)
-                      : null,
-                ),
-              ),
-              sizedImageBuilder: (config) => _buildMarkdownImage(
-                colors,
-                config.uri,
-                config.title,
-                config.alt,
-              ),
-              styleSheet: MarkdownStyleSheet(
-                p: TextStyle(
-                  fontSize: JiyueTokens.fontMd,
-                  height: 1.65,
-                  color: colors.textPrimary,
-                ),
-                h1: TextStyle(
-                  fontSize: JiyueTokens.fontXl,
-                  fontWeight: FontWeight.w700,
-                  color: colors.textPrimary,
-                ),
-                h2: TextStyle(
-                  fontSize: JiyueTokens.fontLg,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                ),
-                h3: TextStyle(
-                  fontSize: JiyueTokens.fontMd,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                ),
-                code: TextStyle(
-                  fontSize: JiyueTokens.fontSm,
-                  fontFamily: 'monospace',
-                  backgroundColor: colors.elevated,
-                  color: colors.accent,
-                ),
-                codeblockDecoration: BoxDecoration(
-                  color: colors.elevated,
-                  borderRadius: BorderRadius.circular(JiyueTokens.radiusMd),
-                  border: Border.all(color: colors.borderSubtle, width: 1),
-                ),
-                blockquoteDecoration: BoxDecoration(
-                  color: colors.panel,
-                  borderRadius: BorderRadius.circular(JiyueTokens.radiusSm),
-                  border: Border(
-                    left: BorderSide(color: colors.accent, width: 3),
-                  ),
-                ),
-                listBullet: TextStyle(color: colors.accent),
-              ),
-            ),
+            // Markdown 正文渲染（分段识别 jiyue-enc 加密内容块为安全卡片，不暴露密文）
+            ...EncBlockHelper.splitSegments(_note!.content).map((seg) {
+              if (seg.isEncrypted) {
+                final span = seg.encryptedBlock!;
+                return JiyueEncryptedBlockCard(
+                  colors: colors,
+                  title: l10n.encCardTitle,
+                  subtitle: l10n.encCardSubtitle,
+                  actionLabel: l10n.encCardUnlockBtn,
+                  onUnlock: () => _openEncryptedBlock(colors, span),
+                );
+              }
+              return _buildMarkdownBlock(seg.markdown!, colors);
+            }),
           ],
         ),
       ),

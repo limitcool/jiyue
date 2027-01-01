@@ -272,7 +272,9 @@ pub struct ActiveTheme {
     pub kind: ThemeKind,
     pub mode: ThemeMode,
 
-    // Legacy / short aliases
+    // Legacy / short aliases (DO NOT use `raised`, `line`, `st`, `selected` in app UI chrome —
+    // enforced by `scripts/check-ui-ssot.py`. Reserved for document canvas & syntax highlighters;
+    // app chrome must use `elevated`/`surface`/`border_default`/`border_subtle`/`danger`/`ac_soft`.)
     pub chrome: Rgba,
     pub sheet: Rgba,
     pub raised: Rgba,
@@ -393,7 +395,7 @@ impl ActiveTheme {
                 surface,
             )
         } else {
-            over(Rgba { a: 0.45, ..canvas }, surface)
+            over(Rgba { a: 0.26, ..canvas }, surface)
         };
         let control_bg = elevated;
         let border_hover = Rgba {

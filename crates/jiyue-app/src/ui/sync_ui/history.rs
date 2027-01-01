@@ -261,7 +261,9 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
             "当前桶未开启版本控制。在服务器上为桶开启版本控制后，同步会保留历史版本；应用不会修改桶的设置。",
         )
         .into_any_element(),
-        Status::Failed(e) => text(&t, t.st, &format!("无法读取远端版本：{e}")).into_any_element(),
+        Status::Failed(e) => {
+            text(&t, t.danger, &format!("无法读取远端版本：{e}")).into_any_element()
+        }
         Status::Ready if h.rows.is_empty() => {
             text(&t, t.tx3, "远端还没有这篇笔记的历史版本。").into_any_element()
         }
@@ -315,12 +317,13 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
 /// Version list on the left, the selected version's diff on the right.
 fn ready_body(t: &ActiveTheme, h: &History, cx: &mut Context<RustdianApp>) -> AnyElement {
     let mut list = div()
+        .id("sync-history-versions-list")
         .flex()
         .flex_col()
         .w(px(300.0))
         .flex_none()
         .max_h(px(420.0))
-        .overflow_hidden()
+        .overflow_y_scroll()
         .gap(px(2.0));
     for (i, row) in h.rows.iter().enumerate() {
         let selected = h.selected == Some(i);
@@ -342,20 +345,22 @@ fn ready_body(t: &ActiveTheme, h: &History, cx: &mut Context<RustdianApp>) -> An
             flags = flags.child(badge(t, "删除标记", BadgeKind::Warn));
         }
         list = list.child(
-            div()
+            crate::ui::widgets::selectable_row(t, selected)
                 .flex()
+                .flex_none()
                 .flex_col()
                 .gap(px(3.0))
                 .px(px(10.0))
                 .py(px(8.0))
-                .rounded(px(8.0))
-                .cursor_pointer()
-                .bg(if selected { t.active } else { t.sheet })
-                .hover(|s| s.bg(t.hover))
                 .child(
                     div()
                         .text_size(px(13.0))
-                        .text_color(t.tx)
+                        .font_weight(if selected {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(if selected { t.ac } else { t.tx })
                         .child(SharedString::from(when)),
                 )
                 .child(
@@ -400,7 +405,7 @@ fn ready_body(t: &ActiveTheme, h: &History, cx: &mut Context<RustdianApp>) -> An
                 }),
         );
     if !h.note.is_empty() {
-        pane = pane.child(text(t, t.st, &h.note));
+        pane = pane.child(text(t, t.danger, &h.note));
     }
     if h.text.is_some() {
         let mut lines = div()
@@ -412,7 +417,8 @@ fn ready_body(t: &ActiveTheme, h: &History, cx: &mut Context<RustdianApp>) -> An
             .p(px(8.0))
             .rounded(px(8.0))
             .border_1()
-            .border_color(t.line_soft)
+            .border_color(t.border_subtle)
+            .bg(t.surface)
             .font_family(crate::ui::MONO_FONT)
             .text_size(px(12.0));
         if h.diff.iter().all(|l| l.tag == DiffTag::Same) {
@@ -422,12 +428,13 @@ fn ready_body(t: &ActiveTheme, h: &History, cx: &mut Context<RustdianApp>) -> An
             let (mark, color) = match line.tag {
                 DiffTag::Same => (" ", t.tx3),
                 DiffTag::Added => ("+", t.ok),
-                DiffTag::Removed => ("-", t.st),
+                DiffTag::Removed => ("-", t.danger),
             };
             lines =
                 lines.child(
                     div()
                         .flex()
+                        .flex_none()
                         .gap(px(8.0))
                         .text_color(color)
                         .child(SharedString::from(mark.to_owned()))

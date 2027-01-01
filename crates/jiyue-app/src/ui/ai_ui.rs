@@ -607,19 +607,7 @@ fn render_selection_capsule(
                     .text_color(t.tx)
                     .child("AI 智能润色"),
             )
-            .child(
-                div()
-                    .px(px(6.0))
-                    .py(px(1.5))
-                    .rounded(px(4.0))
-                    .bg(t.raised)
-                    .border_1()
-                    .border_color(t.line_soft)
-                    .text_size(px(10.5))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(t.tx3)
-                    .child("Ctrl+J"),
-            )
+            .child(crate::ui::widgets::kbd(&t, "Ctrl+J"))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {

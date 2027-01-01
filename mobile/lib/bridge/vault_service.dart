@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/exported_config.dart';
 import '../models/note.dart';
 import '../models/sync_config.dart';
+import '../services/enc_block_helper.dart';
 
 // FFI Typedefs
 typedef COpen = ffi.Pointer<ffi.Void> Function(ffi.Pointer<Utf8> rootPath);
@@ -187,6 +188,17 @@ typedef DartSyncRunPath =
       ffi.Pointer<Utf8> deviceName,
     );
 
+typedef CEncOp =
+    ffi.Pointer<Utf8> Function(
+      ffi.Pointer<Utf8> input,
+      ffi.Pointer<Utf8> passphrase,
+    );
+typedef DartEncOp =
+    ffi.Pointer<Utf8> Function(
+      ffi.Pointer<Utf8> input,
+      ffi.Pointer<Utf8> passphrase,
+    );
+
 typedef CFree = ffi.Void Function(ffi.Pointer<Utf8> ptr);
 typedef DartFree = void Function(ffi.Pointer<Utf8> ptr);
 
@@ -317,6 +329,52 @@ SyncResultReport _runSyncPathInIsolate(
       conflicts: 0,
       message: 'Native sync failed: $e',
     );
+  }
+}
+
+/// Result of encrypting or decrypting a `jiyue-enc` content block via Rust FFI.
+class EncBlockResult {
+  final bool ok;
+  final String data;
+  final String error;
+
+  const EncBlockResult({
+    required this.ok,
+    this.data = '',
+    this.error = '',
+  });
+}
+
+EncBlockResult _runEncOpInIsolate(
+  String symbol,
+  String input,
+  String passphrase,
+) {
+  final lib = _tryOpenFfiLibrary();
+  if (lib == null) {
+    return const EncBlockResult(
+      ok: false,
+      error: 'Native crypto engine is not loaded (missing libjiyue_ffi).',
+    );
+  }
+  try {
+    final fn = lib.lookupFunction<CEncOp, DartEncOp>(symbol);
+    final fnFree = lib.lookupFunction<CFree, DartFree>('jiyue_string_free');
+    final inPtr = input.toNativeUtf8();
+    final passPtr = passphrase.toNativeUtf8();
+    final resPtr = fn(inPtr, passPtr);
+    calloc.free(inPtr);
+    calloc.free(passPtr);
+    final resStr = resPtr.toDartString();
+    fnFree(resPtr);
+    final map = jsonDecode(resStr) as Map<String, dynamic>;
+    return EncBlockResult(
+      ok: map['ok'] == true,
+      data: (map['data'] as String?) ?? '',
+      error: (map['error'] as String?) ?? '',
+    );
+  } catch (e) {
+    return EncBlockResult(ok: false, error: 'Crypto FFI failed: $e');
   }
 }
 
@@ -1037,12 +1095,13 @@ class VaultService extends ChangeNotifier {
         }
         final stat = await file.stat();
         final title = _titleFromRelPath(rel);
-        final preview = content
+        final stripped = EncBlockHelper.stripEncBlocks(content);
+        final preview = stripped
             .split('\n')
             .where((l) => l.trim().isNotEmpty && !l.trim().startsWith('#'))
             .take(3)
             .join(' ');
-        final tags = _extractTagsDart(content);
+        final tags = _extractTagsDart(stripped);
 
         notes.add(
           NoteSummary(
@@ -1459,7 +1518,7 @@ class VaultService extends ChangeNotifier {
         continue;
       }
       try {
-        final content = await file.readAsString();
+        final content = EncBlockHelper.stripEncBlocks(await file.readAsString());
         final idx = content.toLowerCase().indexOf(q);
         if (idx >= 0) {
           final start = idx > 24 ? idx - 24 : 0;
@@ -1899,6 +1958,21 @@ class VaultService extends ChangeNotifier {
       todos: todos,
       streamPath: 'Inbox/随手记.md',
       dailyPath: dailyPath,
+    );
+  }
+
+  /// Encrypts [plaintext] into a ` ```jiyue-enc ` block using Argon2id + XChaCha20-Poly1305
+  /// off the UI isolate via Rust FFI.
+  Future<EncBlockResult> encryptBlock(String plaintext, String passphrase) {
+    return Isolate.run(
+      () => _runEncOpInIsolate('jiyue_enc_encrypt', plaintext, passphrase),
+    );
+  }
+
+  /// Decrypts a ` ```jiyue-enc ` block into RAM-only plaintext off the UI isolate via Rust FFI.
+  Future<EncBlockResult> decryptBlock(String blockText, String passphrase) {
+    return Isolate.run(
+      () => _runEncOpInIsolate('jiyue_enc_decrypt', blockText, passphrase),
     );
   }
 

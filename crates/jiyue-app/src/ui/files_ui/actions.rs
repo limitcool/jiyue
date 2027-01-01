@@ -744,6 +744,9 @@ fn rekey_editor(app: &mut RustdianApp, old: &str, new: &str, cx: &mut Context<Ru
             crate::ui::text_input::OpenLink::Markdown(dest) => {
                 crate::ui::attach_ui::navigate_md_link(this, dest, cx);
             }
+            crate::ui::text_input::OpenLink::EncBlock(range) => {
+                crate::ui::security_ui::enc::open_block(this, range.clone(), cx);
+            }
         },
     );
     let dirty = editor.read(cx).is_dirty() || entry.restored;

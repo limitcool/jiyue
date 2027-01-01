@@ -46,9 +46,10 @@ impl Render for DragChip {
             .flex()
             .items_center()
             .rounded(px(6.0))
-            .bg(t.raised)
+            .bg(t.elevated)
             .border_1()
-            .border_color(t.line)
+            .border_color(t.border_default)
+            .shadow(t.shadow_control())
             .text_size(px(12.5))
             .text_color(t.tx)
             .child(self.label.clone())
@@ -331,13 +332,22 @@ pub fn render_sidebar_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
                 .items_center()
                 .gap(px(6.0))
                 .text_size(px(11.5))
-                .text_color(t.tx3)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.tx2)
                 .child("已保存书签")
-                .child(badge(&t, &count.to_string(), BadgeKind::Neutral)),
+                .child(badge(
+                    &t,
+                    &count.to_string(),
+                    if count == 0 {
+                        BadgeKind::Neutral
+                    } else {
+                        BadgeKind::Accent
+                    },
+                )),
         )
         .child(
             div()
-                .text_size(px(11.0))
+                .text_size(px(10.5))
                 .text_color(t.tx3)
                 .child("右键编辑 / 拖拽分组"),
         );
@@ -499,21 +509,18 @@ fn list_row(
     sub: String,
     listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    div()
+    crate::ui::widgets::selectable_row(t, on)
         .flex()
         .flex_col()
+        .flex_none()
         .gap(px(2.0))
         .px(px(10.0))
         .py(px(7.0))
-        .rounded(px(8.0))
-        .cursor_pointer()
-        .bg(if on { t.active } else { t.sheet })
-        .hover(|s| s.bg(t.hover))
         .child(
             div()
                 .text_size(px(13.5))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(t.tx)
+                .text_color(if on { t.ac } else { t.tx })
                 .child(SharedString::from(label)),
         )
         .child(
@@ -562,11 +569,12 @@ pub fn modal_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<An
             let query = super::move_query(app, cx);
             let options = super::move_options(app, &query);
             let mut list = div()
+                .id("bookmark-move-list")
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
                 .max_h(px(320.0))
-                .overflow_hidden();
+                .overflow_y_scroll();
             if options.is_empty() {
                 list = list.child(
                     div()
@@ -616,11 +624,12 @@ pub fn modal_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<An
         }
         Modal::Picker => {
             let mut list = div()
+                .id("bookmark-picker-list")
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
                 .max_h(px(320.0))
-                .overflow_hidden();
+                .overflow_y_scroll();
             if st.picker_rows.is_empty() {
                 list = list.child(
                     div()

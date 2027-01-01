@@ -36,7 +36,8 @@ fn ready_note(app: &mut RustdianApp, cx: &App) -> Option<(String, String)> {
         app.toast(ToastKind::Warn, "该笔记已排除，不能使用 AI 操作");
         return None;
     }
-    let text = editing::editor_text(app, &path, cx).unwrap_or(fallback);
+    let raw = editing::editor_text(app, &path, cx).unwrap_or(fallback);
+    let text = jiyue_core::enc::strip_enc_blocks(&raw);
     Some((path, text))
 }
 

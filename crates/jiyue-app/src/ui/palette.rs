@@ -588,8 +588,7 @@ fn key_chip(t: &ActiveTheme) -> gpui::Div {
         .border_1()
         .border_b_2()
         .border_color(t.border_default)
-        .bg(t.control_bg)
-        .shadow(t.shadow_control())
+        .bg(t.elevated)
         .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(t.tx2)
@@ -597,7 +596,7 @@ fn key_chip(t: &ActiveTheme) -> gpui::Div {
 }
 
 fn key_text(text: &str, t: &ActiveTheme) -> AnyElement {
-    key_chip(t).child(text.to_string()).into_any_element()
+    crate::ui::widgets::kbd(t, text).into_any_element()
 }
 
 fn key_icon(name: &str, t: &ActiveTheme) -> AnyElement {
@@ -618,6 +617,7 @@ fn footer_hint(keys: Vec<AnyElement>, label: &str) -> AnyElement {
 
 fn hint_row(text: &str, t: &ActiveTheme) -> AnyElement {
     div()
+        .flex_none()
         .px(px(16.0))
         .py(px(8.0))
         .text_size(px(12.0))
@@ -628,6 +628,7 @@ fn hint_row(text: &str, t: &ActiveTheme) -> AnyElement {
 
 fn section_label(label: &str, t: &ActiveTheme) -> AnyElement {
     div()
+        .flex_none()
         .px(px(16.0))
         .pt(px(10.0))
         .pb(px(4.0))
@@ -689,7 +690,7 @@ impl RustdianApp {
             .h(px(54.0))
             .px(px(16.0))
             .border_b_1()
-            .border_color(t.line_soft)
+            .border_color(t.border_subtle)
             .child(icon("search", 18.0, t.tx3))
             .child(div().flex_1().min_w_0().h(px(32.0)).child(field))
             .child(key_text("Esc", &t));
@@ -711,7 +712,7 @@ impl RustdianApp {
             .h(px(38.0))
             .px(px(16.0))
             .border_t_1()
-            .border_color(t.line_soft)
+            .border_color(t.border_subtle)
             .bg(t.panel)
             .rounded_b(px(RADIUS_XL - 1.0))
             .text_size(px(11.5))
@@ -830,24 +831,21 @@ impl RustdianApp {
         };
         let meta_color = if selected { t.ac } else { t.tx3 };
 
-        let mut row = div()
+        let mut row = crate::ui::widgets::selectable_row(&t, selected)
             .id(ElementId::NamedInteger(
                 SharedString::from("palette_row"),
                 flat as u64,
             ))
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(10.0))
             .h(px(36.0))
             .ml(px(6.0))
             .mr(px(6.0))
             .px(px(10.0))
-            .rounded(px(8.0))
             .text_size(px(13.0))
             .text_color(text_color)
-            .cursor_pointer()
-            .when(selected, |d| d.bg(t.ac_soft))
-            .when(!selected, |d| d.hover(|s| s.bg(t.hover)))
             .child(icon(icon_name, 16.0, icon_color))
             .child(
                 div()

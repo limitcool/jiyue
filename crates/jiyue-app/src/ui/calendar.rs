@@ -6,9 +6,9 @@ use gpui::{
 };
 
 use super::icons::icon;
-use super::widgets::{ButtonKind, ButtonSize, button_sized, empty_state};
+use super::widgets::{BadgeKind, ButtonKind, ButtonSize, badge, button_sized, empty_state};
 use crate::daily::{self, Date};
-use crate::theme::{ActiveTheme, RADIUS_S, ROW_HEIGHT};
+use crate::theme::{ActiveTheme, RADIUS_L, RADIUS_S, ROW_HEIGHT};
 use crate::{AppCommand, RustdianApp};
 
 /// State of the calendar widget. `year == 0 || month == 0` means "the current month".
@@ -122,6 +122,7 @@ impl RustdianApp {
                 .hover(|s| s.bg(t.hover))
                 .child(icon(name, 14.0, t.tx3))
         };
+        let is_current_month = year == today.year && month == today.month;
         let header = div()
             .flex()
             .items_center()
@@ -136,26 +137,28 @@ impl RustdianApp {
                     .text_color(t.tx)
                     .child(SharedString::from(format!("{}年{}月", year, month))),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .px(px(6.0))
-                    .h(px(22.0))
-                    .rounded(px(RADIUS_S))
-                    .text_size(px(12.0))
-                    .text_color(t.ac)
-                    .cursor_pointer()
-                    .hover(|s| s.bg(t.hover))
-                    .child("今天")
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.reset_calendar_month();
-                            cx.notify();
-                        }),
-                    ),
-            )
+            .when(!is_current_month, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .px(px(6.0))
+                        .h(px(22.0))
+                        .rounded(px(RADIUS_S))
+                        .text_size(px(11.5))
+                        .text_color(t.ac)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.ac_soft))
+                        .child("今天")
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.reset_calendar_month();
+                                cx.notify();
+                            }),
+                        ),
+                )
+            })
             .child(nav_button("chevron-left").on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -293,16 +296,24 @@ pub fn render_journal_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
     )
     .w_full();
 
+    let cal_card = div()
+        .p(px(9.0))
+        .rounded(px(RADIUS_L))
+        .bg(t.elevated)
+        .border_1()
+        .border_color(t.border_subtle)
+        .child(app.render_month_calendar_body(cx));
+
     let top = div()
         .flex()
         .flex_col()
         .flex_none()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .p(px(10.0))
         .border_b_1()
         .border_color(t.border_subtle)
         .child(today_btn)
-        .child(app.render_month_calendar_body(cx));
+        .child(cal_card);
 
     let mut list = div()
         .id("journal-recent-list")
@@ -311,7 +322,7 @@ pub fn render_journal_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
         .flex()
         .flex_col()
         .gap(px(2.0))
-        .p(px(6.0))
+        .p(px(8.0))
         .overflow_y_scroll();
 
     list = list.child(
@@ -319,14 +330,25 @@ pub fn render_journal_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
             .flex()
             .items_center()
             .justify_between()
-            .px(px(6.0))
-            .pt(px(4.0))
-            .pb(px(4.0))
-            .text_size(px(11.0))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(t.tx3)
-            .child("最近日记")
-            .child(SharedString::from(daily_entries.len().to_string())),
+            .px(px(4.0))
+            .pt(px(2.0))
+            .pb(px(6.0))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.tx2)
+                    .child("最近日记"),
+            )
+            .child(badge(
+                &t,
+                &daily_entries.len().to_string(),
+                if daily_entries.is_empty() {
+                    BadgeKind::Neutral
+                } else {
+                    BadgeKind::Accent
+                },
+            )),
     );
 
     if daily_entries.is_empty() {
@@ -344,13 +366,13 @@ pub fn render_journal_panel(app: &RustdianApp, cx: &mut Context<RustdianApp>) ->
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(7.0))
                     .h(px(ROW_HEIGHT))
                     .px(px(8.0))
                     .rounded(px(RADIUS_S))
                     .cursor_pointer()
                     .when(selected, |d| {
-                        d.bg(t.selected)
+                        d.bg(t.ac_soft)
                             .text_color(t.ac)
                             .font_weight(FontWeight::MEDIUM)
                     })

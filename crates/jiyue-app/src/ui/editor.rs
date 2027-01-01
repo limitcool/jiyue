@@ -529,6 +529,7 @@ pub(crate) fn body_blocks(
     // An embedded note keeps its own leading H1 (it is not the document title).
     let mut seen_title = clicks.embed;
     let mut seen_heading = false;
+    let mut enc_idx = 0usize;
 
     while i < lines.len() {
         let line = lines[i].trim_end();
@@ -585,7 +586,12 @@ pub(crate) fn body_blocks(
                 i += 1;
             }
             i += 1; // closing fence
-            out.push(code_block(t, &lang, &code, clicks, lineno, line, cx));
+            if jiyue_core::enc::is_enc_fence(&lang) {
+                out.push(enc_block_card(t, clicks, lineno, enc_idx, cx));
+                enc_idx += 1;
+            } else {
+                out.push(code_block(t, &lang, &code, clicks, lineno, line, cx));
+            }
             continue;
         }
 
@@ -1030,6 +1036,114 @@ fn task(
     caret_block(lineno, caret, row, cx)
 }
 
+/// Renders a ` ```jiyue-enc ` block in secondary/embed read views without exposing ciphertext,
+/// matching the visual design of the live editor's `enc_block_widget`.
+fn enc_block_card(
+    t: &ActiveTheme,
+    clicks: Clicks,
+    lineno: usize,
+    enc_idx: usize,
+    cx: &mut Context<RustdianApp>,
+) -> AnyElement {
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
+    let mut border = t.ac_line;
+    if is_light {
+        border.a = 0.72;
+    }
+    let note_path = clicks.path.to_string();
+    div()
+        .id(ElementId::NamedInteger(
+            SharedString::from("read_enc_card"),
+            lineno as u64,
+        ))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
+        .mt(px(8.0))
+        .mb(px(16.0))
+        .px(px(14.0))
+        .py(px(13.0))
+        .rounded(px(12.0))
+        .bg(if is_light { t.elevated } else { t.surface })
+        .border_1()
+        .border_color(border)
+        .when(is_light, |d| d.shadow(t.shadow_control()))
+        .font_family(fonts::ui_name())
+        .cursor_pointer()
+        .hover(|s| s.border_color(t.ac))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if let Some(note_idx) = this.vault.notes.iter().position(|n| n.path == note_path) {
+                if this.active_path() != Some(note_path.as_str()) {
+                    this.open_note_by_index(note_idx);
+                    this.ensure_editor(&note_path, cx);
+                }
+                if let Some(editor) = this.editor_for(&note_path) {
+                    let text = editor.read(cx).text();
+                    let spans = jiyue_core::enc::find_enc_blocks(&text);
+                    if let Some(span) = spans.get(enc_idx).or_else(|| spans.first()) {
+                        super::security_ui::enc::open_block(this, span.range.clone(), cx);
+                    }
+                }
+            }
+        }))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .min_w_0()
+                .flex_1()
+                .child(crate::ui::widgets::icon_badge_box(
+                    t,
+                    "shield",
+                    crate::ui::widgets::BadgeKind::Accent,
+                    36.0,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.tx)
+                                .child(SharedString::from(crate::t!("sec-enc-card-label"))),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(t.tx3)
+                                .truncate()
+                                .child(SharedString::from(crate::t!("sec-enc-card-sub"))),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .gap(px(6.0))
+                .h(px(30.0))
+                .px(px(12.0))
+                .rounded(px(8.0))
+                .bg(t.ac_soft)
+                .border_1()
+                .border_color(t.ac_line)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.ac)
+                .child(icon("eye", 13.0, t.ac))
+                .child(SharedString::from(crate::t!("sec-enc-unlock-btn"))),
+        )
+        .into_any_element()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn code_block(
     t: &ActiveTheme,
@@ -1041,14 +1155,15 @@ fn code_block(
     cx: &mut Context<RustdianApp>,
 ) -> AnyElement {
     let copy_text = code.join("\n");
+    let m = fonts::current_metrics();
     let mut body = div()
         .flex()
         .flex_col()
         .px(px(14.0))
         .py(px(12.0))
         .font_family(fonts::code_name())
-        .text_size(px(12.5))
-        .line_height(px(22.0))
+        .text_size(px(m.code))
+        .line_height(px(m.code_row))
         .text_color(t.tx);
     for styled in highlight::code_block_lines_lang(code, lang, t) {
         body = body.child(styled);

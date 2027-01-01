@@ -198,6 +198,18 @@ pub fn render_activity_bar(
         .flex_col()
         .items_center()
         .gap(px(4.0))
+        .child(rail_action_btn("rail_lock", "shield").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                if this.ext.security.config.lock_enabled {
+                    super::security_ui::lock::lock_now(this, cx);
+                } else {
+                    this.settings.category = super::settings::CAT_SECURITY;
+                    this.run_command(AppCommand::OpenSettings);
+                }
+                cx.notify();
+            }),
+        ))
         .child(rail_action_btn("rail_trash", "trash").on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {
@@ -1001,14 +1013,14 @@ fn render_flat_tree_row(
                 .text_color(if is_active { t.tx } else { t.tx2 })
                 .hover(|s| s.bg(t.hover).text_color(t.tx));
             if is_active {
-                r = r.bg(t.active).font_weight(FontWeight::MEDIUM).child(
+                r = r.bg(t.ac_soft).font_weight(FontWeight::MEDIUM).child(
                     div()
                         .absolute()
                         .left_0()
-                        .top(px(6.0))
-                        .w(px(2.0))
-                        .h(px(16.0))
-                        .rounded_r(px(1.0))
+                        .top(px(5.0))
+                        .w(px(2.5))
+                        .h(px(18.0))
+                        .rounded_r(px(2.0))
                         .bg(t.ac),
                 );
             } else if is_selected {
@@ -1340,8 +1352,8 @@ fn render_tag_row(
         .hover(|s| s.bg(t.hover).text_color(t.tx));
     if is_active {
         row = row
-            .bg(t.active)
-            .text_color(t.tx)
+            .bg(t.ac_soft)
+            .text_color(t.ac)
             .font_weight(FontWeight::MEDIUM);
     }
     let chevron = if item.has_children {
@@ -1407,8 +1419,13 @@ fn render_tag_row(
         .child(
             div()
                 .flex_none()
-                .text_size(px(11.5))
-                .text_color(t.tx3)
+                .px(px(6.0))
+                .py(px(1.0))
+                .rounded_full()
+                .bg(if is_active { t.elevated } else { t.input_bg })
+                .text_size(px(10.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if is_active { t.ac } else { t.tx3 })
                 .child(format!("{}", item.count)),
         )
         // A click searches `tag:<name>`; Ctrl+click adds the tag to the search.

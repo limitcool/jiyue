@@ -60,7 +60,8 @@ jobs:
   i18n:
     # Every user-facing string must come from resources/locales; see scripts/check-i18n.py.
     # The counts in scripts/i18n-baseline.json only go down, so new hardcoded text fails here.
-    name: i18n gate
+    # Also enforces UI Single Source of Truth (SSOT) via scripts/check-ui-ssot.py.
+    name: i18n & UI SSOT gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -69,6 +70,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python3 scripts/check-i18n.py
+      - run: python3 scripts/check-ui-ssot.py
 
   plan:
     # Builds the matrix of the test job. The ARM64 runners (windows-11-arm, ubuntu-24.04-arm) are free only

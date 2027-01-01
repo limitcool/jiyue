@@ -215,11 +215,17 @@ pub fn render_statusbar(
         let mode_chip = div()
             .id("status_mode_cycle")
             .flex_none()
-            .px(px(6.0))
-            .py(px(1.0))
+            .px(px(7.0))
+            .h(px(19.0))
+            .flex()
+            .items_center()
             .rounded(px(RADIUS_S))
+            .bg(t.input_bg)
+            .border_1()
+            .border_color(t.border_subtle)
+            .text_color(t.tx2)
             .cursor_pointer()
-            .hover(|s| s.bg(t.hover).text_color(t.tx2))
+            .hover(|s| s.bg(t.hover).text_color(t.tx))
             .child(mode)
             .on_mouse_down(
                 MouseButton::Left,
@@ -264,37 +270,42 @@ pub fn render_statusbar(
         .children(items);
     if !welcome {
         let status = app.active_save_status(cx);
-        let (label, dot) = match status {
-            SaveStatus::Saved => (
-                crate::t!("status-saved"),
-                div().size(px(6.0)).rounded_full().bg(t.ok),
-            ),
-            SaveStatus::Unsaved => (
-                crate::t!("status-unsaved"),
-                div().size(px(6.0)).rounded_full().bg(t.warn),
-            ),
-            SaveStatus::Saving => (
-                crate::t!("status-saving"),
-                div().size(px(6.0)).rounded_full().bg(t.warn),
-            ),
-            SaveStatus::Failed => (
-                crate::t!("status-save-failed"),
-                div().size(px(6.0)).rounded_full().bg(t.danger),
-            ),
-        };
-        let label_color: Rgba = match status {
-            SaveStatus::Failed => t.danger,
-            _ => t.tx3,
-        };
-        right = right.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .text_color(label_color)
-                .child(dot)
-                .child(label),
-        );
+        let (label, dot_col, pill_bg, label_color): (String, Rgba, Option<Rgba>, Rgba) =
+            match status {
+                SaveStatus::Saved => (crate::t!("status-saved"), t.ok, None, t.tx3),
+                SaveStatus::Unsaved => (
+                    crate::t!("status-unsaved"),
+                    t.warn,
+                    Some(t.warn_soft),
+                    t.warn,
+                ),
+                SaveStatus::Saving => (
+                    crate::t!("status-saving"),
+                    t.warn,
+                    Some(t.warn_soft),
+                    t.warn,
+                ),
+                SaveStatus::Failed => (
+                    crate::t!("status-save-failed"),
+                    t.danger,
+                    Some(t.danger_soft),
+                    t.danger,
+                ),
+            };
+        let mut pill = div()
+            .flex()
+            .items_center()
+            .gap(px(5.0))
+            .h(px(19.0))
+            .px(px(6.0))
+            .rounded(px(RADIUS_S))
+            .text_color(label_color)
+            .child(div().size(px(6.0)).rounded_full().bg(dot_col))
+            .child(label);
+        if let Some(bg) = pill_bg {
+            pill = pill.bg(bg);
+        }
+        right = right.child(pill);
     }
 
     bar.child(right)

@@ -418,12 +418,12 @@ fn render_strip(
             .justify_center()
             .flex_none()
             .size(px(26.0))
-            .mb(px(4.0))
+            .mb(px(3.0))
             .ml(px(4.0))
-            .rounded(px(RADIUS_S))
+            .rounded(px(RADIUS_M))
             .text_color(t.tx3)
             .cursor_pointer()
-            .hover(|s| s.bg(t.hover).text_color(t.tx2))
+            .hover(|s| s.bg(t.hover).text_color(t.tx))
             .child(icon("plus", 15.0, t.tx3))
             .on_mouse_down(
                 MouseButton::Left,
@@ -660,15 +660,20 @@ fn tab_el(
                 .child(SharedString::from(title.clone())),
         );
 
-    // Close slot. A dirty note shows a dot there (any tab); the x replaces it on hover.
+    // Close slot. A dirty note shows an accent dot there (any tab); the x replaces it on hover.
     // The active clean tab always shows the x.
     let dirty = app.is_dirty(&note.path, cx);
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
     if on {
         if m.soft_dividers {
             tab = tab
-                .bg(t.control_bg)
+                .bg(if is_light { t.elevated } else { t.control_bg })
                 .border_1()
-                .border_color(t.border_subtle)
+                .border_color(if is_light {
+                    t.border_default
+                } else {
+                    t.border_subtle
+                })
                 .shadow(t.shadow_control())
                 .font_weight(FontWeight::MEDIUM);
         } else {
@@ -721,7 +726,7 @@ fn tab_el(
                     .top(px(5.0))
                     .size(px(6.0))
                     .rounded_full()
-                    .bg(t.tx2)
+                    .bg(t.ac)
                     .group_hover(group.clone(), |s| s.invisible()),
             );
         }

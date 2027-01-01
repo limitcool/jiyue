@@ -23,6 +23,8 @@ pub const AI_TABLE: &str = "ai";
 pub const SYNC_TABLE: &str = "sync";
 /// Table of Memos access tokens, keyed by instance id or "default".
 pub const MEMOS_TABLE: &str = "memos";
+/// Table of app-lock verifiers (Argon2id hashes only, never plaintext secrets), keyed by "default".
+pub const LOCK_TABLE: &str = "lock";
 
 /// One AI provider's secret.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -78,6 +80,29 @@ impl fmt::Debug for MemosCredential {
     }
 }
 
+/// Stored Argon2id verifiers for the app lock screen (never plaintext secrets).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct LockCredential {
+    pub primary_hash: String,
+    pub pattern_hash: String,
+    pub arrows_hash: String,
+    pub pic_grid_hash: String,
+    pub rhythm_hash: String,
+}
+
+impl fmt::Debug for LockCredential {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LockCredential")
+            .field("primary_hash", &"***")
+            .field("pattern_hash", &"***")
+            .field("arrows_hash", &"***")
+            .field("pic_grid_hash", &"***")
+            .field("rhythm_hash", &"***")
+            .finish()
+    }
+}
+
 /// The whole credentials file.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -85,6 +110,7 @@ pub struct CredentialsFile {
     pub ai: BTreeMap<String, AiCredential>,
     pub sync: BTreeMap<String, SyncCredential>,
     pub memos: BTreeMap<String, MemosCredential>,
+    pub lock: BTreeMap<String, LockCredential>,
 }
 
 impl fmt::Debug for CredentialsFile {
@@ -93,6 +119,7 @@ impl fmt::Debug for CredentialsFile {
             .field("ai", &self.ai.keys().collect::<Vec<_>>())
             .field("sync", &self.sync.keys().collect::<Vec<_>>())
             .field("memos", &self.memos.keys().collect::<Vec<_>>())
+            .field("lock", &self.lock.keys().collect::<Vec<_>>())
             .finish()
     }
 }
@@ -286,10 +313,17 @@ mod tests {
         let memo = MemosCredential {
             token: "memos-super-secret".into(),
         };
+        let lock = LockCredential {
+            primary_hash: "jiyue-lock-secret".into(),
+            ..LockCredential::default()
+        };
         let file = CredentialsFile {
             ai: [("openai".to_string(), cred.clone())].into_iter().collect(),
             sync: [("v1".to_string(), sync.clone())].into_iter().collect(),
             memos: [("default".to_string(), memo.clone())]
+                .into_iter()
+                .collect(),
+            lock: [("default".to_string(), lock.clone())]
                 .into_iter()
                 .collect(),
         };
@@ -297,11 +331,13 @@ mod tests {
             format!("{cred:?}"),
             format!("{sync:?}"),
             format!("{memo:?}"),
+            format!("{lock:?}"),
             format!("{file:?}"),
         ] {
             assert!(!text.contains("sk-super"), "{text}");
             assert!(!text.contains("hunter2"), "{text}");
             assert!(!text.contains("memos-super"), "{text}");
+            assert!(!text.contains("jiyue-lock-secret"), "{text}");
         }
     }
 

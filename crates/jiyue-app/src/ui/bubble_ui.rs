@@ -13,8 +13,8 @@ use crate::{AppCommand, RustdianApp};
 const MARGIN: f32 = 8.0;
 const GAP: f32 = 6.0;
 const BAR_H: f32 = 32.0;
-const BAR_FULL_W: f32 = 212.0;
-const BAR_AI_W: f32 = 40.0;
+const BAR_FULL_W: f32 = 240.0;
+const BAR_AI_W: f32 = 68.0;
 const BTN_W: f32 = 26.0;
 const BTN_H: f32 = 24.0;
 
@@ -85,12 +85,14 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
         return Vec::new();
     };
     let ai_enabled = app.ext.ai.config.enabled;
-    if !can_wrap && !ai_enabled {
-        return Vec::new();
-    }
-
     let t = app.theme;
-    let bar_w = if can_wrap { BAR_FULL_W } else { BAR_AI_W };
+    let bar_w = if can_wrap {
+        BAR_FULL_W
+    } else if ai_enabled {
+        BAR_AI_W
+    } else {
+        40.0
+    };
     let (win_w, win_h) = app.ext.slash.viewport_size();
     let ideal_x = wx + rw / 2.0 - bar_w / 2.0;
     let left = ideal_x.clamp(MARGIN, (win_w - bar_w - MARGIN).max(MARGIN));
@@ -169,8 +171,8 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
         bar = bar.child(div().w(px(1.0)).h(px(16.0)).mx(px(2.0)).bg(t.line_soft));
     }
 
-    let ai_btn = div()
-        .id("bubble_ai_menu")
+    let enc_btn = div()
+        .id("bubble_encrypt")
         .w(px(BTN_W))
         .h(px(BTN_H))
         .flex()
@@ -183,13 +185,38 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
-                this.dispatch_ext(ExtCommand::Ai(super::ai_ui::Command::ActionMenu), cx);
+                this.dispatch_ext(
+                    ExtCommand::Security(super::security_ui::Command::EncryptSelection),
+                    cx,
+                );
                 cx.notify();
             }),
         )
-        .child(icon("sparkles", 14.0, t.ac));
+        .child(icon("shield", 14.0, t.tx2));
 
-    bar = bar.child(ai_btn);
+    if ai_enabled {
+        let ai_btn = div()
+            .id("bubble_ai_menu")
+            .w(px(BTN_W))
+            .h(px(BTN_H))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(RADIUS_S))
+            .cursor_pointer()
+            .hover(|s| s.bg(t.hover))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.dispatch_ext(ExtCommand::Ai(super::ai_ui::Command::ActionMenu), cx);
+                    cx.notify();
+                }),
+            )
+            .child(icon("sparkles", 14.0, t.ac));
+        bar = bar.child(ai_btn);
+    }
+    bar = bar.child(enc_btn);
     vec![bar.into_any_element()]
 }
 

@@ -40,6 +40,7 @@ image = { workspace = true, features = ["jpeg", "gif", "webp", "bmp"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
+zeroize = { workspace = true }
 # Markdown block and inline structure for the source view's syntax styling (md_style.rs).
 pulldown-cmark = { version = "0.11", default-features = false }
 # Line diff for version history.
@@ -63,8 +64,11 @@ winresource = "0.1.34"
 raw-window-handle = "0.6"
 windows-core = "0.61"
 windows = { version = "0.61", features = [
+  "Foundation",
+  "Security_Credentials_UI",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Security_Credentials",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_DataExchange",
@@ -72,8 +76,18 @@ windows = { version = "0.61", features = [
   "Win32_System_Ole",
   "Win32_System_Registry",
   "Win32_System_SystemServices",
+  "Win32_System_WinRT",
   "Win32_UI_Shell",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSError"] }
+block2 = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["blocking-api", "tokio"] }
 
 # Packaging of the GUI bundles (cargo-packager 0.11.8). Read by `cargo packager -p jiyue`.
 # The Windows MSI is built by installer/ (WiX 6, per-user, zh-CN); this block

@@ -1,5 +1,17 @@
-//! Stateless controls: each function takes the theme, the caller's values and click handlers
-//! (usually `cx.listener(...)`) and returns a gpui element. Nothing here keeps state.
+//! Stateless UI controls (Single Source of Truth for app chrome).
+//!
+//! Every function takes `&ActiveTheme`, the caller's values, and click handlers (`cx.listener(...)`)
+//! and returns a GPUI element. Nothing here keeps state, and every colour comes from `ActiveTheme`.
+//!
+//! Canonical SSOT primitives:
+//! - Actions & toggles: `button`, `button_sized`, `icon_button`, `icon_button_sized`,
+//!   `icon_toggle_button`, `toggle`, `toggle_view`, `checkbox`, `checkbox_toggle`
+//! - Choices & rails: `segmented`, `segmented_full`, `option_rail`, `rail_option`,
+//!   `choice_chip`, `choice_chip_icon`, `action_chip`, `removable_tag_chip`, `select`, `select_placed`
+//! - Inputs & lists: `search_bar` (with borderless `LineInput`), `selectable_row`, `stepper`, `slider`
+//! - Layout & status: `setting_card`, `section_title`, `section_title_icon`, `form_row`,
+//!   `form_row_with_extra`, `form_block`, `status_banner`, `callout_banner`, `icon_badge_box`,
+//!   `badge`, `kbd`, `progress_bar`, `spinner`, `empty_state`
 //!
 //! Handler types: single events take `impl Fn(&MouseDownEvent, &mut Window, &mut App)`. Handlers
 //! that carry an index (segment, select option) take `Rc<dyn Fn(&usize, &mut Window, &mut App)>`,
@@ -210,21 +222,47 @@ pub fn choice_chip(
     selected: bool,
     on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    let el = div()
+    choice_chip_inner(t, None, label, selected, on_click)
+}
+
+/// Capsule choice chip with a leading icon.
+pub fn choice_chip_icon(
+    t: &ActiveTheme,
+    icon_name: &'static str,
+    label: &str,
+    selected: bool,
+    on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    choice_chip_inner(t, Some(icon_name), label, selected, on_click)
+}
+
+fn choice_chip_inner(
+    t: &ActiveTheme,
+    icon_name: Option<&'static str>,
+    label: &str,
+    selected: bool,
+    on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    let icon_color = if selected { t.ac } else { t.tx3 };
+    let mut el = div()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
+        .gap(px(5.0))
         .h(px(26.0))
-        .px(px(10.0))
-        .rounded(px(RADIUS_M))
+        .px(px(10.5))
+        .rounded(px(RADIUS_PILL))
         .border_1()
         .text_size(px(12.0))
         .cursor_pointer()
         .font_family(crate::ui::fonts::ui_name())
         .whitespace_nowrap()
-        .child(SharedString::from(label.to_string()))
         .on_mouse_down(MouseButton::Left, on_click);
+    if let Some(name) = icon_name {
+        el = el.child(icon(name, 13.0, icon_color));
+    }
+    el = el.child(SharedString::from(label.to_string()));
 
     if selected {
         el.bg(t.ac_soft)
@@ -233,12 +271,67 @@ pub fn choice_chip(
             .font_weight(FontWeight::MEDIUM)
     } else {
         let hover = t.hover;
-        let border_hover = t.border_hover;
+        let border_default = t.border_default;
         let tx = t.tx;
-        el.bg(t.elevated)
-            .border_color(t.border_default)
+        el.bg(t.surface)
+            .border_color(t.border_subtle)
             .text_color(t.tx2)
-            .hover(move |s| s.bg(hover).border_color(border_hover).text_color(tx))
+            .hover(move |s| s.bg(hover).border_color(border_default).text_color(tx))
+    }
+}
+
+/// Recessed option rail container (`bg(t.input_bg)`) for grouping mutually-exclusive preset pills
+/// cleanly without visual border clutter. Use with [`rail_option`].
+pub fn option_rail(t: &ActiveTheme) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(3.0))
+        .p(px(3.0))
+        .rounded(px(RADIUS_M))
+        .bg(t.input_bg)
+        .border_1()
+        .border_color(t.border_subtle)
+        .font_family(crate::ui::fonts::ui_name())
+}
+
+/// Single option item inside an [`option_rail`]: elevated crisp tile when selected, borderless
+/// ghost item when unselected.
+pub fn rail_option(
+    t: &ActiveTheme,
+    icon_name: Option<&'static str>,
+    label: &str,
+    selected: bool,
+    on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    let icon_color = if selected { t.ac } else { t.tx3 };
+    let mut el = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(5.0))
+        .h(px(26.0))
+        .px(px(10.0))
+        .rounded(px(RADIUS_S))
+        .text_size(px(12.0))
+        .cursor_pointer()
+        .whitespace_nowrap()
+        .on_mouse_down(MouseButton::Left, on_click);
+    if let Some(name) = icon_name {
+        el = el.child(icon(name, 13.0, icon_color));
+    }
+    el = el.child(SharedString::from(label.to_string()));
+    if selected {
+        el.bg(t.control_bg)
+            .text_color(t.tx)
+            .font_weight(FontWeight::MEDIUM)
+            .shadow(t.shadow_control())
+    } else {
+        let hover = t.hover;
+        let tx = t.tx;
+        el.text_color(t.tx2)
+            .hover(move |s| s.bg(hover).text_color(tx))
     }
 }
 
@@ -495,8 +588,8 @@ pub fn segmented_full(
 /// click calls `on_pick` with its index. The trigger has no listener while the list is open, so one
 /// click never both closes and reopens it. Keyboard: `select_action` on Up/Down/Enter/Escape.
 ///
-/// The returned element is `relative`; place it where the dropdown should sit. The list opens
-/// below the trigger (it is not flipped; keep the control away from the bottom edge).
+/// The returned element is `relative`; place it where the dropdown should sit. Opens downward by
+/// default; use `select_placed` when the trigger may sit near the bottom edge of a dialog.
 #[allow(clippy::too_many_arguments)]
 pub fn select(
     t: &ActiveTheme,
@@ -509,7 +602,29 @@ pub fn select(
     on_close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     on_pick: PickIndex,
 ) -> Div {
+    select_placed(
+        t, options, selected, open, highlight, width, false, on_open, on_close, on_pick,
+    )
+}
+
+/// Dropdown with explicit upward/downward placement control (`open_upward = true` opens above the
+/// trigger so controls near the bottom of a dialog never overflow its footer).
+#[allow(clippy::too_many_arguments)]
+pub fn select_placed(
+    t: &ActiveTheme,
+    options: &[&str],
+    selected: usize,
+    open: bool,
+    highlight: usize,
+    width: f32,
+    open_upward: bool,
+    on_open: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    on_close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    on_pick: PickIndex,
+) -> Div {
     let current = options.get(selected).copied().unwrap_or("");
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
+    let closed_bg = if is_light { t.elevated } else { t.surface };
     let border_hover = t.border_hover;
     let mut trigger = div()
         .flex()
@@ -521,19 +636,20 @@ pub fn select(
         .px(px(10.0))
         .rounded(px(RADIUS_M))
         .border_1()
-        .border_color(if open {
-            t.border_focus
-        } else {
-            t.border_default
-        })
-        .bg(if open { t.elevated } else { t.input_bg })
+        .border_color(if open { t.ac_line } else { t.border_default })
+        .bg(if open { t.ac_soft } else { closed_bg })
         .when(!open, |d| {
-            d.hover(move |s| s.bg(t.hover).border_color(border_hover))
+            d.when(is_light, |d| d.shadow(t.shadow_control()))
+                .hover(move |s| s.bg(t.surface).border_color(border_hover))
         })
-        .when(open, |d| d.shadow(t.focus_ring(false)))
         .font_family(crate::ui::fonts::ui_name())
         .text_size(px(13.0))
-        .text_color(t.tx)
+        .font_weight(if open {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(if open { t.ac } else { t.tx })
         .cursor_pointer()
         .child(
             div()
@@ -544,7 +660,7 @@ pub fn select(
                 .truncate()
                 .child(SharedString::from(current.to_string())),
         )
-        .child(icon("chevron-down", 14.0, if open { t.ac } else { t.tx3 }));
+        .child(icon("chevron-down", 13.5, if open { t.ac } else { t.tx3 }));
     if !open {
         trigger = trigger.on_mouse_down(MouseButton::Left, on_open);
     }
@@ -555,13 +671,13 @@ pub fn select(
             .id("controls-select-menu")
             .flex()
             .flex_col()
+            .gap(px(2.0))
             .absolute()
-            .top(px(CONTROL_MD + 4.0))
             .left_0()
             .w_full()
-            .max_h(px(220.0))
+            .max_h(px(200.0))
             .overflow_y_scroll()
-            .py(px(4.0))
+            .p(px(4.0))
             .rounded(px(RADIUS_L))
             .border_1()
             .border_color(t.border_default)
@@ -574,16 +690,22 @@ pub fn select(
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down_out(on_close);
+        list = if open_upward {
+            list.bottom(px(CONTROL_MD + 4.0))
+        } else {
+            list.top(px(CONTROL_MD + 4.0))
+        };
         for (i, name) in options.iter().enumerate() {
+            let is_selected = i == selected;
             let on = i == highlight;
             let pick = on_pick.clone();
             let mut row = div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .justify_between()
                 .gap(px(8.0))
                 .h(px(30.0))
-                .mx(px(4.0))
                 .px(px(10.0))
                 .rounded(px(RADIUS_S))
                 .cursor_pointer()
@@ -594,14 +716,22 @@ pub fn select(
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .truncate()
+                        .font_weight(if is_selected {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(if is_selected { t.ac } else { t.tx })
                         .child(SharedString::from(name.to_string())),
                 );
-            if on {
-                row = row.bg(t.active);
+            if is_selected {
+                row = row.bg(t.ac_soft);
+            } else if on {
+                row = row.bg(t.hover);
             } else {
                 row = row.hover(|s| s.bg(t.hover));
             }
-            if i == selected {
+            if is_selected {
                 row = row.child(icon("check", 13.0, t.ac));
             }
             row = row.on_mouse_down(MouseButton::Left, move |_, window, cx| pick(&i, window, cx));
@@ -618,6 +748,7 @@ pub fn checkbox(
     checked: bool,
     on_change: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
     let mut boxed = div()
         .flex()
         .flex_none()
@@ -626,13 +757,67 @@ pub fn checkbox(
         .size(px(16.0))
         .rounded(px(RADIUS_S))
         .border_1()
-        .border_color(if checked { t.ac } else { t.line })
-        .bg(if checked { t.ac } else { t.raised })
+        .border_color(if checked { t.ac } else { t.border_default })
+        .bg(if checked {
+            t.ac
+        } else if is_light {
+            t.elevated
+        } else {
+            t.surface
+        })
+        .when(!checked && is_light, |d| d.shadow(t.shadow_control()))
         .cursor_pointer();
     if checked {
         boxed = boxed.child(icon("check", 11.0, t.ac_on));
     }
     boxed.on_mouse_down(MouseButton::Left, on_change)
+}
+
+/// Unified search bar shell for a borderless `LineInput`.
+///
+/// Wraps `input` in `div().flex_1().min_w_0().h_full()` so borderless `LineInput` never collapses
+/// its placeholder or caret to 0px, and applies crisp surface/border/shadow styling in both light
+/// and dark themes.
+pub fn search_bar(
+    t: &ActiveTheme,
+    input: impl IntoElement,
+    height: f32,
+    active: bool,
+    trailing: Option<AnyElement>,
+) -> Div {
+    let is_light = t.mode == crate::theme::ThemeMode::Light;
+    let icon_sz = if height >= 34.0 { 15.0 } else { 13.5 };
+    let mut bar = div()
+        .flex()
+        .items_center()
+        .gap(px(7.0))
+        .h(px(height))
+        .px(px(10.0))
+        .rounded(px(RADIUS_M))
+        .bg(if is_light { t.elevated } else { t.surface })
+        .border_1()
+        .border_color(if active { t.ac_line } else { t.border_default })
+        .when(is_light, |d| d.shadow(t.shadow_control()))
+        .child(icon("search", icon_sz, if active { t.ac } else { t.tx3 }))
+        .child(div().flex_1().min_w_0().h_full().child(input));
+    if let Some(el) = trailing {
+        bar = bar.child(el);
+    }
+    bar
+}
+
+/// Base container for a selectable list/menu row.
+///
+/// Uses soft accent fill (`t.ac_soft`) when selected and subtle hover (`t.hover`) otherwise,
+/// ensuring consistent selection feedback across command palettes, pickers, history lists, and
+/// search results.
+pub fn selectable_row(t: &ActiveTheme, selected: bool) -> Div {
+    let d = div().rounded(px(RADIUS_M)).cursor_pointer();
+    if selected {
+        d.bg(t.ac_soft)
+    } else {
+        d.hover(|s| s.bg(t.hover))
+    }
 }
 
 /// Key cap chip, for example `Ctrl` or `Esc`.
@@ -711,6 +896,103 @@ pub fn callout_banner(t: &ActiveTheme, icon_name: &str, text: &str, kind: BadgeK
                 .text_color(t.tx2)
                 .child(SharedString::from(text.to_string())),
         )
+}
+
+/// Square rounded icon box with soft semantic tint (e.g. inside banners, tiles, and cards).
+pub fn icon_badge_box(t: &ActiveTheme, icon_name: &str, kind: BadgeKind, size: f32) -> Div {
+    let (fg, bg) = match kind {
+        BadgeKind::Neutral => (t.tx2, t.input_bg),
+        other => badge_palette(t, other),
+    };
+    let icon_sz = (size * 0.52).clamp(13.0, 20.0);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(size))
+        .rounded(px(RADIUS_M))
+        .bg(bg)
+        .child(icon(icon_name, icon_sz, fg))
+}
+
+/// Semantic top status banner for settings pages: elevated icon box + title/subtitle + right action.
+pub fn status_banner(
+    t: &ActiveTheme,
+    icon_name: &str,
+    title: &str,
+    subtitle: Option<&str>,
+    kind: BadgeKind,
+    trailing: impl IntoElement,
+) -> Div {
+    let soft_border = |c: gpui::Rgba| gpui::Rgba { a: 0.36, ..c };
+    let (bg, border, fg, title_fg) = match kind {
+        BadgeKind::Ok => (t.ok_soft, soft_border(t.ok), t.ok, t.ok),
+        BadgeKind::Warn => (t.warn_soft, soft_border(t.warn), t.warn, t.warn),
+        BadgeKind::Danger => (t.danger_soft, soft_border(t.danger), t.danger, t.danger),
+        BadgeKind::Accent => (t.ac_soft, t.ac_line, t.ac, t.tx),
+        BadgeKind::Neutral => (t.panel, t.border_default, t.tx2, t.tx),
+    };
+    let mut text_col = div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .flex_col()
+        .gap(px(2.0))
+        .child(
+            div()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(title_fg)
+                .child(SharedString::from(title.to_string())),
+        );
+    if let Some(sub) = subtitle
+        && !sub.is_empty()
+    {
+        text_col = text_col.child(
+            div()
+                .text_size(px(11.5))
+                .line_height(px(16.0))
+                .text_color(t.tx2)
+                .child(SharedString::from(sub.to_string())),
+        );
+    }
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
+        .w_full()
+        .px(px(14.0))
+        .py(px(11.0))
+        .rounded(px(RADIUS_M))
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .font_family(crate::ui::fonts::ui_name())
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(32.0))
+                        .rounded(px(8.0))
+                        .bg(t.elevated)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .child(icon(icon_name, 16.0, fg)),
+                )
+                .child(text_col),
+        )
+        .child(div().flex_none().child(trailing))
 }
 
 /// Small caption above a group of rows or a settings card, with an optional leading icon.
@@ -1039,10 +1321,20 @@ pub fn slider(
                 on_move(&next, window, cx);
             }
         })
+        // Only nudge on Shift+wheel so ordinary scrolling through settings pages never
+        // accidentally alters slider values.
         .on_scroll(move |ev: &ScrollEvent, window, cx| {
-            let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
-            if dy.abs() > 0.5 {
-                let dir = if dy > 0.0 { 1 } else { -1 };
+            if !ev.modifiers.shift {
+                return;
+            }
+            let delta = ev.delta.pixel_delta(px(20.0));
+            let primary = if delta.y.abs() >= delta.x.abs() {
+                f32::from(delta.y)
+            } else {
+                f32::from(delta.x)
+            };
+            if primary.abs() > 0.5 {
+                let dir = if primary > 0.0 { 1 } else { -1 };
                 on_wheel(&dir, window, cx);
             }
             cx.stop_propagation();
@@ -1098,30 +1390,46 @@ pub fn spinner(t: &ActiveTheme, size: f32) -> AnyElement {
 
 /// Centred placeholder for an empty list or panel.
 pub fn empty_state(t: &ActiveTheme, icon_name: &str, title: &str, text: &str) -> Div {
-    div()
+    let mut el = div()
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
         .gap(px(8.0))
-        .py(px(32.0))
+        .py(px(28.0))
         .px(px(16.0))
         .font_family(crate::ui::fonts::ui_name())
-        .child(icon(icon_name, 28.0, t.tx3))
         .child(
             div()
-                .text_size(px(14.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(42.0))
+                .rounded(px(12.0))
+                .bg(t.input_bg)
+                .border_1()
+                .border_color(t.border_subtle)
+                .child(icon(icon_name, 20.0, t.tx3)),
+        )
+        .child(
+            div()
+                .text_size(px(13.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.tx2)
                 .child(SharedString::from(title.to_string())),
-        )
-        .child(
+        );
+    if !text.is_empty() {
+        el = el.child(
             div()
-                .max_w(px(320.0))
-                .text_size(px(12.5))
+                .max_w(px(260.0))
+                .text_center()
+                .text_size(px(12.0))
+                .line_height(px(17.0))
                 .text_color(t.tx3)
                 .child(SharedString::from(text.to_string())),
-        )
+        );
+    }
+    el
 }
 
 // ----- pure helpers for keyboard navigation -----

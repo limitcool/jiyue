@@ -1199,3 +1199,237 @@ class JiyueDialog extends StatelessWidget {
     );
   }
 }
+
+/// Soft-tinted rounded icon badge box aligned with desktop `controls::icon_badge_box`.
+class JiyueIconBadgeBox extends StatelessWidget {
+  final JiyueThemeColors colors;
+  final String icon;
+  final JiyueBadgeTone tone;
+  final double size;
+
+  const JiyueIconBadgeBox({
+    super.key,
+    required this.colors,
+    required this.icon,
+    this.tone = JiyueBadgeTone.accent,
+    this.size = 36.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final (fg, bg, border) = _resolveToneColors(colors, tone);
+    final Color borderColor =
+        tone == JiyueBadgeTone.neutral ? colors.borderSubtle : border.withAlpha(88);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(JiyueTokens.radiusMd),
+        border: Border.all(color: borderColor, width: 1),
+      ),
+      child: JiyueIcon(icon, color: fg, size: size * 0.5),
+    );
+  }
+}
+
+/// High-clarity semantic status banner aligned with desktop `controls::status_banner`.
+class JiyueStatusBanner extends StatelessWidget {
+  final JiyueThemeColors colors;
+  final String icon;
+  final String title;
+  final String subtitle;
+  final JiyueBadgeTone tone;
+  final Widget? trailing;
+
+  const JiyueStatusBanner({
+    super.key,
+    required this.colors,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.tone = JiyueBadgeTone.accent,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final (fg, bg, border) = _resolveToneColors(colors, tone);
+    final Color borderColor =
+        tone == JiyueBadgeTone.neutral ? colors.border : border.withAlpha(92);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(JiyueTokens.radiusLg),
+        border: Border.all(color: borderColor, width: 1),
+      ),
+      child: Row(
+        children: [
+          JiyueIconBadgeBox(
+            colors: colors,
+            icon: icon,
+            tone: tone,
+            size: 36,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: JiyueTokens.fontMd,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: JiyueTokens.fontXs,
+                    color: colors.textSecondary,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 10),
+            trailing!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Unified encrypted content-block card aligned with desktop `enc_block_widget` and HTML export.
+class JiyueEncryptedBlockCard extends StatelessWidget {
+  final JiyueThemeColors colors;
+  final String title;
+  final String subtitle;
+  final String actionLabel;
+  final VoidCallback onUnlock;
+
+  const JiyueEncryptedBlockCard({
+    super.key,
+    required this.colors,
+    required this.title,
+    required this.subtitle,
+    required this.actionLabel,
+    required this.onUnlock,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(JiyueTokens.radiusXl);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.isDark ? colors.surface : colors.elevated,
+        borderRadius: radius,
+        border: Border.all(
+          color: colors.accent.withAlpha(colors.isDark ? 92 : 84),
+          width: 1,
+        ),
+        boxShadow: colors.isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: colors.textPrimary.withAlpha(12),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onUnlock,
+          borderRadius: radius,
+          splashColor: colors.accentSoft,
+          highlightColor: colors.hover,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(
+              children: [
+                JiyueIconBadgeBox(
+                  colors: colors,
+                  icon: 'shield',
+                  tone: JiyueBadgeTone.accent,
+                  size: 36,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: JiyueTokens.fontMd,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: JiyueTokens.fontXs,
+                          color: colors.textMuted,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: colors.accentSoft,
+                    borderRadius: BorderRadius.circular(JiyueTokens.radiusMd),
+                    border: Border.all(
+                      color: colors.accent.withAlpha(90),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      JiyueIcon('eye', color: colors.accent, size: 13),
+                      const SizedBox(width: 5),
+                      Text(
+                        actionLabel,
+                        style: TextStyle(
+                          fontSize: JiyueTokens.fontSm,
+                          fontWeight: FontWeight.w600,
+                          color: colors.accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

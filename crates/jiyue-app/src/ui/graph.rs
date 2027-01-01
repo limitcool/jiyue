@@ -475,7 +475,7 @@ fn paint_scene(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window, cx: &
 
     // Edges: plain first, then the ones touching the selected or hovered node.
     for (edges, color) in [
-        (&scene.plain_edges, t.line),
+        (&scene.plain_edges, t.line), // ui-ssot-allow: graph canvas edge stroke
         (&scene.hot_edges, with_alpha(t.tx3, 0.5)),
     ] {
         if edges.is_empty() {
@@ -1071,37 +1071,31 @@ impl RustdianApp {
             );
         }
 
-        // Search box: layout only. The LineInput draws the one border (accent when focused), so
-        // the wrapper adds no border, fill or radius of its own.
-        let search_box = div()
-            .id("graph_search")
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .text_color(t.tx3)
-            .cursor_text()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    this.graph_ui.search_focused = true;
-                    if let Some(input) = this.graph_ui.filter_input.clone() {
-                        input.update(cx, |i, cx| i.focus(window, cx));
-                    }
-                    cx.notify();
-                }),
-            )
-            .child(icon("search", 15.0, t.tx3))
-            .child(match &st.filter_input {
-                Some(input) => {
-                    input.update(cx, |i, cx| i.set_theme(t, cx));
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(input.clone())
-                        .into_any_element()
-                }
-                None => div().into_any_element(),
-            });
+        // Unified search bar shell (borderless LineInput inside SSOT search_bar).
+        let search_box = match &st.filter_input {
+            Some(input) => {
+                input.update(cx, |i, cx| {
+                    i.set_theme(t, cx);
+                    i.set_borderless(true, cx);
+                });
+                crate::ui::widgets::search_bar(&t, input.clone(), 30.0, searching, None)
+                    .id("graph_search")
+                    .w_full()
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                            this.graph_ui.search_focused = true;
+                            if let Some(input) = this.graph_ui.filter_input.clone() {
+                                input.update(cx, |i, cx| i.focus(window, cx));
+                            }
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element()
+            }
+            None => div().into_any_element(),
+        };
 
         // Tag chips.
         let mut chips = div().flex().flex_wrap().gap(px(6.0));
@@ -1139,31 +1133,16 @@ impl RustdianApp {
             );
         }
 
-        // Isolated-notes switch.
-        let switch = div()
-            .id("graph_isolated")
-            .relative()
-            .w(px(32.0))
-            .h(px(18.0))
-            .rounded_full()
-            .cursor_pointer()
-            .bg(if show_isolated { t.ac } else { t.line })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    this.graph_ui.show_isolated = !this.graph_ui.show_isolated;
-                    cx.notify();
-                }),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(2.0))
-                    .left(px(if show_isolated { 16.0 } else { 2.0 }))
-                    .size(px(14.0))
-                    .rounded_full()
-                    .bg(t.raised),
-            );
+        // Isolated-notes switch (SSOT toggle).
+        let switch = crate::ui::widgets::toggle(
+            &t,
+            show_isolated,
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.graph_ui.show_isolated = !this.graph_ui.show_isolated;
+                cx.notify();
+            }),
+        )
+        .id("graph_isolated");
 
         // Size slider: click or drag on the track.
         let track_set = move |this: &mut RustdianApp, x: f32| {
@@ -1181,7 +1160,7 @@ impl RustdianApp {
             .h(px(4.0))
             .my(px(8.0))
             .rounded(px(2.0))
-            .bg(t.line)
+            .bg(t.active) // ui-ssot-allow: slider empty track
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
@@ -1222,9 +1201,10 @@ impl RustdianApp {
                     .ml(px(-7.0))
                     .size(px(14.0))
                     .rounded_full()
-                    .bg(t.raised)
+                    .bg(gpui::rgb(0xFFFFFF)) // ui-ssot-allow: white slider thumb matches controls::slider
                     .border_2()
-                    .border_color(t.ac),
+                    .border_color(t.ac)
+                    .shadow(t.shadow_control()),
             );
 
         let card = div()
@@ -1306,7 +1286,7 @@ impl RustdianApp {
             .p(px(3.0))
             .gap(px(2.0))
             .rounded_full()
-            .bg(with_alpha(t.raised, 0.92))
+            .bg(with_alpha(t.elevated, 0.94))
             .border_1()
             .border_color(t.border_default)
             .shadow(t.shadow_popover())
@@ -1344,9 +1324,10 @@ impl RustdianApp {
             .flex()
             .items_center()
             .rounded_full()
-            .bg(with_alpha(t.raised, 0.92))
+            .bg(with_alpha(t.elevated, 0.94))
             .border_1()
-            .border_color(t.line)
+            .border_color(t.border_default)
+            .shadow(t.shadow_popover())
             .text_size(px(11.5))
             .text_color(t.tx3)
             .child(SharedString::from(format!(

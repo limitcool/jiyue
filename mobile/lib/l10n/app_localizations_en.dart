@@ -1644,4 +1644,112 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get vaultCreateFailed =>
       'Cannot create note (a note with this name may already exist)';
+
+  @override
+  String get encCardTitle => 'Encrypted content block';
+
+  @override
+  String get encCardSubtitle =>
+      'Argon2id + XChaCha20 · Tap to unlock and view or edit';
+
+  @override
+  String get encCardUnlockBtn => 'Unlock';
+
+  @override
+  String get encUnlockTitle => 'Unlock encrypted block';
+
+  @override
+  String get encUnlockPassHint => 'Enter passphrase';
+
+  @override
+  String get encUnlockVerifying => 'Verifying…';
+
+  @override
+  String encUnlockFailed(String error) {
+    return 'Unlock failed: $error';
+  }
+
+  @override
+  String get encViewTitle => 'Decrypted content (RAM only)';
+
+  @override
+  String get encViewSubtitle =>
+      'Automatically closes when app moves to background';
+
+  @override
+  String get encViewSaveBtn => 'Save & re-encrypt';
+
+  @override
+  String get encViewDecryptPermBtn => 'Decrypt permanently';
+
+  @override
+  String get encViewCopyBtn => 'Copy text';
+
+  @override
+  String get encViewCopied => 'Decrypted text copied';
+
+  @override
+  String get encViewSaved => 'Saved and re-encrypted';
+
+  @override
+  String get encViewDecrypted => 'Permanently decrypted to plaintext';
+
+  @override
+  String get encCreateTitle => 'Encrypt content block';
+
+  @override
+  String get encCreateTextLabel => 'Text to encrypt';
+
+  @override
+  String get encCreateTextHint => 'Enter private text to protect…';
+
+  @override
+  String get encCreatePassHint => 'Enter passphrase';
+
+  @override
+  String get encCreateConfirmHint => 'Confirm passphrase';
+
+  @override
+  String get encCreatePassEmpty => 'Passphrase cannot be empty';
+
+  @override
+  String get encCreatePassMismatch => 'Passphrases do not match';
+
+  @override
+  String get encCreateTextEmpty => 'Please enter content to encrypt';
+
+  @override
+  String get encCreateBtn => 'Encrypt & insert';
+
+  @override
+  String get encCreateSuccess => 'Content block encrypted';
+
+  @override
+  String get encEditorToolLabel => 'Encrypt';
+
+  @override
+  String get encEditorMenuLabel => 'Encrypt selection';
+
+  @override
+  String get lanUnlockTitle => 'Unlock Desktop Jiyue?';
+
+  @override
+  String get lanUnlockSubtitle =>
+      'One-time LAN token. Confirming unlocks desktop immediately and invalidates this link.';
+
+  @override
+  String lanUnlockHost(String host) {
+    return 'Target: $host';
+  }
+
+  @override
+  String get lanUnlockConfirmBtn => 'Confirm unlock';
+
+  @override
+  String get lanUnlockSuccess => 'Unlock confirmation sent to desktop Jiyue';
+
+  @override
+  String lanUnlockFailed(String error) {
+    return 'Unlock request failed: $error';
+  }
 }

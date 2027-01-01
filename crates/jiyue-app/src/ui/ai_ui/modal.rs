@@ -5,7 +5,9 @@ use gpui::{AnyElement, App, Context, MouseDownEvent, Window, div, prelude::*, px
 
 use super::{Modal, effective_config, host_of, notes, selection, settings};
 use crate::RustdianApp;
-use crate::ui::widgets::{ButtonKind, button, modal};
+use crate::theme::RADIUS_M;
+use crate::ui::icons::icon;
+use crate::ui::widgets::{BadgeKind, ButtonKind, button, callout_banner, icon_badge_box, modal};
 
 /// A close handler for a dialog (fresh copy for each use).
 fn closer(
@@ -18,8 +20,21 @@ fn closer(
     })
 }
 
-fn paragraph(text: &str) -> gpui::Div {
-    div().pb(px(8.0)).child(text.to_string())
+fn bullet_row(t: &crate::theme::ActiveTheme, ic: &str, text: &str) -> gpui::Div {
+    div()
+        .flex()
+        .items_start()
+        .gap(px(8.0))
+        .child(div().mt(px(2.0)).child(icon(ic, 13.5, t.ac)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.5))
+                .line_height(px(18.0))
+                .text_color(t.tx2)
+                .child(text.to_string()),
+        )
 }
 
 /// Renders the open dialog. Called only while `modal` is not `Modal::None`.
@@ -41,17 +56,44 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
             let body = div()
                 .flex()
                 .flex_col()
-                .text_color(t.tx2)
-                .child(paragraph(&format!(
-                    "开启后，AI 功能会把你主动选择的内容发送给你配置的服务商：{who}。"
-                )))
-                .child(paragraph("· 提问：发送前会显示预览，你确认后才发送，包括所选笔记和选中文字。"))
-                .child(paragraph("· 选区操作与总结：你选中的文字，或整篇笔记。"))
-                .child(paragraph(
-                    "· 向量索引：未排除的笔记会被切块后发送给嵌入服务（需要选择嵌入服务）。",
+                .gap(px(12.0))
+                .child(callout_banner(
+                    &t,
+                    "sparkles",
+                    &format!("开启后，AI 功能会把你主动选择的内容发送给你配置的服务商：{who}。"),
+                    BadgeKind::Accent,
                 ))
-                .child(paragraph(
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .p(px(12.0))
+                        .rounded(px(RADIUS_M))
+                        .bg(t.panel)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .child(bullet_row(
+                            &t,
+                            "eye",
+                            "· 提问：发送前会显示预览，你确认后才发送，包括所选笔记和选中文字。",
+                        ))
+                        .child(bullet_row(
+                            &t,
+                            "pencil",
+                            "· 选区操作与总结：你选中的文字，或整篇笔记。",
+                        ))
+                        .child(bullet_row(
+                            &t,
+                            "database",
+                            "· 向量索引：未排除的笔记会被切块后发送给嵌入服务（需要选择嵌入服务）。",
+                        )),
+                )
+                .child(callout_banner(
+                    &t,
+                    "shield",
                     "排除的文件夹和标签下的笔记永远不会发送。API 密钥以明文保存在 credentials.toml（用户目录）中，不写入笔记库。",
+                    BadgeKind::Warn,
                 ));
             let footer = vec![
                 button(&t, "取消", ButtonKind::Secondary, None, closer(cx)).into_any_element(),
@@ -59,23 +101,29 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                     &t,
                     "我已了解，开启",
                     ButtonKind::Primary,
-                    None,
+                    Some("check"),
                     cx.listener(|this, _: &MouseDownEvent, _, cx| {
                         settings::confirm_enable(this, cx);
                     }),
                 )
                 .into_any_element(),
             ];
-            modal(&t, "开启 AI 功能", body, footer, 480.0, closer(cx))
+            modal(&t, "开启 AI 功能", body, footer, 500.0, closer(cx))
         }
         Modal::Rewrite => {
             let body = div()
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
-                .child(div().text_color(t.tx2).child(
-                    "输入改写要求。选中的文字会发送给 AI，结果以对比形式显示，接受后才会替换。",
-                ))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .line_height(px(18.0))
+                        .text_color(t.tx2)
+                        .child(
+                            "输入改写要求。选中的文字会发送给 AI，结果以对比形式显示，接受后才会替换。",
+                        ),
+                )
                 .child(
                     div()
                         .w(px(436.0))
@@ -115,14 +163,29 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
             };
             let body = div()
                 .flex()
-                .flex_col()
-                .text_color(t.tx2)
-                .child(paragraph(&format!(
-                    "将把整篇笔记（约 {target_len} 字）发送给 {provider} 生成摘要。"
-                )))
-                .child(paragraph(
-                    "摘要会显示在右侧助手中，你可以再选择插入到笔记顶部。",
-                ));
+                .items_start()
+                .gap(px(12.0))
+                .child(icon_badge_box(&t, "file-text", BadgeKind::Accent, 34.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .text_size(px(13.0))
+                        .line_height(px(19.0))
+                        .text_color(t.tx2)
+                        .child(format!(
+                            "将把整篇笔记（约 {target_len} 字）发送给 {provider} 生成摘要。"
+                        ))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(t.tx3)
+                                .child("摘要会显示在右侧助手中，你可以再选择插入到笔记顶部。"),
+                        ),
+                );
             let footer = vec![
                 button(&t, "取消", ButtonKind::Secondary, None, closer(cx)).into_any_element(),
                 button(
@@ -150,12 +213,32 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                 .unwrap_or_default();
             let body = div()
                 .flex()
-                .flex_col()
-                .text_color(t.tx2)
-                .child(paragraph(&format!("确定删除服务「{name}」吗？")))
-                .child(paragraph(
-                    "它保存的 API 密钥也会从 credentials.toml 中删除。",
-                ));
+                .items_start()
+                .gap(px(12.0))
+                .child(icon_badge_box(
+                    &t,
+                    "alert-triangle",
+                    BadgeKind::Danger,
+                    34.0,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .text_size(px(13.0))
+                        .line_height(px(19.0))
+                        .text_color(t.tx2)
+                        .child(format!("确定删除服务「{name}」吗？"))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(t.tx3)
+                                .child("它保存的 API 密钥也会从 credentials.toml 中删除。"),
+                        ),
+                );
             let id = id.clone();
             let footer = vec![
                 button(&t, "取消", ButtonKind::Secondary, None, closer(cx)).into_any_element(),
@@ -163,7 +246,7 @@ pub fn render(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> AnyElement {
                     &t,
                     "删除",
                     ButtonKind::Danger,
-                    None,
+                    Some("trash"),
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         settings::delete_provider(this, &id, cx);
                     }),

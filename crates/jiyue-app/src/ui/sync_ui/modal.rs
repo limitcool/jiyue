@@ -119,7 +119,7 @@ fn status_block(t: &ActiveTheme, app: &RustdianApp) -> AnyElement {
             .child(progress_bar(t, fraction))
             .child(text(t, t.tx3, &detail));
     } else if let Some(err) = s.service.last.as_ref().and_then(|o| o.error.clone()) {
-        col = col.child(text(t, t.st, &format!("同步失败：{err}")));
+        col = col.child(text(t, t.danger, &format!("同步失败：{err}")));
     } else {
         let line = match s.last_ok_ms {
             Some(ms) => format!(
@@ -162,7 +162,8 @@ fn report_block(t: &ActiveTheme, app: &RustdianApp, cx: &mut Context<RustdianApp
         .gap(px(2.0))
         .rounded(px(10.0))
         .border_1()
-        .border_color(t.line_soft)
+        .border_color(t.border_subtle)
+        .bg(t.surface)
         .p(px(6.0))
         .child(
             div()
@@ -189,7 +190,7 @@ fn report_block(t: &ActiveTheme, app: &RustdianApp, cx: &mut Context<RustdianApp
                     .items_center()
                     .justify_between()
                     .text_size(px(13.0))
-                    .text_color(if i == 5 && count > 0 { t.st } else { t.tx })
+                    .text_color(if i == 5 && count > 0 { t.danger } else { t.tx })
                     .child(SharedString::from(label.to_string()))
                     .child(SharedString::from(format!("{count}"))),
             )
@@ -221,7 +222,7 @@ fn report_block(t: &ActiveTheme, app: &RustdianApp, cx: &mut Context<RustdianApp
         block = block.child(row);
     }
     if let Some(fatal) = &r.fatal {
-        block = block.child(text(t, t.st, fatal));
+        block = block.child(text(t, t.danger, fatal));
     }
     block.into_any_element()
 }
@@ -324,8 +325,8 @@ fn conflict_row(
         .p(px(10.0))
         .rounded(px(10.0))
         .border_1()
-        .border_color(t.line)
-        .bg(t.sheet)
+        .border_color(t.border_default)
+        .bg(t.surface)
         .child(
             div()
                 .text_size(px(13.5))

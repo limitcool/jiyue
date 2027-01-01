@@ -14,7 +14,9 @@ use gpui::{
     MouseDownEvent, Rgba, SharedString, Window, div, prelude::*, px,
 };
 
-use super::controls::{ButtonKind, ListAction, PickIndex, button, icon_button};
+use super::controls::{
+    BadgeKind, ButtonKind, ListAction, PickIndex, button, icon_badge_box, icon_button,
+};
 use crate::theme::{ActiveTheme, ICON_GAP, ICON_SIZE, RADIUS_L, RADIUS_M, RADIUS_S, RADIUS_XL};
 use crate::ui::icons::icon;
 
@@ -26,8 +28,8 @@ pub const MENU_ROW_H: f32 = 30.0;
 pub const MENU_SEP_H: f32 = 9.0;
 /// Padding above and below the menu rows.
 pub const MENU_PAD: f32 = 4.0;
-/// Tallest a menu gets before its rows scroll.
-pub const MENU_MAX_H: f32 = 320.0;
+/// Tallest a menu gets before its rows scroll (11 full rows + vertical padding, avoiding half-cut rows).
+pub const MENU_MAX_H: f32 = 338.0;
 /// Gap kept between an overlay and the window edge.
 pub const EDGE_MARGIN: f32 = 8.0;
 
@@ -79,6 +81,20 @@ pub fn place_menu(
     let x = if px_ + w > ww - margin { px_ - w } else { px_ };
     let y = if py + h > wh - margin { py - h } else { py };
     (clamp_axis(x, w, ww, margin), clamp_axis(y, h, wh, margin))
+}
+
+/// Returns whether a dropdown menu of height `menu_h` opened at window Y coordinate `trigger_y`
+/// should flip upward instead of opening downward, respecting a bottom inset (e.g. dialog footer).
+pub fn should_open_upward(trigger_y: f32, viewport_h: f32, menu_h: f32, bottom_inset: f32) -> bool {
+    let space_below = (viewport_h - bottom_inset - trigger_y).max(0.0);
+    let space_above = (trigger_y - EDGE_MARGIN).max(0.0);
+    space_below < menu_h + EDGE_MARGIN && space_above > space_below
+}
+
+/// Bottom inset (in window px) below the scrollable body of the centered 640px settings dialog
+/// (accounting for bottom margin + 52px footer bar).
+pub fn settings_dialog_bottom_inset(viewport_h: f32) -> f32 {
+    ((viewport_h - 640.0) * 0.5).max(0.0) + 64.0
 }
 
 /// Keeps `[pos, pos + len]` inside `[margin, total - margin]`. When the box is larger than the
@@ -210,10 +226,15 @@ pub fn modal(
 
     let header = div()
         .flex()
+        .flex_none()
         .items_center()
         .justify_between()
         .h(px(52.0))
         .px(px(20.0))
+        .bg(t.panel)
+        .border_b_1()
+        .border_color(t.border_subtle)
+        .rounded_t(px(RADIUS_XL - 1.0))
         .child(
             div()
                 .font_family(crate::ui::fonts::ui_name())
@@ -226,13 +247,14 @@ pub fn modal(
 
     let mut footer_row = div()
         .flex()
+        .flex_none()
         .items_center()
         .justify_end()
         .gap(px(8.0))
         .h(px(56.0))
         .px(px(16.0))
         .border_t_1()
-        .border_color(t.line_soft)
+        .border_color(t.border_subtle)
         .bg(t.panel)
         // gpui clips children to the rectangle, so the footer paints concentric bottom corners.
         .rounded_b(px(RADIUS_XL - 1.0));
@@ -244,7 +266,7 @@ pub fn modal(
         .flex()
         .flex_col()
         .w(px(width))
-        .max_h(px(560.0))
+        .max_h(px(620.0))
         .bg(t.elevated)
         .border_1()
         .border_color(t.border_default)
@@ -260,6 +282,7 @@ pub fn modal(
                 .flex_1()
                 .min_h_0()
                 .px(px(20.0))
+                .pt(px(16.0))
                 .pb(px(20.0))
                 .child(body),
         )
@@ -296,10 +319,33 @@ pub fn confirm_dialog(
     let cancel_btn = cancel.clone();
     let cancel_x = cancel.clone();
     let body = div()
-        .pt(px(4.0))
-        .text_size(px(13.5))
-        .text_color(t.tx2)
-        .child(SharedString::from(message.to_string()));
+        .flex()
+        .items_start()
+        .gap(px(12.0))
+        .child(icon_badge_box(
+            t,
+            if danger {
+                "alert-triangle"
+            } else {
+                "info-circle"
+            },
+            if danger {
+                BadgeKind::Danger
+            } else {
+                BadgeKind::Accent
+            },
+            34.0,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .pt(px(2.0))
+                .text_size(px(13.0))
+                .line_height(px(20.0))
+                .text_color(t.tx2)
+                .child(SharedString::from(message.to_string())),
+        );
     let footer = vec![
         button(t, "取消", ButtonKind::Secondary, None, move |e, w, cx| {
             cancel_btn(e, w, cx)
@@ -313,12 +359,12 @@ pub fn confirm_dialog(
             } else {
                 ButtonKind::Primary
             },
-            None,
+            Some(if danger { "alert-triangle" } else { "check" }),
             on_confirm,
         )
         .into_any_element(),
     ];
-    modal(t, title, body, footer, 380.0, move |e, w, cx| {
+    modal(t, title, body, footer, 410.0, move |e, w, cx| {
         cancel_x(e, w, cx)
     })
 }
@@ -349,6 +395,7 @@ pub fn context_menu(
         if item.separator {
             list = list.child(
                 div()
+                    .flex_none()
                     .h(px(MENU_SEP_H))
                     .mx(px(8.0))
                     .flex()
@@ -366,6 +413,7 @@ pub fn context_menu(
         };
         let mut row = div()
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(ICON_GAP))
             .h(px(MENU_ROW_H))
@@ -590,5 +638,15 @@ mod tests {
     #[test]
     fn scrim_alpha_depends_on_mode() {
         assert!(scrim_colour(&ActiveTheme::dark()).a > scrim_colour(&ActiveTheme::light()).a);
+    }
+
+    #[test]
+    fn dropdown_flips_upward_near_settings_dialog_bottom() {
+        let vh = 800.0;
+        let inset = settings_dialog_bottom_inset(vh);
+        // Near bottom of the centered 640px settings dialog -> flips upward.
+        assert!(should_open_upward(590.0, vh, 300.0, inset));
+        // Near top of the dialog -> stays downward.
+        assert!(!should_open_upward(180.0, vh, 220.0, inset));
     }
 }

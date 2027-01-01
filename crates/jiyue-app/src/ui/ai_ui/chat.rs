@@ -131,7 +131,10 @@ pub fn send_draft(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
         if cfg.is_note_excluded(&note.path, &tags) {
             excluded_note = chips.note;
         } else if chips.note {
-            current = Some((note.path.clone(), note.content().to_string()));
+            current = Some((
+                note.path.clone(),
+                jiyue_core::enc::strip_enc_blocks(note.content()),
+            ));
         }
     }
     if excluded_note {
@@ -140,7 +143,9 @@ pub fn send_draft(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
 
     let mut selection_text: Option<String> = None;
     if chips.selection {
-        selection_text = editing::selection(app, cx).map(|t| t.text);
+        selection_text = editing::selection(app, cx)
+            .map(|t| jiyue_core::enc::strip_enc_blocks(&t.text))
+            .filter(|s| !s.trim().is_empty());
         if selection_text.is_none() {
             app.toast(ToastKind::Info, "没有选中文字，本次不包含选区");
         }

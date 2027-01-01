@@ -1156,17 +1156,13 @@ fn inline_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<An
         let on = row == s.highlight;
         let focus = own_focus.clone();
         list = list.child(
-            div()
+            crate::ui::widgets::selectable_row(&t, on)
                 .flex()
                 .items_center()
                 .gap(px(8.0))
                 .h(px(INLINE_ROW_H))
                 .mx(px(4.0))
                 .px(px(10.0))
-                .rounded(px(8.0))
-                .cursor_pointer()
-                .bg(if on { t.active } else { t.raised })
-                .hover(|st| st.bg(t.hover))
                 .child(icon(item.icon, 15.0, if on { t.ac } else { t.tx2 }))
                 .child(
                     div()
@@ -1175,7 +1171,7 @@ fn inline_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<An
                         .truncate()
                         .text_size(px(13.0))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx)
+                        .text_color(if on { t.ac } else { t.tx })
                         .child(SharedString::from(item.label.clone())),
                 )
                 .child(
@@ -1262,17 +1258,13 @@ fn menu_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyE
         let on = row == s.highlight;
         let focus = own_focus.clone();
         list = list.child(
-            div()
+            crate::ui::widgets::selectable_row(&t, on)
                 .flex()
                 .items_center()
                 .gap(px(10.0))
                 .h(px(ROW_H))
                 .mx(px(4.0))
                 .px(px(10.0))
-                .rounded(px(8.0))
-                .cursor_pointer()
-                .bg(if on { t.active } else { t.raised })
-                .hover(|st| st.bg(t.hover))
                 .child(icon(entry.icon, 16.0, if on { t.ac } else { t.tx2 }))
                 .child(
                     div()
@@ -1285,7 +1277,7 @@ fn menu_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<AnyE
                             div()
                                 .text_size(px(13.5))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(t.tx)
+                                .text_color(if on { t.ac } else { t.tx })
                                 .child(SharedString::from(entry.zh)),
                         )
                         .child(
@@ -1349,11 +1341,12 @@ fn picker_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<An
         0
     };
     let mut list = div()
+        .id("slash-picker-list")
         .flex()
         .flex_col()
         .gap(px(2.0))
         .max_h(px(360.0))
-        .overflow_hidden();
+        .overflow_y_scroll();
     if p.rows.is_empty() {
         list = list.child(
             div()
@@ -1383,21 +1376,18 @@ fn picker_overlay(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Option<An
         };
         let on = row == p.highlight;
         list = list.child(
-            div()
+            crate::ui::widgets::selectable_row(&t, on)
                 .flex()
+                .flex_none()
                 .flex_col()
                 .gap(px(2.0))
                 .px(px(10.0))
                 .py(px(7.0))
-                .rounded(px(8.0))
-                .cursor_pointer()
-                .bg(if on { t.active } else { t.sheet })
-                .hover(|st| st.bg(t.hover))
                 .child(
                     div()
                         .text_size(px(13.5))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.tx)
+                        .text_color(if on { t.ac } else { t.tx })
                         .child(SharedString::from(name)),
                 )
                 .child(
