@@ -50,9 +50,9 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_NET_RETRY: "5"
   RUST_VERSION: "1.101.0"  # keep in step with rust-toolchain.toml and ci.yml
-  CARGO_PACKAGER_VERSION: "0.11.8"  # cargo-packager, pinned; no prebuilt binaries are published upstream
+  PACKAGER_VERSION: "0.11.8"  # cargo-packager, pinned; no prebuilt binaries are published upstream (no CARGO_ prefix so rust-cache keys stay aligned)
   LINUX_APT: >-
-    pkg-config cmake clang libclang-dev libfontconfig-dev libfreetype-dev
+    pkg-config cmake clang lld libclang-dev libfontconfig-dev libfreetype-dev
     libasound2-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev
     libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libzstd-dev
     libvulkan-dev
@@ -80,6 +80,9 @@ jobs:
       linux_matrix: ${{ steps.matrix.outputs.linux_matrix }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: Cargo.toml
+          sparse-checkout-cone-mode: false
       - id: version
         name: Version from workspace Cargo.toml, checked against the tag
         run: |
@@ -157,10 +160,6 @@ jobs:
           path: installer/.wix
           key: wix-ext-${{ runner.os }}-${{ hashFiles('installer/.config/dotnet-tools.json') }}
 
-      - name: Restore the local WiX tool (installer/.config/dotnet-tools.json)
-        working-directory: installer
-        run: dotnet tool restore
-
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
@@ -169,6 +168,7 @@ jobs:
         with:
           workspaces: ". -> target-dist"
           shared-key: windows-release-${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Decode the signing certificate (only when the secret is set)
         if: env.JIYUE_SIGN_PFX_BASE64 != ''
@@ -201,14 +201,26 @@ jobs:
           if-no-files-found: error
 
   macos:
-    # Build both arm64 and x64 (cross-compiled via x86_64-apple-darwin) sequentially on a single
-    # macos-15 runner (avoiding the congested floating macos-latest queue).
+    # Build arm64 and x64 in parallel on two macos-15 runners (avoiding serial compilation
+    # and the congested floating macos-latest queue).
     # cargo-packager names the dmg from the product name and the target architecture:
     # Jiyue_<version>_aarch64.dmg (arm64) and Jiyue_<version>_x64.dmg (x86_64).
-    name: macOS app and dmg (arm64 & x64)
+    name: macOS app and dmg (${{ matrix.arch }})
     needs: prepare
     runs-on: macos-15
-    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+            dmg_arch: aarch64
+            file_arch: arm64
+          - arch: x64
+            target: x86_64-apple-darwin
+            dmg_arch: x64
+            file_arch: x86_64
+    timeout-minutes: 45
     env:
       # Optional Developer ID signing and notarization. Unsigned when the secrets are missing.
       # cargo-packager reads APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_ID,
@@ -227,24 +239,36 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
-          shared-key: macos-release-universal
+          shared-key: macos-release-${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Cache cargo-packager binary
         id: packager_cache
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/cargo-packager
-          key: cargo-packager-macos-15-${{ runner.arch }}-${{ env.CARGO_PACKAGER_VERSION }}
+          key: cargo-packager-macos-15-${{ runner.arch }}-${{ env.PACKAGER_VERSION }}
 
       - name: Install cargo-packager (pinned)
         if: steps.packager_cache.outputs.cache-hit != 'true'
         run: |
           if [ ! -x "${CARGO_HOME:-$HOME/.cargo}/bin/cargo-packager" ]; then
-            cargo install --locked --version "$CARGO_PACKAGER_VERSION" cargo-packager
+            cargo install --locked --version "$PACKAGER_VERSION" cargo-packager
           fi
 
       - name: Build release (arm64)
+        if: matrix.arch == 'arm64'
         run: cargo build --release -p jiyue --locked
+
+      - name: Build release (x64)
+        if: matrix.arch == 'x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-apple-darwin
+          cargo build --release -p jiyue --locked --target x86_64-apple-darwin
+          mkdir -p target/release
+          cp target/x86_64-apple-darwin/release/jiyue target/release/jiyue
 
       - name: Third-party notices
         run: python3 scripts/gen-notices.py
@@ -258,10 +282,13 @@ jobs:
           grep -n '^signing-identity' crates/jiyue-app/Cargo.toml | sed 's/"[^"]*"$/"<set>"/'
 
       # Two steps, not one with empty variables: cargo-packager treats an empty APPLE_CERTIFICATE as set.
-      - name: Package arm64 Jiyue.app and Jiyue.dmg (signed and notarized)
+      - name: Package ${{ matrix.arch }} Jiyue.app and Jiyue.dmg (signed and notarized)
         if: env.MACOS_CERT_P12_BASE64 != '' && env.APPLE_APP_PASSWORD != ''
         shell: bash
         env:
+          ARCH: ${{ matrix.arch }}
+          DMG_ARCH: ${{ matrix.dmg_arch }}
+          FILE_ARCH: ${{ matrix.file_arch }}
           APPLE_CERTIFICATE: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -270,112 +297,61 @@ jobs:
         run: |
           set -euo pipefail
           sudo mdutil -a -i off >/dev/null 2>&1 || true
+          packager_args=(-p jiyue --release -f app,dmg)
+          if [ "$ARCH" = "x64" ]; then
+            packager_args+=(--target x86_64-apple-darwin)
+          fi
           for attempt in 1 2 3; do
-            if cargo packager -p jiyue --release -f app,dmg; then
+            if cargo packager "${packager_args[@]}"; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
-              echo "cargo packager (arm64) failed after 3 attempts" >&2
+              echo "cargo packager (${ARCH}) failed after 3 attempts" >&2
               exit 1
             fi
             hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
             rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
             sleep 4
           done
-          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q arm64
-          ls dist/Jiyue_*_aarch64.dmg >/dev/null
+          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q "$FILE_ARCH"
+          ls "dist/Jiyue_"*"_${DMG_ARCH}.dmg" >/dev/null
           mkdir -p dist-out
-          mv dist/Jiyue_*_aarch64.dmg dist-out/
-          rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
+          mv "dist/Jiyue_"*"_${DMG_ARCH}.dmg" dist-out/
 
-      - name: Package arm64 Jiyue.app and Jiyue.dmg (unsigned)
+      - name: Package ${{ matrix.arch }} Jiyue.app and Jiyue.dmg (unsigned)
         if: env.MACOS_CERT_P12_BASE64 == '' || env.APPLE_APP_PASSWORD == ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo mdutil -a -i off >/dev/null 2>&1 || true
-          for attempt in 1 2 3; do
-            if cargo packager -p jiyue --release -f app,dmg; then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "cargo packager (arm64) failed after 3 attempts" >&2
-              exit 1
-            fi
-            hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
-            rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
-            sleep 4
-          done
-          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q arm64
-          ls dist/Jiyue_*_aarch64.dmg >/dev/null
-          mkdir -p dist-out
-          mv dist/Jiyue_*_aarch64.dmg dist-out/
-          rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
-
-      - name: Build release (x64)
-        shell: bash
-        run: |
-          set -euo pipefail
-          rustup target add x86_64-apple-darwin
-          cargo build --release -p jiyue --locked --target x86_64-apple-darwin
-          mkdir -p target/release
-          cp target/x86_64-apple-darwin/release/jiyue target/release/jiyue
-
-      - name: Package x64 Jiyue.app and Jiyue.dmg (signed and notarized)
-        if: env.MACOS_CERT_P12_BASE64 != '' && env.APPLE_APP_PASSWORD != ''
         shell: bash
         env:
-          APPLE_CERTIFICATE: ${{ secrets.MACOS_CERT_P12_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ARCH: ${{ matrix.arch }}
+          DMG_ARCH: ${{ matrix.dmg_arch }}
+          FILE_ARCH: ${{ matrix.file_arch }}
         run: |
           set -euo pipefail
           sudo mdutil -a -i off >/dev/null 2>&1 || true
+          packager_args=(-p jiyue --release -f app,dmg)
+          if [ "$ARCH" = "x64" ]; then
+            packager_args+=(--target x86_64-apple-darwin)
+          fi
           for attempt in 1 2 3; do
-            if cargo packager -p jiyue --release -f app,dmg --target x86_64-apple-darwin; then
+            if cargo packager "${packager_args[@]}"; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
-              echo "cargo packager (x64) failed after 3 attempts" >&2
+              echo "cargo packager (${ARCH}) failed after 3 attempts" >&2
               exit 1
             fi
             hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
             rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
             sleep 4
           done
-          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q x86_64
-          ls dist/Jiyue_*_x64.dmg >/dev/null
+          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q "$FILE_ARCH"
+          ls "dist/Jiyue_"*"_${DMG_ARCH}.dmg" >/dev/null
           mkdir -p dist-out
-          mv dist/Jiyue_*_x64.dmg dist-out/
-
-      - name: Package x64 Jiyue.app and Jiyue.dmg (unsigned)
-        if: env.MACOS_CERT_P12_BASE64 == '' || env.APPLE_APP_PASSWORD == ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo mdutil -a -i off >/dev/null 2>&1 || true
-          for attempt in 1 2 3; do
-            if cargo packager -p jiyue --release -f app,dmg --target x86_64-apple-darwin; then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "cargo packager (x64) failed after 3 attempts" >&2
-              exit 1
-            fi
-            hdiutil detach /Volumes/Jiyue -force >/dev/null 2>&1 || true
-            rm -rf dist/Jiyue.app dist/rw.*.dmg dist/*.dmg
-            sleep 4
-          done
-          file dist/Jiyue.app/Contents/MacOS/jiyue | grep -q x86_64
-          ls dist/Jiyue_*_x64.dmg >/dev/null
-          mkdir -p dist-out
-          mv dist/Jiyue_*_x64.dmg dist-out/
+          mv "dist/Jiyue_"*"_${DMG_ARCH}.dmg" dist-out/
 
       - uses: actions/upload-artifact@v7
         with:
-          name: release-macos
+          name: release-macos-${{ matrix.arch }}
           path: dist-out/*.dmg
           if-no-files-found: error
 
@@ -389,6 +365,9 @@ jobs:
     timeout-minutes: 60
     env:
       APPIMAGE_EXTRACT_AND_RUN: "1"  # no FUSE on the runner: linuxdeploy extracts itself
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: clang
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
       - uses: actions/checkout@v7
 
@@ -405,19 +384,20 @@ jobs:
         with:
           workspaces: ". -> target"
           shared-key: linux-release-${{ matrix.os }}-${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Cache cargo-packager binary
         id: packager_cache
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/cargo-packager
-          key: cargo-packager-${{ matrix.os }}-${{ runner.arch }}-${{ env.CARGO_PACKAGER_VERSION }}
+          key: cargo-packager-${{ matrix.os }}-${{ runner.arch }}-${{ env.PACKAGER_VERSION }}
 
       - name: Install cargo-packager (pinned)
         if: steps.packager_cache.outputs.cache-hit != 'true'
         run: |
           if [ ! -x "${CARGO_HOME:-$HOME/.cargo}/bin/cargo-packager" ]; then
-            cargo install --locked --version "$CARGO_PACKAGER_VERSION" cargo-packager
+            cargo install --locked --version "$PACKAGER_VERSION" cargo-packager
           fi
 
       - name: Release build
@@ -496,11 +476,13 @@ jobs:
             dist/*.AppImage
           if-no-files-found: error
 
-  android:
-    name: Android APK
+  android_ffi:
+    name: Android FFI & reuse check
     needs: prepare
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 30
+    outputs:
+      reused: ${{ steps.check_reuse.outputs.reused }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -525,9 +507,9 @@ jobs:
             prev_tag=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
             if [ -n "$prev_tag" ]; then
               echo "Previous tag: $prev_tag"
-              changed=$(git diff --name-only "$prev_tag" HEAD -- mobile/ crates/jiyue-ffi/ crates/jiyue-sync/ scripts/build-android-ffi.py || true)
+              changed=$(git diff --name-only "$prev_tag" HEAD -- mobile/ crates/jiyue-ffi/ crates/jiyue-sync/ scripts/build-android-ffi.py ':(exclude)mobile/ios/**' ':(exclude)mobile/test/**' || true)
               if [ -z "$changed" ]; then
-                echo "No changes in mobile/, crates/jiyue-ffi/, crates/jiyue-sync/, or scripts/build-android-ffi.py since $prev_tag."
+                echo "No Android-related changes since $prev_tag."
                 echo "Attempting to download and reuse Android APKs from release $prev_tag..."
                 if gh release download "$prev_tag" --pattern "*-android*.apk" --dir dist 2>/dev/null; then
                   std_apk=$(ls dist/*-android.apk 2>/dev/null | head -n 1 || true)
@@ -547,7 +529,7 @@ jobs:
                   echo "Could not download APKs from $prev_tag, will fall back to build."
                 fi
               else
-                echo "Detected mobile-related changes since $prev_tag:"
+                echo "Detected Android-related changes since $prev_tag:"
                 echo "$changed"
               fi
             else
@@ -557,12 +539,13 @@ jobs:
 
           echo "reused=$reused" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Java
-        if: steps.check_reuse.outputs.reused != 'true'
-        uses: actions/setup-java@v5
+      - name: Upload reused Android APKs
+        if: steps.check_reuse.outputs.reused == 'true'
+        uses: actions/upload-artifact@v7
         with:
-          distribution: 'temurin'
-          java-version: '21'
+          name: release-android
+          path: dist/*.apk
+          if-no-files-found: error
 
       - name: Set up Rust (Android NDK targets)
         if: steps.check_reuse.outputs.reused != 'true'
@@ -575,12 +558,25 @@ jobs:
         if: steps.check_reuse.outputs.reused != 'true'
         with:
           shared-key: android-ffi
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Install native build dependencies
+      - name: Ensure native build dependencies
         if: steps.check_reuse.outputs.reused != 'true'
-        uses: ./.github/actions/install-linux-apt
-        with:
-          packages: cmake ninja-build clang pkg-config
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          command -v cmake >/dev/null || missing+=(cmake)
+          command -v ninja >/dev/null || missing+=(ninja-build)
+          command -v clang >/dev/null || missing+=(clang)
+          command -v pkg-config >/dev/null || missing+=(pkg-config)
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "All native build dependencies already installed."
+            exit 0
+          fi
+          echo "Installing missing packages: ${missing[*]}"
+          sudo apt-get update -o Acquire::Languages=none -o Acquire::Retries=5
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
 
       - name: Ensure Android NDK 27
         if: steps.check_reuse.outputs.reused != 'true'
@@ -610,32 +606,67 @@ jobs:
         if: steps.check_reuse.outputs.reused != 'true'
         run: python3 scripts/build-android-ffi.py --locked
 
-      - name: Set up Flutter
+      - name: Upload Android jniLibs
         if: steps.check_reuse.outputs.reused != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-jnilibs
+          path: mobile/android/app/src/main/jniLibs
+          retention-days: 1
+          if-no-files-found: error
+
+  android:
+    name: Android APK (${{ matrix.flavor }})
+    needs: [prepare, android_ffi]
+    if: ${{ needs.android_ffi.outputs.reused != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: github
+            dart_define: ""
+            apk_src: app-github-release.apk
+            apk_out: android.apk
+          - flavor: foss
+            dart_define: "--dart-define=FOSS_BUILD=true"
+            apk_src: app-foss-release.apk
+            apk_out: android-foss.apk
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Download Android jniLibs
+        uses: actions/download-artifact@v8
+        with:
+          name: android-jnilibs
+          path: mobile/android/app/src/main/jniLibs
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.1'
           channel: 'stable'
           cache: true
 
-      - name: Cache Gradle packages and wrapper
-        if: steps.check_reuse.outputs.reused != 'true'
-        uses: actions/cache@v6
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle*', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Install Dependencies
-        if: steps.check_reuse.outputs.reused != 'true'
         working-directory: mobile
         run: flutter pub get --enforce-lockfile
 
       - name: Decode Android Signing Keystore
-        if: steps.check_reuse.outputs.reused != 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         shell: bash
@@ -644,29 +675,37 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > mobile/android/app/upload-keystore.jks
           fi
 
-      - name: Build APK (GitHub Flavor & FOSS Flavor)
-        if: steps.check_reuse.outputs.reused != 'true'
+      - name: Build APK (${{ matrix.flavor }})
         working-directory: mobile
         env:
           CI: 'true'
+          FLAVOR: ${{ matrix.flavor }}
+          DART_DEFINE: ${{ matrix.dart_define }}
           ANDROID_KEYSTORE_PATH: upload-keystore.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          flutter build apk --release --flavor github
-          flutter build apk --release --flavor foss --dart-define=FOSS_BUILD=true
+          set -euo pipefail
+          args=(build apk --release --no-pub --flavor "$FLAVOR")
+          if [ -n "$DART_DEFINE" ]; then
+            args+=("$DART_DEFINE")
+          fi
+          flutter "${args[@]}"
 
-      - name: Prepare APK Assets
-        if: steps.check_reuse.outputs.reused != 'true'
+      - name: Prepare APK Asset
+        shell: bash
+        env:
+          APK_SRC: ${{ matrix.apk_src }}
+          APK_OUT: ${{ matrix.apk_out }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           mkdir -p dist
-          cp mobile/build/app/outputs/flutter-apk/app-github-release.apk dist/Jiyue-${{ needs.prepare.outputs.version }}-android.apk
-          cp mobile/build/app/outputs/flutter-apk/app-foss-release.apk dist/Jiyue-${{ needs.prepare.outputs.version }}-android-foss.apk
+          cp "mobile/build/app/outputs/flutter-apk/${APK_SRC}" "dist/Jiyue-${VERSION}-${APK_OUT}"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: release-android
+          name: release-android-${{ matrix.flavor }}
           path: dist/*.apk
           if-no-files-found: error
 
@@ -698,7 +737,7 @@ jobs:
             prev_tag=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
             if [ -n "$prev_tag" ]; then
               echo "Previous tag: $prev_tag"
-              changed=$(git diff --name-only "$prev_tag" HEAD -- mobile/ crates/jiyue-ffi/ crates/jiyue-sync/ scripts/build-ios-ffi.py || true)
+              changed=$(git diff --name-only "$prev_tag" HEAD -- mobile/ crates/jiyue-ffi/ crates/jiyue-sync/ scripts/build-ios-ffi.py ':(exclude)mobile/android/**' ':(exclude)mobile/test/**' || true)
               if [ -z "$changed" ]; then
                 echo "No iOS-related changes since $prev_tag. Attempting to reuse IPA..."
                 if gh release download "$prev_tag" --pattern "*-ios*.ipa" --dir dist 2>/dev/null; then
@@ -737,6 +776,7 @@ jobs:
         if: steps.check_reuse.outputs.reused != 'true'
         with:
           shared-key: ios-ffi
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Ensure cmake
         if: steps.check_reuse.outputs.reused != 'true'
@@ -766,14 +806,14 @@ jobs:
           cd mobile
           flutter pub get --enforce-lockfile
           cd ios
-          pod install --repo-update
+          pod install || pod install --repo-update
 
       - name: Build iOS Runner.app (unsigned)
         if: steps.check_reuse.outputs.reused != 'true'
         working-directory: mobile
         env:
           CI: 'true'
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --no-pub
 
       - name: Verify exported Rust FFI symbols in Runner
         if: steps.check_reuse.outputs.reused != 'true'
@@ -837,12 +877,12 @@ jobs:
 
   publish:
     name: Publish the GitHub Release
-    needs: [prepare, checks, windows, macos, linux, android, ios]
+    needs: [prepare, checks, windows, macos, linux, android_ffi, android, ios]
     # The tests gate the release: checks must succeed, or be skipped by a manual run with skip_checks.
     # If checks failed or was cancelled, nothing is published (the packages stay as workflow artifacts).
     # Otherwise publish whatever was built, even when one platform failed, so a release is never empty
     # because of one broken job. A release with a failed platform is marked as a pre-release.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && inputs.skip_checks)) && (needs.windows.result == 'success' || needs.macos.result == 'success' || needs.linux.result == 'success' || needs.android.result == 'success' || needs.ios.result == 'success') }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && inputs.skip_checks)) && (needs.windows.result == 'success' || needs.macos.result == 'success' || needs.linux.result == 'success' || needs.android.result == 'success' || (needs.android.result == 'skipped' && needs.android_ffi.result == 'success') || needs.ios.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -873,6 +913,7 @@ jobs:
           WINDOWS: ${{ needs.windows.result }}
           MACOS: ${{ needs.macos.result }}
           LINUX: ${{ needs.linux.result }}
+          ANDROID_FFI: ${{ needs.android_ffi.result }}
           ANDROID: ${{ needs.android.result }}
           IOS: ${{ needs.ios.result }}
         run: |
@@ -880,7 +921,9 @@ jobs:
           [ "$WINDOWS" = "success" ] || failed="$failed Windows"
           [ "$MACOS" = "success" ] || failed="$failed macOS"
           [ "$LINUX" = "success" ] || failed="$failed Linux"
-          [ "$ANDROID" = "success" ] || failed="$failed Android"
+          if ! { [ "$ANDROID" = "success" ] || { [ "$ANDROID" = "skipped" ] && [ "$ANDROID_FFI" = "success" ]; }; }; then
+            failed="$failed Android"
+          fi
           [ "$IOS" = "success" ] || failed="$failed iOS"
           # The notes of this version come from CHANGELOG.md (the section "## [<version>]").
           awk -v v="$VERSION" '/^## \[/ { p = (index($0, "## [" v "]") == 1) } p' CHANGELOG.md > changelog-section.md

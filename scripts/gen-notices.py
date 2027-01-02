@@ -33,11 +33,20 @@ def licence_ok(lic):
 
 
 def cargo_metadata():
-    out = subprocess.run(
+    for args in (
+        ["cargo", "metadata", "--format-version", "1", "--offline", "--locked"],
         ["cargo", "metadata", "--format-version", "1"],
-        cwd=ROOT, capture_output=True, encoding="utf-8", check=True,
-    ).stdout
-    return json.loads(out)
+    ):
+        proc = subprocess.run(
+            args,
+            cwd=ROOT, capture_output=True, encoding="utf-8",
+        )
+        if proc.returncode == 0:
+            return json.loads(proc.stdout)
+        if args == ["cargo", "metadata", "--format-version", "1"]:
+            raise subprocess.CalledProcessError(
+                proc.returncode, args, output=proc.stdout, stderr=proc.stderr
+            )
 
 
 def edge_included(dep_kinds, label, skipped, included_cond):

@@ -45,30 +45,20 @@ env:
     libvulkan-dev
 
 jobs:
-  fmt:
-    name: rustfmt
+  fast_gates:
+    name: Fast gates (fmt, i18n, UI SSOT)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt
-      - run: cargo fmt --all -- --check
-
-  i18n:
-    # Every user-facing string must come from resources/locales; see scripts/check-i18n.py.
-    # The counts in scripts/i18n-baseline.json only go down, so new hardcoded text fails here.
-    # Also enforces UI Single Source of Truth (SSOT) via scripts/check-ui-ssot.py.
-    name: i18n & UI SSOT gate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - run: cargo fmt --all -- --check
       - run: python3 scripts/check-i18n.py
       - run: python3 scripts/check-ui-ssot.py
 
@@ -90,7 +80,7 @@ jobs:
           ENABLE_ARM_VAR: ${{ vars.ENABLE_ARM_RUNNERS }}
         run: |
           set -euo pipefail
-          include='[{"os":"windows-latest","name":"windows-x64"},{"os":"macos-latest","name":"macos-arm64"},{"os":"macos-15-intel","name":"macos-x64"},{"os":"ubuntu-24.04","name":"linux-x64"}]'
+          include='[{"os":"windows-latest","name":"windows-x64"},{"os":"macos-15","name":"macos-arm64"},{"os":"macos-15-intel","name":"macos-x64"},{"os":"ubuntu-24.04","name":"linux-x64"}]'
           arm='[{"os":"windows-11-arm","name":"windows-arm64"},{"os":"ubuntu-24.04-arm","name":"linux-arm64"}]'
           want_arm=false
           reason="private repository, ARM64 runners off"
@@ -169,4 +159,5 @@ jobs:
         with:
           workspaces: ". -> target"
           shared-key: clippy-ubuntu-22.04
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings

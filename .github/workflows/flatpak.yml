@@ -6,6 +6,7 @@ name: Flatpak Check & Bundle
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - "packaging/flatpak/**"
       - "packaging/linux/io.github.limitcool.jiyue.metainfo.xml"

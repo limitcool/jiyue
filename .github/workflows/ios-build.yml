@@ -72,13 +72,13 @@ jobs:
           cd mobile
           flutter pub get --enforce-lockfile
           cd ios
-          pod install --repo-update
+          pod install || pod install --repo-update
 
       - name: Build iOS Runner.app (unsigned)
         working-directory: mobile
         env:
           CI: 'true'
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --no-pub
 
       - name: Verify exported Rust FFI symbols in Runner
         shell: bash

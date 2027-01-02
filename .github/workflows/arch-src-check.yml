@@ -6,6 +6,7 @@ name: Arch source PKGBUILD check
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - "packaging/archlinuxcn/jiyue/**"
       - ".github/workflows/arch-src-check.yml"
