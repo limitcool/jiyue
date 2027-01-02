@@ -274,6 +274,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: android-ffi
+          cache-on-failure: true
       - name: Ensure native build dependencies
         shell: bash
         run: |
@@ -320,20 +321,19 @@ jobs:
         with:
           flutter-version: '3.50.1'
           channel: 'stable'
-          cache: true
+          cache: false
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
       - name: Warm Flutter & Gradle dependency cache
-        shell: bash
+        working-directory: mobile
+        env:
+          CI: 'true'
         run: |
           set -euo pipefail
-          cd mobile
           flutter pub get --enforce-lockfile
-          cd android
-          chmod +x gradlew
-          ./gradlew :app:assembleGithubRelease --dry-run
+          flutter build apk --release --no-pub --flavor github
 
   ios-ffi-cache:
     name: Warm iOS FFI & Flutter cache
@@ -363,7 +363,7 @@ jobs:
         with:
           flutter-version: '3.50.1'
           channel: 'stable'
-          cache: true
+          cache: false
       - name: Warm Flutter pub cache
         working-directory: mobile
         run: flutter pub get --enforce-lockfile

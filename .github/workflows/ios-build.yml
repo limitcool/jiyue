@@ -63,7 +63,7 @@ jobs:
         with:
           flutter-version: '3.50.1'
           channel: 'stable'
-          cache: true
+          cache: false
 
       - name: Install Flutter Dependencies & CocoaPods
         shell: bash
