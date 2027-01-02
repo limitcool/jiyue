@@ -651,7 +651,9 @@ impl VaultStatsSnapshot {
         let mut orphan_notes: Vec<NoteStatRow> = rows
             .iter()
             .enumerate()
-            .filter(|(i, _)| !has_inlink[*i] && !has_outlink[*i])
+            .filter(|(i, _)| {
+                !has_inlink[*i] && !has_outlink[*i] && !vault.is_daily_note(&vault.notes[*i])
+            })
             .map(|(_, row)| row.clone())
             .collect();
         orphan_notes.sort_by(|a, b| a.title.cmp(&b.title).then_with(|| a.path.cmp(&b.path)));
@@ -897,10 +899,12 @@ mod tests {
         assert_eq!(snap.broken_links.len(), 1);
         assert_eq!(snap.broken_links[0].target, "Missing");
 
-        // Daily/2026-05-10 links to Hub, so neither is orphaned.
+        // Daily notes are excluded from orphan diagnostics even without links.
         let orphan_paths: Vec<&str> = snap.orphan_notes.iter().map(|r| r.path.as_str()).collect();
         assert!(!orphan_paths.contains(&"Hub.md"));
         assert!(!orphan_paths.contains(&"Daily/2026-05-10.md"));
+        assert!(!orphan_paths.contains(&"Daily/2025-05-10.md"));
+        assert!(!orphan_paths.contains(&"Daily/2024-05-10.md"));
         assert!(orphan_paths.contains(&"Orphan.md"));
 
         // Empty note excludes frontmatter-only, while ciphertext-only note is not treated as empty.

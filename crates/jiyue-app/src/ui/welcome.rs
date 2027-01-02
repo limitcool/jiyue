@@ -202,7 +202,7 @@ fn render_left_column(app: &RustdianApp, t: &ActiveTheme, cx: &mut Context<Rustd
     );
     let action_graph = action_button(
         t,
-        "share-2",
+        "affiliate",
         &t!("sidebar-graph"),
         "Ctrl+G",
         cx.listener(|this, _, _, cx| {
@@ -411,7 +411,7 @@ fn action_button(
                         .child(SharedString::from(label.to_string())),
                 ),
         )
-        .child(kbd(t, badge))
+        .when(!badge.is_empty(), |d| d.child(kbd(t, badge)))
 }
 
 fn shortcut_item(t: &ActiveTheme, name: &str, chord: &str) -> Div {
