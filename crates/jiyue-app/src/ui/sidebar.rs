@@ -472,6 +472,111 @@ pub fn render_activity_bar(
         );
 
     let miniflux_on = super::miniflux_ui::is_enabled(app);
+    let stats_on = app.viewport_mode == ViewportMode::Stats;
+    let stats_btn = div()
+        .id("rail_stats")
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .size(px(30.0))
+        .rounded(px(RADIUS_M))
+        .cursor_pointer()
+        .when(stats_on, |d| {
+            d.bg(t.ac_soft).child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(7.0))
+                    .w(px(2.0))
+                    .h(px(16.0))
+                    .rounded_r(px(1.0))
+                    .bg(t.ac),
+            )
+        })
+        .when(!stats_on, |d| d.hover(|s| s.bg(t.hover)))
+        .tooltip(overlay::tooltip(t, crate::t!("stats-title")))
+        .child(icon("clock", 16.0, if stats_on { t.ac } else { t.tx3 }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                if this.viewport_mode == ViewportMode::Stats {
+                    this.viewport_mode = ViewportMode::Editor;
+                } else {
+                    this.dispatch_ext(
+                        super::ext::ExtCommand::Stats(super::stats_ui::Command::Open),
+                        cx,
+                    );
+                }
+                cx.notify();
+            }),
+        );
+
+    let props_on = app.viewport_mode == ViewportMode::PropsTable;
+    let props_btn = div()
+        .id("rail_props_table")
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .size(px(30.0))
+        .rounded(px(RADIUS_M))
+        .cursor_pointer()
+        .when(props_on, |d| {
+            d.bg(t.ac_soft).child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(7.0))
+                    .w(px(2.0))
+                    .h(px(16.0))
+                    .rounded_r(px(1.0))
+                    .bg(t.ac),
+            )
+        })
+        .when(!props_on, |d| d.hover(|s| s.bg(t.hover)))
+        .tooltip(overlay::tooltip(t, crate::t!("props-table-title")))
+        .child(icon("table", 16.0, if props_on { t.ac } else { t.tx3 }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                if this.viewport_mode == ViewportMode::PropsTable {
+                    this.viewport_mode = ViewportMode::Editor;
+                } else {
+                    this.dispatch_ext(
+                        super::ext::ExtCommand::PropsTable(super::props_table_ui::Command::Open),
+                        cx,
+                    );
+                }
+                cx.notify();
+            }),
+        );
+
+    let clip_btn = div()
+        .id("rail_web_clip")
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .size(px(30.0))
+        .rounded(px(RADIUS_M))
+        .cursor_pointer()
+        .hover(|s| s.bg(t.hover))
+        .tooltip(overlay::tooltip(t, crate::t!("clipper-title")))
+        .child(icon("globe", 16.0, t.tx3))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.dispatch_ext(
+                    super::ext::ExtCommand::Clipper(super::clipper_ui::Command::Open),
+                    cx,
+                );
+                cx.notify();
+            }),
+        );
+
     let rail_tabs = div()
         .flex()
         .flex_col()
@@ -491,7 +596,10 @@ pub fn render_activity_bar(
         })
         .child(rail_tab_btn("bookmark", SidebarTab::Bookmarks))
         .child(div().w(px(20.0)).h(px(1.0)).my(px(4.0)).bg(t.border_subtle))
-        .child(graph_btn);
+        .child(graph_btn)
+        .child(stats_btn)
+        .child(props_btn)
+        .child(clip_btn);
 
     let lock_on = app.ext.security.config.lock_enabled;
     let rail_actions = div()

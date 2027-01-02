@@ -313,6 +313,12 @@ impl ConfigStore {
         if base.live_preview != now.live_preview {
             disk.live_preview = now.live_preview;
         }
+        if base.typewriter_mode != now.typewriter_mode {
+            disk.typewriter_mode = now.typewriter_mode;
+        }
+        if base.daily_word_goal != now.daily_word_goal {
+            disk.daily_word_goal = now.daily_word_goal;
+        }
         if base.left_sidebar != now.left_sidebar {
             disk.left_sidebar = now.left_sidebar;
         }
@@ -415,6 +421,8 @@ pub fn sync_ui(app: &mut crate::RustdianApp) {
         ui_style,
         locale: crate::i18n::configured_locale(),
         live_preview: app.live_preview,
+        typewriter_mode: app.typewriter_mode,
+        daily_word_goal: app.daily_word_goal,
         left_sidebar,
         right_sidebar,
     };

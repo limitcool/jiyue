@@ -4,7 +4,7 @@
 
 # 霁月 Jiyue
 
-**一款本地优先的 Markdown 笔记应用：桌面端（Windows / macOS / Linux）基于 Rust + GPUI 原生构建，Android 端基于 Flutter 共享 Rust 核心。**
+**一款本地优先的 Markdown 笔记应用：桌面端（Windows / macOS / Linux）基于 Rust + GPUI 原生构建，移动端（Android / iOS）基于 Flutter 共享 Rust 核心。**
 笔记就是你选的文件夹里的普通 `.md` 文件。
 
 [English](README.en.md) | [简体中文](README.md)
@@ -12,7 +12,7 @@
 [![CI](https://github.com/limitcool/jiyue/actions/workflows/ci.yml/badge.svg)](https://github.com/limitcool/jiyue/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/limitcool/jiyue)](https://github.com/limitcool/jiyue/releases/latest)
 [![许可证: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue.svg)](#许可证)
-[![平台: Windows | macOS | Linux | Android](https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey.svg)](https://github.com/limitcool/jiyue/releases/latest)
+[![平台: Windows | macOS | Linux | Android | iOS](https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-lightgrey.svg)](https://github.com/limitcool/jiyue/releases/latest)
 ![Rust 1.101.0](https://img.shields.io/badge/Rust-1.101.0-orange.svg)
 
 <img src="docs/images/hero-ink.png" alt="霁月的实时预览：表格、提示块、侧栏和右栏" width="860">
@@ -33,7 +33,7 @@
 
 - **本地优先。** 一篇笔记就是普通文件夹里的一个 `.md` 文件。没有账号，没有数据库，也没有私有格式。即使不再使用霁月，笔记依然可以直接打开。
 - **兼容 Obsidian 笔记库。** 可以直接打开已有的笔记库文件夹。`[[双链]]`、`![[嵌入]]`、`^块引用` 和 YAML 属性都能识别，霁月不读取也不修改 `.obsidian`。
-- **原生跨端体验。** 桌面端界面基于 GPUI（Zed 编辑器的 GPU 加速界面框架），整个程序就是一个独立可执行文件，无内置浏览器；Android 客户端基于 Flutter，通过 `jiyue-ffi` 与桌面端共享 Rust 核心逻辑及同一套 `design/tokens.json` 设计令牌体系，桌面设置页生成二维码即可扫码配对手机端。
+- **原生跨端体验。** 桌面端界面基于 GPUI（Zed 编辑器的 GPU 加速界面框架），整个程序就是一个独立可执行文件，无内置浏览器；移动端（Android / iOS）基于 Flutter，通过 `jiyue-ffi` 与桌面端共享 Rust 核心逻辑及同一套 `design/tokens.json` 设计令牌体系，桌面设置页生成二维码即可扫码配对手机端。
 - **中文优先与双语界面。** 支持简体中文与 English 即时切换；任何输入框均支持拼音输入；全文索引按字的二元组建立，不需要词典；内置示例笔记使用简体中文。
 
 ## 功能
@@ -45,17 +45,22 @@
 - **公式与图表。** LaTeX 公式（行内和块级）不依赖浏览器即可渲染。Mermaid 流程图和时序图会直接画在预览里。
 - **斜杠菜单。** 在行首输入 `/`，可以插入标题、列表、任务、引用、分割线、代码块、表格、提示块、链接、脚注、图片、公式、Mermaid 图、日期、模板和属性块。中文名称和拼音都能匹配。
 - **属性。** YAML 前置属性在右栏中以可编辑的属性形式显示。
+- **打字机滚动与每日写作目标。** 写作时可让当前行保持居中滚动，并设定每日写作目标追踪进度。
+- **公众号 / 知乎富文本一键复制。** 可将当前笔记渲染并一键复制为适配微信公众号与知乎编辑器的富文本。
 
 ### 知识管理
 
 - **双链与反链。** `[[笔记名]]` 按住 Ctrl 点击即可打开。右栏列出反向链接、未链接的提及和标题大纲。
-- **知识图谱。** 笔记和它们之间的链接画成一张图，可以按标签筛选，也可以隐藏孤立笔记（Ctrl+G）。
+- **知识图谱。** 笔记和它们之间的链接画成一张图，可以按标签筛选，也可以隐藏孤立笔记（Ctrl+G）；移动端同样内置知识图谱浏览。
 - **图谱缩放。** 在图谱上滚动鼠标滚轮，会以指针所在处为中心缩放；左下角的按钮可以放大、缩小或恢复适应视图。
 - **标签。** 正文或属性中的标签会在侧栏中列出，并显示数量。
 - **日记与日历。** Ctrl+Shift+D 打开今天的日记，侧栏有日历，并且可以切换前一天和后一天的日记。
 - **待办与微记（Memos）。** 侧栏集成笔记库待办汇总与自托管 Memos 微记，支持标签筛选、快速发送及一键插入当前笔记。
 - **模板。** 可以向笔记中插入模板，也可以用模板新建笔记。
 - **书签。** 给笔记或标题加上书签，它们会出现在侧栏的书签区。
+- **轻量属性表格视图。** 基于 YAML 前置属性提供轻量的表格视图，便于按字段浏览与筛选笔记。
+- **写作统计与回顾。** 提供写作统计热力图、笔记库健康体检、「历史上的今天」以及随机漫步浏览。
+- **通用 URL 网页剪藏。** 支持将网页链接剪藏为带前置属性的 Markdown 笔记。
 
 ### 搜索与导航
 
@@ -83,6 +88,7 @@
 - **AI 助手，自带密钥。** 支持 OpenAI 兼容接口和 Anthropic，提供侧栏流式 Markdown 对话与选区润色（Ctrl+J）行级差异预览。密钥以明文保存在本机的 `credentials.toml` 中（仅当前用户可读），也可以改用环境变量或命令读取。只有在你打开 AI 并主动发起请求后才会发送内容。详见 [docs/ai.md](docs/ai.md)。
 - **Miniflux RSS 订阅阅读与剪藏。** 默认关闭且隐藏入口。开启后可在侧栏浏览未读/星标订阅流、调用一键全部标为已读、按需生成 AI 摘要，并一键剪藏为带 frontmatter 的 Markdown 笔记（支持自动下载配图到笔记库附件目录并改写为本地链接）。
 - **原生独立更新进度窗口。** 支持后台静默检查更新、主界面常驻更新角标与 Toast 直达、断点续传与取消下载、纯 Rust ZIP 解压、覆盖前备份回滚及升级后自动清理旧安装包缓存。
+- **本地 MCP Server（`jiyue mcp`）。** 可按需通过 `jiyue mcp` 启动本地 stdio MCP 服务，供支持 MCP 的外部 AI 客户端接入笔记库。
 
 ### 外观与快捷键
 

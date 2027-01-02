@@ -130,6 +130,41 @@ pub fn note_page(root: &Path, title: &str, text: &str, theme: Theme) -> String {
     html
 }
 
+/// Builds inline-styled HTML fragment for pasting into WeChat/Zhihu/Feishu rich-text editors.
+pub fn note_richtext(
+    root: &Path,
+    title: &str,
+    text: &str,
+    style: jiyue_export::RichTextStyle,
+) -> String {
+    let resolve = |target: &str| find_asset(root, target);
+    let diagram_theme = jiyue_diagram::DiagramTheme::light();
+    let mermaid = |source: &str| {
+        jiyue_diagram::render_mermaid(source, &diagram_theme)
+            .ok()
+            .map(|r| r.svg)
+    };
+    let math_theme = jiyue_math::MathTheme {
+        color: Theme::Paper.math_color().to_string(),
+        font_size: 16.0,
+    };
+    let math = |latex: &str, display: bool| {
+        jiyue_math::render_math(latex, display, &math_theme)
+            .ok()
+            .map(|r| r.svg)
+    };
+
+    let mut ctx = ExportCtx::new(title, &resolve);
+    ctx.options = ExportOptions {
+        allow_raw_html: false,
+        toc: false,
+        frontmatter: FrontmatterView::Hidden,
+    };
+    ctx.render_mermaid = Some(&mermaid);
+    ctx.render_math = Some(&math);
+    jiyue_export::export_note_richtext(text, &ctx, style)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

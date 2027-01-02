@@ -261,6 +261,9 @@ pub fn render_statusbar(
                     .child(SharedString::from(format_stats_label(stats, sel))),
             );
         }
+        if let Some(goal_pill) = crate::ui::writing_goal::render_statusbar_goal_pill(app, cx) {
+            bar = bar.child(dot_sep()).child(goal_pill);
+        }
     }
 
     let mut right = div()

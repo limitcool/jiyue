@@ -4,7 +4,7 @@
 
 # Jiyue 霁月
 
-**A local-first Markdown notes app: native Desktop (Windows / macOS / Linux) built with Rust and GPUI, and an Android companion built with Flutter sharing the Rust core.**
+**A local-first Markdown notes app: native Desktop (Windows / macOS / Linux) built with Rust and GPUI, and mobile clients (Android / iOS) built with Flutter sharing the Rust core.**
 Your notes stay plain `.md` files in a folder you choose.
 
 [English](README.en.md) | [简体中文](README.md)
@@ -12,7 +12,7 @@ Your notes stay plain `.md` files in a folder you choose.
 [![CI](https://github.com/limitcool/jiyue/actions/workflows/ci.yml/badge.svg)](https://github.com/limitcool/jiyue/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/limitcool/jiyue)](https://github.com/limitcool/jiyue/releases/latest)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue.svg)](#licence)
-[![Platforms: Windows | macOS | Linux | Android](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey.svg)](https://github.com/limitcool/jiyue/releases/latest)
+[![Platforms: Windows | macOS | Linux | Android | iOS](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-lightgrey.svg)](https://github.com/limitcool/jiyue/releases/latest)
 ![Rust 1.101.0](https://img.shields.io/badge/Rust-1.101.0-orange.svg)
 
 <img src="docs/images/hero-ink.png" alt="Jiyue showing a note in live preview, with a table, callouts, a sidebar and the right panel" width="860">
@@ -33,7 +33,7 @@ We chose it because we want a notes app that feels like that sky: calm, clear an
 
 - **Local first.** A note is a `.md` file in a normal folder. There is no account, no database and no proprietary format. Remove Jiyue and your notes are still readable.
 - **Works with Obsidian vaults.** Open an existing vault folder as it is. `[[wikilinks]]`, `![[embeds]]`, `^block` references and YAML properties are understood. Jiyue does not read or change `.obsidian`.
-- **Native across desktop and mobile.** On desktop, the interface is built on GPUI (the GPU-accelerated UI framework from Zed) as a single standalone binary with no embedded browser. On Android, the Flutter client shares the same Rust core via `jiyue-ffi` and the `design/tokens.json` design tokens, and pairs with desktop settings over QR code.
+- **Native across desktop and mobile.** On desktop, the interface is built on GPUI (the GPU-accelerated UI framework from Zed) as a single standalone binary with no embedded browser. On mobile (Android / iOS), the Flutter client shares the same Rust core via `jiyue-ffi` and the `design/tokens.json` design tokens, and pairs with desktop settings over QR code.
 - **Chinese first, bilingual UI.** Switch between Simplified Chinese and English on the fly. Pinyin input works in every text field, the full-text index handles Chinese without a dictionary, and the sample notes are written in Simplified Chinese.
 
 ## Features
@@ -45,17 +45,22 @@ We chose it because we want a notes app that feels like that sky: calm, clear an
 - **Math and diagrams.** LaTeX formulas are rendered without a browser (inline and block). Mermaid flowcharts and sequence diagrams are drawn in the preview.
 - **Slash menu.** Type `/` at the start of a line to insert headings, lists, tasks, quotes, dividers, code blocks, tables, callouts, links, footnotes, images, math, Mermaid diagrams, the date, a template or a property block. Chinese names and pinyin match.
 - **Properties.** YAML frontmatter is shown as editable properties in the right panel.
+- **Typewriter scrolling & daily writing goals.** Keep the active line centred as you type and track progress against a daily writing goal.
+- **One-click rich-text copy for WeChat / Zhihu.** Copy the current note as formatted rich text compatible with WeChat Official Accounts and Zhihu editors.
 
 ### Knowledge
 
 - **Wikilinks and backlinks.** `[[Note]]` links open with Ctrl+click. The right panel lists backlinks, unlinked mentions and an outline of headings.
-- **Knowledge graph.** Notes and their links as a graph, with tag filters and an option to hide orphan notes (Ctrl+G).
+- **Knowledge graph.** Notes and their links as a graph, with tag filters and an option to hide orphan notes (Ctrl+G); also available on mobile.
 - **Graph zoom.** Scroll the mouse wheel over the graph to zoom about the pointer; the buttons in the bottom-left corner zoom in, zoom out or fit the view.
 - **Tags.** Tags in the body or in properties are listed in the sidebar with their counts.
 - **Daily notes and calendar.** Today's note with Ctrl+Shift+D, a calendar in the sidebar, and previous and next day commands.
 - **Tasks and Memos.** The sidebar brings together vault-wide checklists and self-hosted Memos notes, with tag filters, quick posting and one-click insertion into the active note.
 - **Templates.** Insert a template into a note, or create a new note from one.
 - **Bookmarks.** Star a note, or a heading, to keep it in a sidebar section.
+- **Lightweight property table view.** Browse and filter notes by YAML frontmatter fields in a compact table view.
+- **Writing stats & review.** Includes a writing activity heatmap, vault health checks, "On This Day", and random note walks.
+- **General URL web clipping.** Clip web pages into Markdown notes with frontmatter.
 
 ### Search and navigation
 
@@ -83,6 +88,7 @@ We chose it because we want a notes app that feels like that sky: calm, clear an
 - **AI assistant, bring your own key.** OpenAI-compatible and Anthropic providers, with streaming Markdown replies in the side panel and line-diff previews for selection actions (Ctrl+J). Keys are stored in plain text in a local `credentials.toml` (owner-only), or read from an environment variable or a command. Nothing is sent until you turn AI on and ask for something. See [docs/ai.md](docs/ai.md).
 - **Miniflux RSS reader & clipper.** Disabled and hidden by default. When enabled, browse unread/starred feeds in the sidebar, mark scopes as read in one click, generate optional AI summaries, and clip articles to Markdown notes with frontmatter and locally saved images.
 - **Native standalone updater window.** Background update checks surface a persistent sidebar badge and actionable toast, with resumable and cancellable downloads, pure-Rust ZIP extraction, backup/rollback on copy failure, and post-update cache cleanup.
+- **Local MCP Server (`jiyue mcp`).** Launch an on-demand local stdio MCP server with `jiyue mcp` so MCP-compatible AI clients can connect to your vault.
 
 ### Look and feel
 

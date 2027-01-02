@@ -25,6 +25,9 @@ pub const KNOWN_UI_STYLES: [&str; 3] = ["paper_float", "minimal", "classic"];
 /// The UI style used when nothing else says otherwise.
 pub const DEFAULT_UI_STYLE: &str = "paper_float";
 
+/// Preset daily writing word-count goals (`0` disables the goal indicator).
+pub const GOAL_PRESETS: [u32; 5] = [0, 500, 1000, 2000, 3000];
+
 /// `[ui]` section of the user's `config.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,6 +50,12 @@ pub struct UiPrefs {
     pub left_sidebar: bool,
     /// The right panel (outline, backlinks) is shown.
     pub right_sidebar: bool,
+    /// Typewriter scrolling keeps the active cursor line near the middle of the viewport.
+    #[serde(default)]
+    pub typewriter_mode: bool,
+    /// Daily writing word-count goal (`0` disables the goal indicator).
+    #[serde(default)]
+    pub daily_word_goal: u32,
 }
 
 impl Default for UiPrefs {
@@ -61,6 +70,8 @@ impl Default for UiPrefs {
             live_preview: true,
             left_sidebar: true,
             right_sidebar: true,
+            typewriter_mode: false,
+            daily_word_goal: 0,
         }
     }
 }
@@ -336,6 +347,8 @@ mod tests {
             live_preview: false,
             left_sidebar: false,
             right_sidebar: true,
+            typewriter_mode: true,
+            daily_word_goal: 1000,
         };
         let text = toml::to_string(&prefs).expect("serialise");
         let back: UiPrefs = toml::from_str(&text).expect("parse");
@@ -361,6 +374,29 @@ mod tests {
         assert!(!partial.has_chosen_ui_style());
         assert_eq!(partial.ui_style_name(), "paper_float");
         assert!(partial.locale.is_empty());
+        assert!(!partial.typewriter_mode);
+        assert_eq!(partial.daily_word_goal, 0);
+    }
+
+    #[test]
+    fn typewriter_and_goal_defaults_for_legacy_toml_and_round_trip() {
+        assert_eq!(GOAL_PRESETS, [0, 500, 1000, 2000, 3000]);
+
+        let legacy: UiPrefs =
+            toml::from_str("theme = \"ink\"\nlive_preview = true\n").expect("parse legacy");
+        assert!(!legacy.typewriter_mode);
+        assert_eq!(legacy.daily_word_goal, 0);
+
+        let updated = UiPrefs {
+            typewriter_mode: true,
+            daily_word_goal: 2000,
+            ..legacy
+        };
+        let text = toml::to_string(&updated).expect("serialise");
+        let parsed: UiPrefs = toml::from_str(&text).expect("parse round-trip");
+        assert!(parsed.typewriter_mode);
+        assert_eq!(parsed.daily_word_goal, 2000);
+        assert_eq!(parsed, updated);
     }
 
     #[test]

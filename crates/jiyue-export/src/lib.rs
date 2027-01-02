@@ -13,7 +13,8 @@ pub mod templates;
 
 pub use html::{
     AssetRef, ExportCtx, ExportOptions, ExportReport, ExportedPage, FrontmatterView, Heading,
-    SiteOptions, Unresolved, export_note_html, export_vault_site, wrap_document,
+    RichTextStyle, SiteOptions, Unresolved, export_note_html, export_note_richtext,
+    export_vault_site, wrap_document,
 };
 pub use templates::{
     Locale, Moment, RenderedTemplate, TemplateCtx, TemplateInfo, TemplateRules, list_templates,

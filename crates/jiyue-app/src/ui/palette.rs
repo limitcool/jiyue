@@ -111,6 +111,16 @@ pub fn commands() -> Vec<PaletteCommand> {
         cmd("上一篇日记", "chevron-left", "", AppCommand::DailyPrev), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
         cmd("下一篇日记", "chevron-right", "", AppCommand::DailyNext), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
         cmd("打开知识图谱", "affiliate", "Ctrl G", AppCommand::OpenGraph), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("写作统计与健康度", "clock", "", AppCommand::OpenStats), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("属性表格视图", "table", "", AppCommand::OpenPropsTable), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("网页剪藏", "globe", "", AppCommand::OpenWebClipper), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd("随机漫步", "sparkles", "", AppCommand::OpenRandomNote), // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+        cmd(
+            "切换打字机滚动", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
+            "arrows-sort",
+            "",
+            AppCommand::ToggleTypewriterMode,
+        ),
         cmd(
             "向右拆分", // i18n-allow-cjk: pinyin/search key; shown via `display_label`
             "layout-columns",
@@ -258,6 +268,11 @@ fn display_label(command: &AppCommand) -> Option<String> {
         AppCommand::DailyPrev => crate::t!("palette-daily-prev"),
         AppCommand::DailyNext => crate::t!("palette-daily-next"),
         AppCommand::OpenGraph => crate::t!("palette-open-graph"),
+        AppCommand::OpenStats => crate::t!("stats-title"),
+        AppCommand::OpenPropsTable => crate::t!("props-table-title"),
+        AppCommand::OpenWebClipper => crate::t!("clipper-title"),
+        AppCommand::OpenRandomNote => crate::t!("stats-action-random"),
+        AppCommand::ToggleTypewriterMode => crate::t!("typewriter-mode"),
         AppCommand::SplitRight => crate::t!("palette-split-right"),
         AppCommand::SplitDown => crate::t!("palette-split-down"),
         AppCommand::CloseSplit => crate::t!("palette-close-split"),

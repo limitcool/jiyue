@@ -358,6 +358,12 @@ pub fn render_editor_area(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> A
     if app.viewport_mode == ViewportMode::Miniflux {
         return crate::ui::miniflux_ui::render_reader_view(app, cx);
     }
+    if app.viewport_mode == ViewportMode::Stats {
+        return crate::ui::stats_ui::render_view(app, cx).into_any_element();
+    }
+    if app.viewport_mode == ViewportMode::PropsTable {
+        return crate::ui::props_table_ui::render_view(app, cx).into_any_element();
+    }
     let Some(split) = app.layout.split.as_ref() else {
         let Some(note) = app.vault.active_note() else {
             return crate::ui::welcome::render_welcome_page(app, &app.layout.welcome_scroll, cx)

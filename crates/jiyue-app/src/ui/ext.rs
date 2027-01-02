@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 use gpui::{AnyElement, Context, KeyDownEvent, MouseButton, SharedString, div, prelude::*, px};
 
 use super::{
-    ai_ui, attach_ui, crumb, export_ui, files_ui, history_ui, search_ui, security_ui, sync_ui,
-    template_ui, vaults_ui,
+    ai_ui, attach_ui, clipper_ui, crumb, export_ui, files_ui, history_ui, props_table_ui,
+    search_ui, security_ui, stats_ui, sync_ui, template_ui, vaults_ui,
 };
 use crate::ui::icons::icon;
 use crate::{AppCommand, RustdianApp};
@@ -65,6 +65,9 @@ pub struct ExtState {
     pub memos: super::memos_ui::State,
     pub miniflux: super::miniflux_ui::State,
     pub security: security_ui::State,
+    pub stats: stats_ui::State,
+    pub clipper: clipper_ui::State,
+    pub props_table: props_table_ui::State,
     pub theme_menu: super::sidebar::ThemeMenuState,
     pub toasts: Toasts,
 }
@@ -86,6 +89,9 @@ pub enum ExtCommand {
     Vaults(vaults_ui::Command),
     Security(security_ui::Command),
     Miniflux(super::miniflux_ui::Command),
+    Stats(stats_ui::Command),
+    Clipper(clipper_ui::Command),
+    PropsTable(props_table_ui::Command),
     /// 插入脚注 on the active note, from the palette. The key chord is a GPUI binding on the editor.
     InsertFootnote,
     /// Fold/unfold heading or list sections in the active editor.
@@ -403,6 +409,7 @@ pub fn init(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
     super::memos_ui::init(app, cx);
     super::miniflux_ui::init(app, cx);
     security_ui::init(app, cx);
+    clipper_ui::init(app, cx);
 }
 
 /// Overlays of every module, then the toast layer. These are the last children of the root.
@@ -417,6 +424,7 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
     out.extend(history_ui::overlays(app, cx));
     out.extend(export_ui::overlays(app, cx));
     out.extend(template_ui::overlays(app, cx));
+    out.extend(clipper_ui::overlay(app, cx));
     out.extend(crumb::overlay(app, cx));
     out.extend(super::sidebar::theme_menu_overlay(app, cx));
     out.extend(slash_ui::overlays(app, cx));
@@ -444,6 +452,7 @@ pub fn handle_key(
     security_ui::handle_key(app, ev, cx)
         || vaults_ui::handle_key(app, ev, cx)
         || template_ui::handle_key(app, ev, cx)
+        || clipper_ui::handle_key(app, ev, cx)
         || bookmarks::handle_key(app, ev, cx)
         || crumb::handle_key(app, ev, cx)
         || super::sidebar::handle_theme_menu_key(app, ev, cx)
@@ -471,6 +480,11 @@ pub fn on_event(app: &mut RustdianApp, ev: &ExtEvent, cx: &mut Context<RustdianA
     slash_ui::on_event(app, ev, cx);
     super::memos_ui::on_event(app, ev, cx);
     super::miniflux_ui::on_event(app, ev, cx);
+    clipper_ui::on_event(app, ev, cx);
+    if matches!(ev, ExtEvent::NoteSaved(_) | ExtEvent::VaultFilesChanged(_)) {
+        stats_ui::invalidate(app);
+        props_table_ui::invalidate(app);
+    }
 }
 
 /// Runs a command on the module that owns it.
@@ -489,6 +503,9 @@ pub fn run(app: &mut RustdianApp, cmd: ExtCommand, cx: &mut Context<RustdianApp>
         ExtCommand::Vaults(c) => vaults_ui::run(app, c, cx),
         ExtCommand::Security(c) => security_ui::run(app, c, cx),
         ExtCommand::Miniflux(c) => super::miniflux_ui::run(app, c, cx),
+        ExtCommand::Stats(c) => stats_ui::run(app, c, cx),
+        ExtCommand::Clipper(c) => clipper_ui::run(app, c, cx),
+        ExtCommand::PropsTable(c) => props_table_ui::run(app, c, cx),
         ExtCommand::InsertFootnote => insert_footnote(app, cx),
         ExtCommand::ToggleFold => fold_command(app, FoldAction::Toggle, cx),
         ExtCommand::FoldAll => fold_command(app, FoldAction::All, cx),
@@ -597,6 +614,7 @@ pub fn statusbar_items(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<
 pub fn overlay_open(app: &RustdianApp) -> bool {
     history_ui::overlay_open(app)
         || template_ui::overlay_open(app)
+        || clipper_ui::overlay_open(app)
         || export_ui::overlay_open(app)
         || search_ui::overlay_open(app)
         || files_ui::overlay_open(app)

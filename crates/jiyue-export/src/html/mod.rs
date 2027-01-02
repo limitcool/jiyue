@@ -8,11 +8,13 @@
 
 mod highlight;
 mod render;
+mod richtext;
 mod site;
 mod style;
 
 use jiyue_md::embeds::EmbedKind;
 
+pub use richtext::{RichTextStyle, export_note_richtext};
 pub use site::{ExportReport, SiteOptions, export_vault_site};
 
 /// Where the frontmatter goes in the page.

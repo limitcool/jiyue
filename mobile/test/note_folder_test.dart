@@ -135,7 +135,11 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      // Trigger refresh in real async zone so dart:io directory scan completes on Flutter 3.50+.
+      await tester.runAsync(() async {
+        service.notifyListeners();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
       await tester.pumpAndSettle();
 
       // 1. Root folder view: shows top-level folders with recursive counts and root note only.
@@ -252,7 +256,11 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      // Trigger refresh in real async zone so dart:io directory scan completes on Flutter 3.50+.
+      await tester.runAsync(() async {
+        service.notifyListeners();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
       await tester.pumpAndSettle();
 
       // Open drawer via AppBar sidebar button

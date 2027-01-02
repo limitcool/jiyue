@@ -14,5 +14,6 @@ pub mod links;
 pub mod md_edit;
 pub mod platform;
 pub mod recovery;
+pub mod stats;
 pub mod vault;
 pub mod watch;

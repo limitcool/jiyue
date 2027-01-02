@@ -18,7 +18,7 @@ mod recovery;
 pub mod selection;
 mod watch;
 
-pub use modals::confirm_close_despite_failures;
+pub use modals::{confirm_close_despite_failures, local_offset_secs};
 pub use recovery::start_recovery;
 
 use std::cell::RefCell;

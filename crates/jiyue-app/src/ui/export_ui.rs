@@ -13,6 +13,7 @@
 //! Layout: `pure` (themes, base64, file names; unit tested), `render` (the page of one note, built
 //! with `jiyue-export`).
 
+mod clipboard_html;
 mod pure;
 mod render;
 
@@ -42,6 +43,8 @@ pub enum Command {
     OpenHtmlDialog,
     /// 复制为 HTML.
     CopyHtml,
+    /// 复制为富文本（内联样式，适配公众号/知乎/飞书）。
+    CopyRichText(jiyue_export::RichTextStyle),
     /// 复制为 Markdown.
     CopyMarkdown,
     /// 导出整个笔记库为网站….
@@ -96,6 +99,7 @@ pub fn run(app: &mut RustdianApp, cmd: Command, cx: &mut Context<RustdianApp>) {
             }
         }
         Command::CopyHtml => copy_html(app, cx),
+        Command::CopyRichText(style) => copy_richtext(app, style, cx),
         Command::CopyMarkdown => copy_markdown(app, cx),
         Command::ExportSite => pick_site_folder(app, cx),
     }
@@ -116,6 +120,22 @@ pub fn palette_commands() -> Vec<PaletteCommand> {
             icon: "copy",
             shortcut: "",
             command: AppCommand::Ext(ExtCommand::Export(Command::CopyHtml)),
+        },
+        PaletteCommand {
+            label: "复制为富文本（公众号 / 知乎）", // i18n-allow-cjk: palette search key
+            icon: "sparkles",
+            shortcut: "",
+            command: AppCommand::Ext(ExtCommand::Export(Command::CopyRichText(
+                jiyue_export::RichTextStyle::JiyuePaper,
+            ))),
+        },
+        PaletteCommand {
+            label: "复制为富文本（极简风格）", // i18n-allow-cjk: palette search key
+            icon: "sparkles",
+            shortcut: "",
+            command: AppCommand::Ext(ExtCommand::Export(Command::CopyRichText(
+                jiyue_export::RichTextStyle::CleanMinimal,
+            ))),
         },
         PaletteCommand {
             label: "复制为 Markdown",
@@ -231,6 +251,37 @@ fn copy_html(app: &mut RustdianApp, cx: &mut Context<RustdianApp>) {
             cx.write_to_clipboard(ClipboardItem::new_string(html));
             app.toast(ToastKind::Success, format!("已复制 HTML（约 {kb} KB）"));
             cx.notify();
+        },
+    );
+}
+
+/// 复制为富文本: inline-styled HTML fragment written as CF_HTML / HTML clipboard payload.
+fn copy_richtext(
+    app: &mut RustdianApp,
+    style: jiyue_export::RichTextStyle,
+    cx: &mut Context<RustdianApp>,
+) {
+    let Some(target) = active_target(app, cx) else {
+        app.toast(ToastKind::Info, crate::t!("export-richtext-no-note"));
+        return;
+    };
+    let root = app.vault.root_dir.clone();
+    let plain = pure::markdown_body(&target.text).to_owned();
+    spawn_blocking(
+        cx,
+        move || render::note_richtext(&root, &target.title, &target.text, style),
+        move |app, html, cx| match clipboard_html::write_html_to_clipboard(&html, &plain, cx) {
+            Ok(()) => {
+                app.toast(ToastKind::Success, crate::t!("export-richtext-copied"));
+                cx.notify();
+            }
+            Err(err) => {
+                app.toast(
+                    ToastKind::Error,
+                    crate::t!("export-richtext-failed", error = err),
+                );
+                cx.notify();
+            }
         },
     );
 }
@@ -391,6 +442,18 @@ pub fn overlays(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Vec<AnyElem
             None,
             cx.listener(|this, _, _, cx| {
                 this.ext.export.modal = false;
+                cx.notify();
+            }),
+        )
+        .into_any_element(),
+        button(
+            &t,
+            &crate::t!("export-richtext-btn"),
+            ButtonKind::Secondary,
+            Some("sparkles"),
+            cx.listener(|this, _, _, cx| {
+                this.ext.export.modal = false;
+                copy_richtext(this, jiyue_export::RichTextStyle::JiyuePaper, cx);
                 cx.notify();
             }),
         )

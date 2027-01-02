@@ -5,7 +5,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private static let platformChannelName = "cool.jiyue.jiyue_mobile/platform"
   private static let updaterChannelName = "cool.jiyue.jiyue_mobile/app_updater"
   private static let bookmarksDefaultsKey = "jiyue_security_bookmarks_v1"
@@ -25,34 +25,46 @@ import UniformTypeIdentifiers
     _ = jiyue_ffi_keep_alive()
     restoreSecurityScopedBookmarks()
 
-    GeneratedPluginRegistrant.register(with: self)
-
-    if let controller = window?.rootViewController as? FlutterViewController {
-      let platform = FlutterMethodChannel(
-        name: Self.platformChannelName,
-        binaryMessenger: controller.binaryMessenger
-      )
-      platform.setMethodCallHandler { [weak self] call, result in
-        self?.handlePlatformCall(call, result: result)
-      }
-      self.platformChannel = platform
-
-      let updater = FlutterMethodChannel(
-        name: Self.updaterChannelName,
-        binaryMessenger: controller.binaryMessenger
-      )
-      updater.setMethodCallHandler { call, result in
-        if call.method == "getAppVersion" {
-          let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-          result(version)
-        } else {
-          result(FlutterMethodNotImplemented)
-        }
-      }
-      self.updaterChannel = updater
-    }
-
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    let platform = FlutterMethodChannel(
+      name: Self.platformChannelName,
+      binaryMessenger: messenger
+    )
+    platform.setMethodCallHandler { [weak self] call, result in
+      self?.handlePlatformCall(call, result: result)
+    }
+    self.platformChannel = platform
+
+    let updater = FlutterMethodChannel(
+      name: Self.updaterChannelName,
+      binaryMessenger: messenger
+    )
+    updater.setMethodCallHandler { call, result in
+      if call.method == "getAppVersion" {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        result(version)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    self.updaterChannel = updater
+  }
+
+  func handleIncomingURL(_ url: URL) -> Bool {
+    let copied = copyIncomingFileToTemp(url)
+    if let copiedPath = copied {
+      let payload: [String: Any] = ["filePaths": [copiedPath]]
+      pendingShare = payload
+      platformChannel?.invokeMethod("onShareReceived", arguments: payload)
+      return true
+    }
+    return false
   }
 
   override func application(
@@ -60,11 +72,7 @@ import UniformTypeIdentifiers
     open url: URL,
     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
   ) -> Bool {
-    let copied = copyIncomingFileToTemp(url)
-    if let copiedPath = copied {
-      let payload: [String: Any] = ["filePaths": [copiedPath]]
-      pendingShare = payload
-      platformChannel?.invokeMethod("onShareReceived", arguments: payload)
+    if handleIncomingURL(url) {
       return true
     }
     return super.application(app, open: url, options: options)
@@ -98,7 +106,17 @@ import UniformTypeIdentifiers
   }
 
   private func topViewController() -> UIViewController? {
-    var current = window?.rootViewController
+    let windowScenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    var current =
+      windowScenes
+      .first(where: { $0.activationState == .foregroundActive })?
+      .windows
+      .first(where: \.isKeyWindow)?
+      .rootViewController
+      ?? windowScenes
+      .compactMap({ $0.windows.first(where: \.isKeyWindow)?.rootViewController })
+      .first
+      ?? self.window?.rootViewController
     while let presented = current?.presentedViewController {
       current = presented
     }

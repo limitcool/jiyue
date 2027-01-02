@@ -41,6 +41,8 @@ pub enum ViewportMode {
     Editor,
     GraphView,
     Miniflux,
+    Stats,
+    PropsTable,
 }
 
 /// How often the configuration files are checked for changes.
@@ -177,6 +179,10 @@ pub struct RustdianApp {
     pub vault: Vault,
     /// Settings value (外观/编辑器 toggle). `true` makes the rendered view the default.
     pub live_preview: bool,
+    /// Typewriter scrolling: keeps the active line centered vertically near 42% of the viewport.
+    pub typewriter_mode: bool,
+    /// Daily writing word goal (0 disables the statusbar progress pill).
+    pub daily_word_goal: u32,
     /// How the active note is shown: editor, rendered preview with click-to-edit, or read-only.
     pub view_mode: ViewMode,
     pub viewport_mode: ViewportMode,
@@ -358,6 +364,8 @@ impl RustdianApp {
             zen_prev_panels: None,
             vault,
             live_preview: true,
+            typewriter_mode: false,
+            daily_word_goal: 0,
             view_mode: ViewMode::Live,
             viewport_mode: ViewportMode::Editor,
             layout: Default::default(),
@@ -418,6 +426,8 @@ impl RustdianApp {
         theme::set_current_ui_style(app.ui_style);
         app.ui_style_onboarding_open = !ui.has_chosen_ui_style() && open.is_none();
         app.live_preview = ui.live_preview;
+        app.typewriter_mode = ui.typewriter_mode;
+        app.daily_word_goal = ui.daily_word_goal;
         app.left_sidebar_open = ui.left_sidebar;
         app.right_sidebar_open = ui.right_sidebar;
         if let Some(notice) = app.configs.startup_notice.clone() {
@@ -541,8 +551,10 @@ impl RustdianApp {
         let editor = cx.new(|cx| TextEditor::new(&text, theme, cx));
         let live = self.ext.attach.live.clone();
         let vault_path = path.to_string();
+        let typewriter = self.typewriter_mode;
         let seen_state_id = editor.update(cx, |ed, cx| {
             ed.set_vault(live, &vault_path, cx);
+            ed.set_typewriter_mode(typewriter, cx);
             ed.state_id()
         });
         let key = path.to_string();
@@ -1047,6 +1059,7 @@ impl RustdianApp {
         }
         ui::ai_ui::focus_on_open(self, window, cx);
         ui::template_ui::focus_on_open(self, window, cx);
+        ui::clipper_ui::focus_on_open(self, window, cx);
 
         // After a click on the rendered text the caret goes to the end. The editor is shown in
         // this frame, so the move runs in the next one, where its focus is in the rendered tree.
@@ -1363,6 +1376,12 @@ pub enum AppCommand {
     SetLightTheme(ThemeKind),
     SetDarkTheme(ThemeKind),
     OpenGraph,
+    OpenStats,
+    OpenPropsTable,
+    OpenWebClipper,
+    OpenRandomNote,
+    ToggleTypewriterMode,
+    SetDailyWordGoal(u32),
     /// Splits when there is no split, closes the split otherwise.
     ToggleSplit,
     /// 向右拆分: a second pane (side by side) with the same tabs, focused.
@@ -1439,6 +1458,25 @@ impl RustdianApp {
                 }
             }
             AppCommand::OpenGraph => self.viewport_mode = ViewportMode::GraphView,
+            AppCommand::OpenStats => self
+                .pending_ext
+                .push(ui::ext::ExtCommand::Stats(ui::stats_ui::Command::Open)),
+            AppCommand::OpenPropsTable => self.pending_ext.push(ui::ext::ExtCommand::PropsTable(
+                ui::props_table_ui::Command::Open,
+            )),
+            AppCommand::OpenWebClipper => self
+                .pending_ext
+                .push(ui::ext::ExtCommand::Clipper(ui::clipper_ui::Command::Open)),
+            AppCommand::OpenRandomNote => self.pending_ext.push(ui::ext::ExtCommand::Stats(
+                ui::stats_ui::Command::RandomNote,
+            )),
+            AppCommand::ToggleTypewriterMode => {
+                self.typewriter_mode = !self.typewriter_mode;
+                self.sync_typewriter_pending();
+            }
+            AppCommand::SetDailyWordGoal(goal) => {
+                self.daily_word_goal = goal;
+            }
             AppCommand::ToggleSplit => ui::split::toggle(self),
             AppCommand::SplitRight => ui::split::split(self, ui::split_model::SplitDir::Right),
             AppCommand::SplitDown => ui::split::split(self, ui::split_model::SplitDir::Down),
@@ -1545,6 +1583,19 @@ impl RustdianApp {
         ui::ext::run(self, cmd, cx);
     }
 
+    fn sync_typewriter_pending(&mut self) {
+        self.want_focus = false;
+    }
+
+    fn sync_editors_typewriter(&self, cx: &mut Context<Self>) {
+        let on = self.typewriter_mode;
+        for entry in self.editors.values() {
+            entry.editor.update(cx, |ed, cx| {
+                ed.set_typewriter_mode(on, cx);
+            });
+        }
+    }
+
     /// Previous / next existing daily note relative to the active daily note (or today).
     fn open_adjacent_daily(&mut self, forward: bool) {
         let fmt = self.vault.daily_settings().date_format;
@@ -1566,6 +1617,7 @@ impl RustdianApp {
     /// queued `AppCommand::Ext` commands, sends `Started` once and `ThemeChanged` when the theme
     /// differs from the last report, and drops expired toasts.
     fn drive_ext(&mut self, cx: &mut Context<Self>) {
+        self.sync_editors_typewriter(cx);
         for cmd in std::mem::take(&mut self.pending_ext) {
             ui::ext::run(self, cmd, cx);
         }
@@ -1665,6 +1717,38 @@ impl Render for RustdianApp {
                     crate::t!("mode-short-read"),
                     ViewMode::Read,
                 ))
+                .child(div().w(px(1.0)).h(px(14.0)).bg(t.border_subtle))
+                .child({
+                    let tw_on = this.typewriter_mode;
+                    let tw_fg = if tw_on { t.ac } else { t.tx3 };
+                    div()
+                        .id("zen_typewriter_btn")
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .h(px(22.0))
+                        .px(px(7.0))
+                        .rounded(px(theme::RADIUS_M))
+                        .text_size(px(11.5))
+                        .font_weight(if tw_on {
+                            gpui::FontWeight::MEDIUM
+                        } else {
+                            gpui::FontWeight::NORMAL
+                        })
+                        .text_color(tw_fg)
+                        .cursor_pointer()
+                        .when(tw_on, |d| d.bg(t.ac_soft))
+                        .when(!tw_on, |d| d.hover(|s| s.bg(t.hover).text_color(t.tx2)))
+                        .child(ui::icons::icon("arrows-sort", 12.5, tw_fg))
+                        .child(gpui::SharedString::from(crate::t!("typewriter-short")))
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.run_command(AppCommand::ToggleTypewriterMode);
+                                cx.notify();
+                            }),
+                        )
+                })
                 .child(div().w(px(1.0)).h(px(14.0)).bg(t.border_subtle))
                 .child(
                     div()

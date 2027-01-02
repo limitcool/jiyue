@@ -1495,6 +1495,50 @@ fn editor_section(app: &RustdianApp, cx: &mut Context<RustdianApp>) -> Div {
         ))
         .child(setting_row(
             &t,
+            &crate::t!("typewriter-mode"),
+            &crate::t!("typewriter-mode-desc"),
+            toggle_view(&t, app.typewriter_mode).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.run_command(AppCommand::ToggleTypewriterMode);
+                    cx.notify();
+                }),
+            ),
+            false,
+        ))
+        .child({
+            let cur_goal = app.daily_word_goal;
+            let presets = jiyue_core::config::prefs::GOAL_PRESETS;
+            let labels: Vec<String> = presets
+                .iter()
+                .map(|&g| {
+                    if g == 0 {
+                        crate::t!("settings-state-off")
+                    } else {
+                        g.to_string()
+                    }
+                })
+                .collect();
+            let sel = presets.iter().position(|&g| g == cur_goal).unwrap_or(0);
+            setting_row(
+                &t,
+                &crate::t!("goal-daily-label"),
+                &crate::t!("goal-daily-desc"),
+                segmented(
+                    &t,
+                    &labels,
+                    sel,
+                    Rc::new(cx.listener(move |this, idx: &usize, _, cx| {
+                        let g = presets.get(*idx).copied().unwrap_or(0);
+                        this.run_command(AppCommand::SetDailyWordGoal(g));
+                        cx.notify();
+                    })),
+                ),
+                false,
+            )
+        })
+        .child(setting_row(
+            &t,
             &crate::t!("settings-editor-attach-row"),
             &crate::t!("settings-editor-attach-desc"),
             button_sized(

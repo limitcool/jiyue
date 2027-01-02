@@ -2887,6 +2887,8 @@ pub struct TextEditor {
     /// Read mode: the live view with no raw source (the caret is ignored), a centred wider column
     /// and no typing. Task boxes still toggle and wikilinks open on a plain click.
     read_only: bool,
+    /// Typewriter scrolling: keeps the caret line vertically centered near 42% of the viewport.
+    typewriter_mode: bool,
     /// Pointer is over a link or widget: the pointing-hand cursor (see `hand_cursor`).
     hand: bool,
     /// Currently hovered wikilink inner text and the pointer position in window coordinates.
@@ -2950,6 +2952,7 @@ impl TextEditor {
             vault: None,
             note_path: String::new(),
             read_only: false,
+            typewriter_mode: false,
             hand: false,
             hover_wikilink: None,
             hover_memo: None,
@@ -2968,6 +2971,17 @@ impl TextEditor {
         self.vault = Some(vault);
         self.note_path = note_path.to_string();
         cx.notify();
+    }
+
+    /// Enables or disables typewriter scrolling (keeps the active caret line near viewport center).
+    pub fn set_typewriter_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.typewriter_mode != enabled {
+            self.typewriter_mode = enabled;
+            if enabled {
+                self.reveal = true;
+            }
+            cx.notify();
+        }
     }
 
     // ----- public helpers for the app -----
@@ -4597,6 +4611,7 @@ impl Element for TextElement {
                     lines: &mut line_cache,
                     widgets: &mut widget_cache,
                 };
+                let typewriter_mode = editor.typewriter_mode;
                 let mut scroll = scroll_in;
                 for _ in 0..4 {
                     let max_scroll =
@@ -4614,12 +4629,15 @@ impl Element for TextElement {
                     place_lines(&mut layout.lines);
                     let target = if reveal {
                         let (_, caret_y) = layout.point_for_index(sel.head);
-                        scroll_to_reveal(
-                            PAD_TOP + caret_y,
-                            PAD_TOP + caret_y + layout.row_height_at(sel.head),
-                            scroll,
-                            view_h,
-                        )
+                        let top = PAD_TOP + caret_y;
+                        let bottom = top + layout.row_height_at(sel.head);
+                        if typewriter_mode && !read_only {
+                            crate::ui::writing_goal::scroll_to_typewriter(
+                                top, bottom, view_h, max_scroll,
+                            )
+                        } else {
+                            scroll_to_reveal(top, bottom, scroll, view_h)
+                        }
                     } else if let Some((old_start, offset)) = anchor {
                         let new_start = invalidate::map_offset(old_start, span.as_ref());
                         let i = layout.lines.partition_point(|l| l.start < new_start);

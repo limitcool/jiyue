@@ -1538,7 +1538,17 @@ class VaultService extends ChangeNotifier {
     final beforeHash = beforePipe.split('#').first.trim();
     if (beforeHash.isEmpty) return fromRel;
 
-    final decoded = Uri.decodeFull(beforeHash).replaceAll('\\', '/');
+    final decodedRaw = beforeHash.contains('%')
+        ? beforeHash.replaceAllMapped(RegExp(r'(?:%[0-9A-Fa-f]{2})+'), (m) {
+            final seg = m.group(0)!;
+            try {
+              return Uri.decodeComponent(seg);
+            } catch (_) {
+              return seg;
+            }
+          })
+        : beforeHash;
+    final decoded = decodedRaw.replaceAll('\\', '/');
     var clean = decoded.trim();
     if (clean.startsWith('./')) clean = clean.substring(2);
     while (clean.startsWith('/')) {
