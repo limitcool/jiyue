@@ -937,6 +937,8 @@ jobs:
             echo "---"
             echo ""
             echo "未签名构建，请用 SHA256SUMS 校验文件。 / Unsigned builds: verify the files against SHA256SUMS."
+            echo ""
+            echo '> **macOS 提示“已损坏” / macOS "is damaged" prompt:** 将 `Jiyue.app` 拖入应用程序并推出磁盘映像后，在终端运行 `xattr -dr com.apple.quarantine /Applications/Jiyue.app`（如仍提示签名异常再执行 `codesign --force --deep --sign - /Applications/Jiyue.app`），再从应用程序打开。 / Drag `Jiyue.app` to Applications, eject the DMG, then run `xattr -dr com.apple.quarantine /Applications/Jiyue.app` (and `codesign --force --deep --sign - /Applications/Jiyue.app` if needed) before launching from Applications.'
             if [ "$CHECKS" = "skipped" ]; then
               echo ""
               echo "**Tests were skipped** for this manual run (skip_checks)."
