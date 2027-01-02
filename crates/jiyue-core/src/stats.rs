@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use crate::buffer::Note;
 use crate::daily::{self, Date};
@@ -269,7 +269,7 @@ fn local_utc_offset_secs() -> i64 {
         fn GetLocalTime(lp_system_time: *mut WinSystemTime);
     }
 
-    let utc_secs = SystemTime::now()
+    let utc_secs = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
